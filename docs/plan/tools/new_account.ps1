@@ -54,15 +54,42 @@ public static class L2SwarmResolver {
 [L2SwarmResolver]::Hook($root)
 $asm = [Reflection.Assembly]::LoadFrom("$root\L2Swarm.exe")
 $types = try { $asm.GetTypes() } catch [Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ } }
-$opt = $types | Where-Object { $_.FullName -eq 'L2Swarm.Services.Option' } | Select-Object -First 1
 $bf = [Reflection.BindingFlags]'Public,NonPublic,Static'
-$encrypted = $opt.GetMethod('EncryptPassword', $bf).Invoke($null, @($Password))
+# ENCFIND-2026-12-03 (tester Vykaax, L2Swarm 3.14.0 + SwarmHive 1.14.8: "can't create a character or add account" - new_account.ps1 "You cannot
+# call a method on a null-valued expression"): the method was looked up only as L2Swarm.Services.Option.EncryptPassword; a build that moved or
+# renamed the class gave $null and that bare error. Now: that class first, then any class with a static EncryptPassword(string), then any static
+# Encrypt*Pass*(string) -> string; nothing found = a clear message with the L2Swarm version.
+$encM = $null
+$opt = $types | Where-Object { $_.FullName -eq 'L2Swarm.Services.Option' } | Select-Object -First 1
+if ($opt) { $encM = $opt.GetMethod('EncryptPassword', $bf, $null, [Type[]]@([string]), $null) }
+if (-not $encM) {
+  foreach ($t in $types) {
+    try { $m = $t.GetMethod('EncryptPassword', $bf, $null, [Type[]]@([string]), $null) } catch { $m = $null }
+    if ($m -and $m.ReturnType -eq [string]) { $encM = $m; break }
+  }
+}
+if (-not $encM) {
+  foreach ($t in $types) {
+    try { $ms = $t.GetMethods($bf) } catch { continue }
+    $m = $ms | Where-Object { $_.Name -match '^Encrypt.*Pass' -and $_.ReturnType -eq [string] -and @($_.GetParameters()).Count -eq 1 -and $_.GetParameters()[0].ParameterType -eq [string] } | Select-Object -First 1
+    if ($m) { $encM = $m; break }
+  }
+}
+if (-not $encM) {
+  $ver = try { (Get-Item "$root\L2Swarm.exe").VersionInfo.FileVersion } catch { '?' }
+  throw "L2Swarm $ver has no password encryption method SwarmHive knows (looked for L2Swarm.Services.Option.EncryptPassword and any static EncryptPassword(string)) - add the account in L2Swarm itself, then add it on the Accounts page as an existing config, and please report the L2Swarm version"
+}
+$encrypted = [string]$encM.Invoke($null, @($Password))
+if (-not $encrypted) { throw "the password encryption of L2Swarm ($($encM.DeclaringType.FullName).$($encM.Name)) returned nothing" }
 
 $fileName = $Login.Substring(0, 1).ToUpper() + $Login.Substring(1)
 $dst = if ($OutFile) { $OutFile } else { "$root\Settings\$fileName.xml" }
 if (Test-Path $dst) { throw "$dst already exists" }
 $x = New-Object Xml.XmlDocument; $x.PreserveWhitespace = $true; $x.LoadXml([IO.File]::ReadAllText($Template))
 $o = $x.DocumentElement
+# ENCFIND-2026-12-03: a template without one of the three fields gave the same bare null error - name the field and the template instead
+$miss = @('Name', 'Password', 'SelectedCharacter' | Where-Object { -not $o.SelectSingleNode($_) })
+if ($miss.Count) { throw "the template $Template has no <$($miss -join '>, <')> - it is not an L2Swarm account file (use Settings\templates\default.xml or an existing account's xml)" }
 $o.SelectSingleNode('Name').InnerText = $Login.ToLower()
 $o.SelectSingleNode('Password').InnerText = $encrypted
 $o.SelectSingleNode('SelectedCharacter').InnerText = $Character

@@ -50,8 +50,8 @@ t('state files are never written through appendDebug', !/appendDebug\([^\n]{0,80
 
 // 5) Dashboard/logrotate.js: smaller caps, per-character cap, old-default migration, 30 min rounds
 const C = LR.cfgFrom({});
-t('logrotate defaults: 5 MB -> keep 2, per-character 2 -> keep 1, archives 3 days, every 30 min, hand-over pruning OFF until the owner OKs it (handoverDays 0), debugLogs off',
-  C.maxMb === 5 && C.keepMb === 2 && C.charMaxMb === 2 && C.charKeepMb === 1 && C.archiveDays === 3 && C.everyMin === 30 && C.handoverDays === 0 && C.debugLogs === false, C);
+t('logrotate defaults: 5 MB -> keep 2, per-character 2 -> keep 1, archives 3 days, every 30 min, hand-overs 10 days (owner OK 2026-12-03), debugLogs off',
+  C.maxMb === 5 && C.keepMb === 2 && C.charMaxMb === 2 && C.charKeepMb === 1 && C.archiveDays === 3 && C.everyMin === 30 && C.handoverDays === 10 && C.debugLogs === false, C);
 const O = LR.cfgFrom({ on: true, maxMb: 20, keepMb: 5, archiveDays: 14, htmlDays: 3 });
 t('logrotate: an old settings file with the OLD defaults (20/5/14, no v) gets the new caps', O.maxMb === 5 && O.keepMb === 2 && O.archiveDays === 3 && O.on === true, O);
 const U = LR.cfgFrom({ v: 2, maxMb: 50, keepMb: 10, debugLogs: true, handoverDays: 0 });
@@ -71,7 +71,7 @@ const hf = [{ name: 'hme0hfbag8bd1.json', mtimeMs: now - 12 * DAY }, { name: 'hm
   { name: '_active_xCollector.json', mtimeMs: now - 40 * DAY }, { name: '_pending_Mule2.json', mtimeMs: now - 40 * DAY },
   { name: 'crinabc123.json', mtimeMs: now - 20 * DAY }, { name: 'crinabc123_Mule2.json', mtimeMs: now - 20 * DAY }, { name: 'notes.txt', mtimeMs: now - 90 * DAY }];
 const H10 = LR.cfgFrom({ v: 2, handoverDays: 10 });   // the pruning as it works once the owner switches it on (default 0 = off)
-t('handover: default (no owner OK yet) deletes nothing', LR.decideHandover(hf, [], C, now).length === 0);
+t('handover: the default prunes (owner OK 2026-12-03) - same result as handoverDays 10', JSON.stringify(LR.decideHandover(hf, ['crinabc123'], C, now)) === JSON.stringify(LR.decideHandover(hf, ['crinabc123'], H10, now)));
 const del = LR.decideHandover(hf, ['crinabc123'], H10, now);
 t('handover: order files older than 10 days are deleted (order + giver + receiver)', ['hme0hfbag8bd1.json', 'hme0hfbag8bd1_xCollector.json', 'hme0hfbag8bd1_Mule1.json'].every(n => del.includes(n)), del);
 t('handover: newer orders, _active_ / _pending_ files, orders a _pending_ file lists and non-json files are kept',

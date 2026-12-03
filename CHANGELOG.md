@@ -2,6 +2,12 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.10 (2026-12-03)
+
+- #swarmhive fixes on top of 1.14.9 (2026-12-03)
+- Accounts (not proven on L2Swarm 3.14.0): + Add account (new or existing character) no longer fails with the error You cannot call a method on a null-valued expression when the L2Swarm build keeps its password encryption somewhere else - new_account.ps1 finds it in any class, and when a build really has none it says so with the L2Swarm version (add the account in L2Swarm itself, then add it on the Accounts page as an existing config). A template without Name / Password / SelectedCharacter names the missing field.
+- Logs: old hand-over order files in Logs\handover (one character had 15,000+) are now cleaned after 10 days by default - files of open or parked hand-overs are kept, handoverDays 0 in Scripts\data\log_rotate.json switches it off
+
 ## v1.14.9 (2026-12-03)
 
 - #swarmhive fixes since 1.14.8 (2026-11-25..12-03) - every line says if it is proven in game yet (please give your L2Swarm + SwarmHive version in every report)

@@ -22,7 +22,7 @@
 //   * the debug-only switch for the diagnostic logs themselves is `debugLogs` in this same settings file (read by swarm.js, LOGCAP).
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 
-const DEF = { v: 2, on: true, maxMb: 5, keepMb: 2, charMaxMb: 2, charKeepMb: 1, archiveDays: 3, htmlDays: 3, everyMin: 30, handoverDays: 0, debugLogs: false };   // handoverDays 0 (off) until the owner OKs the pruning (logs.md R2)
+const DEF = { v: 2, on: true, maxMb: 5, keepMb: 2, charMaxMb: 2, charKeepMb: 1, archiveDays: 3, htmlDays: 3, everyMin: 30, handoverDays: 10, debugLogs: false };   // owner OK 2026-12-03 ("Yes"): hand-over pruning on, 10 days (logs.md R2)
 const OLD_DEF = { maxMb: 20, keepMb: 5, archiveDays: 14 };   // LOGCAP: the defaults every install's log_rotate.json was written with
 // per-character logs (one file per character: 128 accounts = 128 files) get the smaller charMaxMb cap
 const CHAR_LOG = [/^(intent|swarm_chat|xfer|viewsample|xmlfix)_.+\.log$/];
