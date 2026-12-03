@@ -106,11 +106,14 @@
     const ok = !!j && typeof j === 'object' && !Array.isArray(j);
     const L = (a) => Array.isArray(a) ? a.map(x => String(x == null ? '' : x).trim()).filter(Boolean) : [];
     return { exists: ok, parties: ok ? L(j.parties) : [], chars: ok ? L(j.chars) : [], contributeStones: ok && j.contributeStones !== undefined && j.contributeStones !== null ? !!j.contributeStones : null,
-      gate: ok && /^(try|strict)$/i.test(String(j.gate || '')) ? String(j.gate).toLowerCase() : '' };   // SSGATE2-2026-10-13: the gate mode
+      gate: ok && /^(try|strict)$/i.test(String(j.gate || '')) ? String(j.gate).toLowerCase() : '',   // SSGATE2-2026-10-13: the gate mode
+      everyone: !(ok && j.everyone === false) };   // DAWNALL-2026-11-27: everyone signs up unless the file says "everyone": false
   }
+  // DAWNALL-2026-11-27: EVERY character is enrolled by default (= swarm.js); only "everyone": false in seven_signs.json goes back to the list
   function ssoEnrolled(cfg, name, party) {
     const lc = (s) => String(s == null ? '' : s).trim().toLowerCase(), n = lc(name), p = lc(party);
-    if (!cfg || !n) return false;
+    if (!n) return false;
+    if (!cfg || cfg.everyone !== false) return true;
     return (cfg.chars || []).some(x => lc(x) === n) || (!!p && (cfg.parties || []).some(x => lc(x) === p));
   }
   function ssoGate(g, names, enrolled) {

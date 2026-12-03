@@ -598,7 +598,7 @@ const CONFIG = {
   // (never Dusk; on L2Toggle Dawn is free, so a fee/certificate page = log it and stop). Catacombs/necropolises only when the Ziggurat lets us in.
   sevenSigns: {
     side: 'dawn',                  // fixed by the user ("You always sign up for Dawn!") — the code has no Dusk path
-    everyone: false,               // SSOPTIN-2026-10-12: OPT-IN now — only characters / parties enrolled in Scripts/data/seven_signs.json (dashboard 7 Signs tab) go by themselves; !dawn = manual
+    everyone: true,                // DAWNALL-2026-11-27 (owner): every character signs up with Dawn in the competition week (was SSOPTIN-2026-10-12: OPT-IN — only characters / parties enrolled in Scripts/data/seven_signs.json (dashboard 7 Signs tab) go by themselves; !dawn = manual
     seal: /avarice/i,              // the seal we fight for (Avarice = necropolises; the L2J validation check needs the winner to own it)
     checkEveryMs: 6 * 3600e3,      // read the priest's first page at most this often (any character in a town with a Priest of Dawn)
     changeUtcHour: 18,             // the period changes every Monday 18:00 server time (L2J PERIOD_START_DAY/HOUR); server clock taken as UTC
@@ -1842,15 +1842,26 @@ function rkSeenBuffs(n) {
   try { const o = s.replace(/:pet$/, ''); if (o === Me.Name) { const p = rkPetInfo(); return p ? rkBuffsFromReport(p.ab) : null; } const lp = livePos[o], p = lp && lp.pet; return p && p.ab && now() - (lp.at || 0) < ROLEKIND.buff.reportMaxAgeMs ? rkBuffsFromReport(p.ab) : null; } catch (e) { return null; }
 }
 function rkRoleOf(n) { return n === Me.Name ? (state.role || '') : ((livePos[n] || {}).role || CONFIG.roster[n] || ''); }
+// ASSASSINBUFF-2026-12-03 (tester Vykaax: "Dark Elf Assassin is taking mage buffs"): fighter or mage for the buff targets ('fighters' / 'mages'),
+// the buffer station and the Newbie Helper link was read from the ROLE word only (or not at all) - an unknown / stale role (a member that never
+// reported one, a hand-played member), a role typed on the dashboard, or a buffer that just casts everything decided it, never the class. Now the
+// CLASS decides (Scripts/data/class_tree.json type: every base / 1st / 2nd / 3rd class of every race - Assassin 35, Abyss Walker 36, Ghost Hunter
+// 108 ... = fighter; Dark Wizard 39 ... Shillien Saint 112, Orc Shaman 50 ... Doomcryer 116 = mystic); the role word only when the class is unknown.
+function rkCasterClass(tree, classId) { if (classId === null || classId === undefined || classId === '') return null; const r = rkClassRow(tree, classId); const t = r ? String(r.type || '') : ''; return t === 'mystic' ? true : t === 'fighter' ? false : null; }
+function rkMemberCaster(role, classId, tree) { const c = rkCasterClass(tree, classId); if (c !== null) return c; const t = String(role || ''); return ROLE_RE.caster.test(t) || ROLE_RE.healer.test(t); }
+/** ASSASSINBUFF: a buff skill (abnormal type) is for this member? (bpBenefit: 'fighters' only on fighters, 'mages' only on casters, the rest on all) */
+function rkBuffFits(ab, caster) { const w = bpBenefit(ab); return w === 'fighters' ? !caster : w === 'mages' ? !!caster : true; }
 function rkMembers() {
-  const mk = (n, extra) => { const role = rkRoleOf(n); return Object.assign({ name: n, caster: ROLE_RE.caster.test(role) || ROLE_RE.healer.test(role), tank: ROLE_RE.tank.test(role) || n === (raidCtl.tank || ''), leader: n === CONFIG.leader }, extra); };
-  const out = [mk(Me.Name, { me: true, dist: 0, hp: num(Me.HpPercent), dead: !!Me.IsDead, known: true, buffs: rkMyBuffsMap(), objId: num(Me.objId), slots: rkMySlots(), noBuff: rkRemoveOf(Me.Name) })];
+  let tree = null; try { tree = classTree(); } catch (e) { tree = null; }   // ASSASSINBUFF-2026-12-03
+  const clsOf = (n, m) => { try { const v = m && m.ClassId !== undefined && m.ClassId !== null ? num(m.ClassId) : (livePos[n] && livePos[n].cls !== undefined ? num(livePos[n].cls) : null); return v; } catch (e) { return null; } };
+  const mk = (n, extra, cls) => { const role = rkRoleOf(n); return Object.assign({ name: n, caster: rkMemberCaster(role, cls, tree), tank: ROLE_RE.tank.test(role) || n === (raidCtl.tank || ''), leader: n === CONFIG.leader }, extra); };
+  const out = [mk(Me.Name, { me: true, dist: 0, hp: num(Me.HpPercent), dead: !!Me.IsDead, known: true, buffs: rkMyBuffsMap(), objId: num(Me.objId), slots: rkMySlots(), noBuff: rkRemoveOf(Me.Name) }, (() => { try { return num(Me.ClassId); } catch (e) { return null; } })())];
   try { (hostSnap.party() || PartyList).forEach(m => {
     if (!m || m.Name === Me.Name) return;
     const b = rkMemberBuffs(m.Name);
     const bs = (livePos[m.Name] || {}).bs;   // BUFF SLOTS: the member's own [used, max] report (MR.P 2026-10-10)
     out.push(mk(m.Name, { me: false, objId: num(m.objId), hp: num(m.HpPercent), dist: Math.hypot(num(m.X) - num(Me.X), num(m.Y) - num(Me.Y)), dead: !!m.IsDead || (num(m.HP) <= 0 && num(m.MaxHP) > 0), known: !!b, buffs: b || {},
-      slots: Array.isArray(bs) ? { used: num(bs[0]), max: num(bs[1]) } : null, noBuff: rkRemoveOf(m.Name) }));
+      slots: Array.isArray(bs) ? { used: num(bs[0]), max: num(bs[1]) } : null, noBuff: rkRemoveOf(m.Name) }, clsOf(m.Name, m)));   // ASSASSINBUFF: the party list's class (else the member's swarm.pos report)
   }); } catch (e) { }
   // servitors as pseudo members '<owner>:pet' (plan target 'servitors'; summoners report them in swarm.pos)
   try {
@@ -2456,10 +2467,15 @@ function missionBossMinion(m) {
 const raidTitledOutsideRaid = (m) => !!m && (raidNpcMob(m) || raidTitled(m)) && raidNeverNow({ raid: true, inRaid: inRaid(), mission: state.mode === 'mission', inst: !!(inst.on || inKamaInstance()),
   quest: typeof questRun !== 'undefined' && !!questRun.active, missionBoss: isMissionBoss(m.Name), missionMinion: missionBossMinion(m) });
 /** a raid boss / minion we must not hit stands within r of (x, y): no area skills (they would hit it) */
-function raidNearNow(x, y, r) { try { return snapMobs().some(m => !m.IsDead && Math.hypot(num(m.X) - num(x), num(m.Y) - num(y)) <= r && Math.abs(num(m.Z) - num(Me.Z)) < 600 && raidTitledOutsideRaid(m)); } catch (e) { return false; } }
+// RBNOHIT-2026-12-03 (tester Grigory: "how to ignore rb" - Vykaax: "with Hive as the combat mode it should ignore bosses" - "nope he start hit him,
+// i just change spot"): the last-line refusals (srvAttack, a skill cast at a creature, area skills near it) knew only the raid NPC ids / titles
+// (raidTitledOutsideRaid) - a boss recognised by NAME + level from raidbosses_h5.json (raidBossOutsideRaid: another id on this server, a title the
+// server overwrote) passed them. Both count now (quests / instances keep their own bosses: raidNeverNow rules).
+const raidHardOutside = (m) => !!m && (raidTitledOutsideRaid(m) || (raidBossOutsideRaid(m) && !(typeof questRun !== 'undefined' && questRun.active) && !(inst.on || inKamaInstance())));
+function raidNearNow(x, y, r) { try { return snapMobs().some(m => !m.IsDead && Math.hypot(num(m.X) - num(x), num(m.Y) - num(y)) <= r && Math.abs(num(m.Z) - num(Me.Z)) < 600 && raidHardOutside(m)); } catch (e) { return false; } }   // RBNOHIT
 const RAIDNEVER = { saidAt: 0, aoeR: 1200 };
 function raidNeverRefuse(m, what) {
-  if (!m || !raidTitledOutsideRaid(m)) return false;
+  if (!m || !raidHardOutside(m)) return false;                        // RBNOHIT-2026-12-03: + the bosses known by name + level
   if (now() - RAIDNEVER.saidAt > 120000) { RAIDNEVER.saidAt = now(); note(`raid monster: ${m.Name} is never attacked while hunting (${what} refused)`, true); }
   return true;
 }
@@ -2579,11 +2595,35 @@ function wallRefused(what, c) { SEE.refused++; if (now() - SEE.saidAt > 60000) {
 // "is still trying to fight through the wall even though they are already in the correct polygon"): a target behind a wall went to wallApproach,
 // a STRAIGHT move toward it - fine round a corner in the open, but in a room it walks into the wall toward the room below. While hunting a room /
 // area / drawn zone, a target behind a wall OUTSIDE that polygon is dropped (10 min) instead; inside it the corner approach stays.
-// Pure: o = { visible, inPoly: true | false | null (no hunt polygon) } -> 'attack' | 'approach' | 'drop'
+// Pure: o = { visible, inPoly: true | false | null (no hunt polygon), meIn, meRoom, mobRoom } -> 'attack' | 'approach' | 'drop' | 'route'
+// MULTIROOM-2026-12-03 (tester Grigory, Catacomb of the Heretic, 2 rooms chosen in Hive: "after he clear one room, he stuck in wall and cant find
+// path ... he just ignore path and my order just trying to kill somebody in different room"; map: leader BF210 outside the chosen room
+// heretic-1-straight-b, at its wall, Barrow Sentinel inside it): the rotation had moved on to the next room (the hunt polygon = THAT room), the
+// leader still stood outside it, every monster in it was "inside the polygon" -> 'approach' = a STRAIGHT move into the wall, again for each next
+// monster. A target behind a wall inside the polygon while I am NOT in that room (outside the polygon, or in another dungeon room of it) is now
+// walked to by the room graph / wall-aware walk ('route': walkToInner -> rgWalkInside centrelines + doors, geoWalk); the straight corner
+// approach stays only when I stand in the same room (a pillar) or no room is known.
 function roomTargetDecide(o) {
   if (o.visible) return 'attack';
-  return o.inPoly === false ? 'drop' : 'approach';
+  if (o.inPoly === false) return 'drop';
+  if (o.inPoly === true && (o.meIn === false || (o.meRoom && o.mobRoom && o.meRoom !== o.mobRoom))) return 'route';   // MULTIROOM-2026-12-03
+  return 'approach';
 }
+// ROOMCHASE-PURE-BEGIN (ROOMCHASE-2026-12-01, tester Vykaax 2026-11-27 #9: "2nd floor Cruma top right corner, they get stuck again trying to kill something
+// in the other room instead of following the waypoints." On a team ROUTE walk there is no hunt polygon (huntPolyHas = null), so a target behind a wall
+// went to wallApproach = a STRAIGHT move toward it = into the wall of the neighbouring room; help / assist took monsters behind walls (only a distance
+// leash), and the leg-fight count (mtTeamAttackers) counted a monster in the next room that had a teammate as its target, so the team stopped for it.
+// Now, on a team walk: a target I cannot see that did not hit me is set aside (never walked to); only monsters that hit us or that someone sees
+// (same side of the walls) count as "on us". No host calls: docs/plan/tools/test_gatekey_roomchase.js runs this block in node.)
+/** o = { visible, hitMe, teamWalk, inPoly } -> 'attack' | 'approach' | 'drop' */
+function roomChaseDecide(o) {
+  if (o.visible || o.hitMe) return 'attack';
+  if (o.teamWalk) return 'drop';                                      // another room on a team walk: never chased, the team follows the waypoints
+  return roomTargetDecide(o);
+}
+/** does a monster with a teammate as its target count as "on us" for the leg fight? o = { hitMe, seenByMe, seenByTarget } */
+function roomChaseCounts(o) { return !!(o && (o.hitMe || o.seenByMe || o.seenByTarget)); }
+// ROOMCHASE-PURE-END
 /** the polygon I hunt in right now ([{x,y}]) or null: the leader's room / area / drawn zone, a member's room from its leader (swarm.room) */
 function huntPolyNow() {
   try {
@@ -2594,6 +2634,40 @@ function huntPolyNow() {
 }
 /** is this monster inside my hunt polygon (+150)? null = I hunt in no polygon */
 function huntPolyHas(m) { const P = huntPolyNow(); if (!P || !m) return null; return nearPolygon(num(m.X), num(m.Y), P, 150); }
+/** ROOMCHASE-2026-12-01 (host): am I on a team route walk (the leader's MTL walk / a member walking the leader's waypoints)? */
+function teamWalkNow() { try { if (typeof MTL !== 'undefined' && MTL && MTL.pts) return true; return !!(memberRoute && memberRoute.id && memberRoute.mt && memberRoute.pts); } catch (e) { return false; } }
+/** ROOMCHASE: can someone standing at p see monster m (geodata)? unknown = yes (as canSee) */
+function roomChaseSight(p, m) { try { if (typeof GeoSight !== 'function' || !p) return true; const v = GeoSight(num(p.x), num(p.y), num(p.z), num(m.X), num(m.Y), num(m.Z)); return v === null || v === undefined ? true : !!v; } catch (e) { return true; } }
+/** ROOMCHASE: a target behind a wall on a team walk: set aside 15 s (it may come round to us), no walk toward it, said once a minute */
+function roomChaseDrop(o, m) {
+  const id = num(o); if (!id) return;
+  huntBlack[id] = Math.max(huntBlack[id] || 0, now() + 15000);
+  try { if (Target && num(Target.objId) === id) Send.RequestTargetCancel(0); } catch (e) { }
+  if (now() - (SEE.chaseSaidAt || 0) > 60000) { SEE.chaseSaidAt = now(); note(`route walk: not chasing ${m && m.Name ? m.Name : 'that monster'} — it is behind a wall (another room); following the waypoints`); }
+}
+/** MULTIROOM-2026-12-03: the dungeon room (dungeon_rooms.json) a creature / point (X,Y,Z) stands in on its floor: room id | '' (inside a dungeon
+ *  but in no room: hallway / doorway) | null (no dungeon here / unknown) */
+function huntRoomAt(p) {
+  try {
+    if (!p) return null; const x = num(p.X), y = num(p.Y), w = dzFloor(dungeonRooms(), x, y, num(p.Z)); if (!w || !w.f) return null;
+    const r = (w.f.rooms || []).find(q => Array.isArray(q.poly) && q.poly.length >= 3 && inPolygon(x, y, roomPolyPts(q)));
+    return r ? String(r.mergedInto || r.id) : '';
+  } catch (e) { return null; }
+}
+/** MULTIROOM-2026-12-03: a target in our hunting room behind a wall while I stand outside that room: walk there by the room graph / wall-aware walk
+ *  (walkToInner: rgWalkInside centrelines + doors, then geoWalk) instead of a straight move into the wall. One walk at a time (the hunt loop
+ *  calls srvAttack every tick); it stops as soon as the target is in sight, dead or gone. */
+const ROOMROUTE = { busy: false, id: 0, at: 0, saidAt: 0 };
+function roomRouteApproach(o, m) {
+  if (ROOMROUTE.busy || (ROOMROUTE.id === o && now() - ROOMROUTE.at < 3000)) return;
+  ROOMROUTE.busy = true; ROOMROUTE.id = o; ROOMROUTE.at = now();
+  if (now() - ROOMROUTE.saidAt > 60000) { ROOMROUTE.saidAt = now(); note(`wall: ${m && m.Name ? m.Name : 'that monster'} is in our hunting room behind a wall and I am outside the room — walking in by the room path, not straight into the wall`); }
+  const g0 = control.gen;
+  const abort = () => { try { if (Me.IsDead || interrupted(g0)) return true; const mm = mobById(o); return !mm || mm.IsDead || canSee(mm); } catch (e) { return true; } };
+  let p = null; try { p = walkToInner(num(m.X), num(m.Y), num(m.Z), 150, 30000, abort); } catch (e) { p = null; }
+  if (!p || typeof p.then !== 'function') { ROOMROUTE.busy = false; return; }
+  p.catch(() => { }).then(() => { ROOMROUTE.busy = false; ROOMROUTE.at = now(); });
+}
 function roomTargetDrop(o, m) {
   huntBlack[o] = now() + 600000;
   try { if (Target && num(Target.objId) === o) Send.RequestTargetCancel(0); } catch (e) { }
@@ -2939,8 +3013,10 @@ async function soNewbieBuff() {
   if (!r || !r.ok || !r.html) return { ok: false, why: `${npc.Name} did not answer` };
   // up to 3 pages deep: a "Support" / "Help" link may open the real buff menu first; never the same link twice
   let html = String(r.html); const before = longBuffCount(), seen = [], path = [];
+  let nbCaster = false; try { nbCaster = rkMemberCaster(state.role, num(Me.ClassId), classTree()); } catch (e) { nbCaster = false; }   // ASSASSINBUFF-2026-12-03
   for (let depth = 0; depth < 3; depth++) {
-    const L = soLinksOf(html).filter(l => seen.indexOf(l.cmd) < 0);
+    const L0 = soLinksOf(html).filter(l => seen.indexOf(l.cmd) < 0);
+    const L = soNewbieClassLinks(L0, nbCaster);   // ASSASSINBUFF-2026-12-03: never the other class type's buff link
     const link = soPickLink(L, SRVOPT.newbieWant, SRVOPT.newbieAvoid) || soPickLink(L, /support|help|newbie|novice|beginner/i, SRVOPT.newbieAvoid);
     if (!link) return { ok: false, why: `${npc.Name} shows no buff link (its menu: ${soLinksOf(html).map(l => l.text).slice(0, 6).join(' | ') || 'empty'})` };
     seen.push(link.cmd); path.push(link.text);
@@ -2953,6 +3029,15 @@ async function soNewbieBuff() {
     html = String(h);
   }
   return { ok: false, why: `${npc.Name}: no buffs after '${path.join("' > '")}'` };
+}
+// ASSASSINBUFF-2026-12-03: a Newbie Helper / guide page with "Fighter buffs" + "Mage buffs" (or Warrior / Mystic, Physical / Magic) links: the
+// pick took the SHORTEST matching text ("Mage Buffs" < "Fighter Buffs"; "magic" is a wanted word) -> a fighter got the mage set. Links naming the
+// other class type are dropped; a link naming mine goes first. links = [{ cmd, text }], caster = my class is a mystic -> the links to choose from
+const NB_FIGHTER_RE = /\b(fighters?|warriors?|physical|melee|knights?)\b/i, NB_MAGE_RE = /\b(mages?|mystics?|wizards?|casters?|magicians?|spellcasters?)\b/i;
+function soNewbieClassLinks(links, caster) {
+  const L = (links || []).filter(l => l && l.cmd), mine = caster ? NB_MAGE_RE : NB_FIGHTER_RE, other = caster ? NB_FIGHTER_RE : NB_MAGE_RE;
+  const keep = L.filter(l => !(other.test(String(l.text || '')) && !mine.test(String(l.text || ''))));
+  return keep.filter(l => mine.test(String(l.text || ''))).concat(keep.filter(l => !mine.test(String(l.text || ''))));
 }
 /** OWN BUFFER STATION (guest side): walk to the station, then one buffer after another: it invites me into its party, buffs me, dismisses me */
 function soWait(key, ms) { return new Promise(res => { const t = setTimeout(() => { delete SOH.waits[key]; res(null); }, ms); SOH.waits[key] = (d) => { clearTimeout(t); delete SOH.waits[key]; res(d || {}); }; }); }
@@ -2975,7 +3060,7 @@ async function soStationBuff() {
     done.push(b);
     const tok = `${Me.Name}:${b}:${now()}`;
     const okW = soWait('ok:' + tok, 15000);
-    App.emit('swarm.station.req', { to: b, guest: Me.Name, guestObjId: num(Me.objId), tok });
+    App.emit('swarm.station.req', { to: b, guest: Me.Name, guestObjId: num(Me.objId), guestClassId: num(Me.ClassId), guestRole: String(state.role || ''), tok });   // ASSASSINBUFF-2026-12-03: my class -> fighter or mage buffs
     const ans = await okW;
     if (!ans || ans.refuse) { left.push(`${b}: ${ans && ans.refuse ? ans.refuse : 'no answer'}`); continue; }
     if (soPartySize() && !soInParty(b)) { try { Send.RequestWithDrawalParty(); } catch (x) { } await sleep(1500); }   // its party only: leave mine (my leader invites me back afterwards)
@@ -3018,6 +3103,10 @@ async function soStationServe() {
       if (!soInParty(d.guest)) { fail('did not join my party'); continue; }
       note(`buff station: buffing ${d.guest}`);
       const sk = rkAllBuffs(rkMyBuffSkills()), guest = { objId: num(d.guestObjId) };
+      // ASSASSINBUFF-2026-12-03: every single-target buff went on every guest (an Assassin got Empower / Acumen / Concentration): fighter buffs only
+      // on a fighter class, mage buffs only on a mystic class (the guest's class; its role word when the class is unknown)
+      let gCaster = false; try { gCaster = rkMemberCaster(d.guestRole, d.guestClassId === undefined ? null : num(d.guestClassId), classTree()); } catch (e) { gCaster = false; }
+      sk.target = sk.target.filter(s => rkBuffFits(s.ab, gCaster));
       for (const s of sk.target) { if (Me.IsDead) break; for (let w = 0; w < 30 && num(Me.MpPercent) < 10; w++) await sleep(1000); await rkCastBuff(s, guest); }
       for (const s of sk.party) { if (Me.IsDead) break; for (let w = 0; w < 30 && num(Me.MpPercent) < 10; w++) await sleep(1000); await rkCastBuff(s, { me: true }); }
       App.emit('swarm.station.done', { to: d.guest, tok, n: sk.target.length + sk.party.length });
@@ -3097,6 +3186,24 @@ function fmtTime(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
   return h ? `${h}t${String(m).padStart(2, '0')}m` : `${m}m${String(s).padStart(2, '0')}s`;
 }
+
+// LOGCAP-2026-12-03 (tester Vykaax, report #15: Logs 2.69 GB / 87,089 files with 128 accounts, node writing 36 MB/s; announcements.log =
+// 250,000 lines of one character's combat messages; owner: "I can decrease it so it's only enabled during debug"): the purely diagnostic logs
+// (assist_diag, caster_stats, positional, sched_top, threadpool, every system message in announcements.log) are written only while
+// debugLogs is on: Scripts/data/log_rotate.json { "debugLogs": true } (re-read every minute, no restart) or swarm.config.json "debugLogs": true.
+// Default OFF. Logs a person needs in normal use (dungeon, intent, swarm_buffs, trade, handover ...) stay on; Dashboard/logrotate.js caps them.
+const LOGDBG = { at: 0, on: false };
+function debugLogsPure(cfg, rot) { return !!((cfg && cfg.debugLogs === true) || (rot && rot.debugLogs === true)); }
+function debugLogs() {
+  if (now() - LOGDBG.at < 60000) return LOGDBG.on;
+  LOGDBG.at = now();
+  let rot = null; try { rot = JSON.parse(String(File.ReadAllText(SWARM_ROOT + '\\Scripts\\data\\log_rotate.json')).replace(/^﻿/, '')); } catch (e) { rot = null; }
+  let cfg = null; try { cfg = SWARM_CFG; } catch (e) { cfg = null; }
+  LOGDBG.on = debugLogsPure(cfg, rot);
+  return LOGDBG.on;
+}
+/** LOGCAP: append a DIAGNOSTIC line - only while debugLogs() is on (see above) */
+function appendDebug(path, text) { if (!debugLogs()) return false; return appendShared(path, text); }
 
 /** Append til en fil som alle 9 vinduer deler: prøv igen hvis den er låst. */
 function appendShared(path, text) {
@@ -4398,7 +4505,12 @@ App.on('swarm.drain', (event) => { drainState[event.source.characterName] = { on
 // HEALER COORDINATION (2026-10-05 10:13): Bishop1 and Saint1 always healed the SAME target at the same moment (the log shows pairs).
 const healClaims = {};                                   // target name -> { by, until }
 App.on('swarm.healclaim', (e) => { try { const d = e.data; if (d && d.by !== Me.Name) healClaims[d.target] = { by: d.by, until: d.until }; } catch (er) { } });
-function claimedByOther(name, hp) { const c = healClaims[name]; return !!(c && c.by !== Me.Name && now() < c.until && hp >= 25); }
+// HEALBOTH-2026-11-27 (owner: "why is bishop1 not healing Tank1? He is way under 50%" - Eilhalder von Hellmann: Saint1 re-claimed Tank1 with Battle
+// Heal (301) every 3 s and Bishop1 kept off him until 25 %, casting twice in 30 s): a claim keeps the other healer off only above claimFreeBelow; in a
+// raid the tank (the raid's tank / the leader) below raidTankFreeBelow gets both healers
+const HEALCLAIM = { claimFreeBelow: 50, raidTankFreeBelow: 75 };
+function healClaimBlocks(o) { if (!o || !o.claimed || o.hp < HEALCLAIM.claimFreeBelow) return false; if (o.raid && o.tank && o.hp < HEALCLAIM.raidTankFreeBelow) return false; return true; }
+function claimedByOther(name, hp) { const c = healClaims[name]; let raid = false, tank = false; try { raid = !!inRaid(); tank = name === ((typeof raidCtl !== 'undefined' && raidCtl.tank) || CONFIG.leader); } catch (e) { } return healClaimBlocks({ claimed: !!(c && c.by !== Me.Name && now() < c.until), hp, raid, tank }); }
 // HEALID-2026-10-12: a teammate's object id by name from the players around me (party rows can arrive without it on the brain engine)
 function mateObjId(name) {
   let id = 0;
@@ -4640,7 +4752,7 @@ function srvAttackPre(o) {
   try { if (typeof SOLO !== 'undefined' && soloRecoverHold(now(), SOLO.recoverUntil, o === num(lastAttackerOnMe.id) && now() - lastAttackerOnMe.at < 8000)) return false; } catch (e) { }
   return true;
 }
-function srvAttack(id) { const o = num(id); if (!o) return; if (!srvAttackPre(o)) return; { const m = mobById(o); if (raidNeverRefuse(m, 'attack')) return; if (m && !canSee(m)) { wallRefused('attacking', m); huntWallAside(o); if (roomTargetDecide({ visible: false, inPoly: huntPolyHas(m) }) === 'drop') roomTargetDrop(o, m); else wallApproach(o, m); return; } } if (srvAtkLast.id === o && now() - srvAtkLast.at < 600) return; srvAtkLast.id = o; srvAtkLast.at = now(); ownAtkAt = now(); try { if (!Target || num(Target.objId) !== o) Send.Action(o); } catch (e) { } try { Send.Attack(o); } catch (e) { } }
+function srvAttack(id) { const o = num(id); if (!o) return; if (!srvAttackPre(o)) return; { const m = mobById(o); if (raidNeverRefuse(m, 'attack')) return; if (m && !canSee(m)) { wallRefused('attacking', m); const tw = teamWalkNow(); if (!tw) huntWallAside(o); const ip = huntPolyHas(m), dec = roomChaseDecide({ visible: false, hitMe: false, teamWalk: tw, inPoly: ip, meIn: ip === true ? huntPolyHas(Me) : null, meRoom: ip === true ? huntRoomAt(Me) : null, mobRoom: ip === true ? huntRoomAt(m) : null }); if (dec === 'drop') { if (tw) roomChaseDrop(o, m); else roomTargetDrop(o, m); } else if (dec === 'route') roomRouteApproach(o, m); /* MULTIROOM-2026-12-03: outside our room = the room path, never straight into its wall */ else wallApproach(o, m); return; } } /* ROOMCHASE-2026-12-01: on a team walk never walked to (another room) */ if (srvAtkLast.id === o && now() - srvAtkLast.at < 600) return; srvAtkLast.id = o; srvAtkLast.at = now(); ownAtkAt = now(); try { if (!Target || num(Target.objId) !== o) Send.Action(o); } catch (e) { } try { Send.Attack(o); } catch (e) { } }
 
 function num(v) { return typeof v === 'bigint' ? Number(v) : (Number(v) || 0); }
 
@@ -4697,6 +4809,12 @@ function crData() {
 }
 // NOLAND-2026-10-28 (Raltru: "a new tank, lvl 13 spamming attack aura"): 'Might' also = Greater Might / any buff named ... Might (a stronger one blocks Attack Aura)
 function crHasBuffNamed(name) { const n = String(name || '').toLowerCase(); let up = false; try { (hostSnap.buffs() || BuffsList).forEach(b => { const bn = String(b.Name || '').toLowerCase(); if (!up && !b.IsDebuff && (bn === n || (n.length > 3 && (' ' + bn + ' ').includes(' ' + n + ' ')))) up = true; }); } catch (e) { } return up; }
+// BOARDEQUIV-2026-11-27 (owner: "Tank1 is casting Attack Aura? But he all ready have better spells"): the guide's "only if the board's Might /
+// Shield is missing" looked for the NAME only. Tank1's Defender scheme gives Greater Shield + Improved Combat (no "Might"); Improved Combat is
+// Might + Shield in one and blocks Attack Aura, so the aura never landed and was cast again every minute. These board buffs count as the named one.
+const BOARD_EQUIV = { might: ['Improved Combat'], shield: ['Improved Combat'], 'wind walk': ['Improved Movement'] };
+/** the board buff named n (or a combined board buff that covers it) is on me */
+function crBoardHas(n) { if (crHasBuffNamed(n)) return true; return (BOARD_EQUIV[String(n || '').trim().toLowerCase()] || []).some(x => crHasBuffNamed(x)); }
 /** my weapon as guide weapon codes: Set, or null = no weapon / unknown weapon (then only weapon-free rows) */
 function crWeaponCodes() {
   try {
@@ -4880,7 +4998,7 @@ function crWhenOk(w, s, x) {
     if (w.allyBelow != null && !ph.some(p => p.pct < num(w.allyBelow))) return false;
   }
   if (w.mobsOnMe != null) { let n = 0; const me = num(Me.objId); try { snapMobs().forEach(m => { if (!m.IsDead && num(m.TargetObjId) === me) n++; }); } catch (e) { } if (n < num(w.mobsOnMe)) return false; }
-  if (w.boardMissing && crHasBuffNamed(w.boardMissing)) return false;
+  if (w.boardMissing && crBoardHas(w.boardMissing)) return false;
   if (w.item != null && !(itemCount(num(w.item)) > 0)) return false;
   if (w.corpse) { let c = false; try { snapMobs().forEach(m => { if (!c && m.IsDead && T && Math.hypot(m.X - T.X, m.Y - T.Y) < 300) c = true; }); } catch (e) { } if (!c) return false; }
   if (w.summonOut) { let n = 0; try { n = num(PetList.Count); } catch (e) { } if (!n) return false; }
@@ -5983,7 +6101,7 @@ setInterval(() => {
   try {
     if (!state.role || now() - castStats.since < CASTLOOP.statsEveryMs - 1000) return;
     const line = castStatsLine(Object.assign({}, castStats, { lat: castLat.v })), caster = (skillPlan && skillPlan.attacks || []).some(x => x.magic);   // casters / magic hybrids only
-    if (line && caster) appendShared(`${SWARM_ROOT}\\Logs\\caster_stats.log`, `${new Date().toISOString()} [${Me.Name}] ${line}${casterOwnsAttacks() ? ' | script-owned' : ''}\r\n`);
+    if (line && caster) appendDebug(`${SWARM_ROOT}\\Logs\\caster_stats.log`,   /* LOGCAP-2026-12-03: debug only */ `${new Date().toISOString()} [${Me.Name}] ${line}${casterOwnsAttacks() ? ' | script-owned' : ''}\r\n`);
     Object.assign(castStats, { since: now(), counts: {}, other: {}, fightMs: 0, castMs: 0, refused: 0, pots: 0, why: {}, moveMs: 0, meleeMs: 0, steps: 0, switches: 0, refusedWhy: {}, fb: {}, late: 0 });
   } catch (e) { }
 }, 5000);
@@ -6271,7 +6389,7 @@ function posNote(mob, d) {
   posLog.kinds[d.kind] = true;
   const msg = `positional: ${d.why}${d.deg !== null && d.deg !== undefined ? ` (${d.zone}, ${d.deg} deg off its facing)` : ''}`;
   log(msg);
-  try { appendShared(`${__DIR__}\\Logs\\positional.log`, `${new Date().toISOString()} [${Me.Name}] ${msg}\r\n`); } catch (e) { }
+  try { appendDebug(`${__DIR__}\\Logs\\positional.log`,   /* LOGCAP-2026-12-03: debug only */ `${new Date().toISOString()} [${Me.Name}] ${msg}\r\n`); } catch (e) { }
 }
 /** the CAST LOOP's positional check: null = nothing positional (cast as usual), { cands } = cast from this list, { next } = I stepped /
  *  cast Bluff or Shadow Step (come back in next ms) */
@@ -6979,6 +7097,13 @@ function landingRefused(L) {
     const z = L.z != null && isFinite(Number(L.z)) ? Number(L.z) : undefined;
     return dangerAt(Number(L.x), Number(L.y), CONFIG.danger.landingRadius, z) > teamMaxLevel() + CONFIG.danger.margin; } catch (e) { return false; }
 }
+/** GKWRONG2-2026-11-27: { dExp (to the nearest datapack landing of that name), dNpc (to the gatekeeper I clicked), learned {x,y} | null, me {x,y} } -> true = the wrong place */
+const GKWRONG = { okKm: 6000, maxKm: 15000, farFromNpc: 6000, learnedR: 1500 };
+function gkWrongPlace(o) {
+  if (o.learned && Math.hypot(o.learned.x - o.me.x, o.learned.y - o.me.y) < GKWRONG.learnedR) return false;   // the landing I learned for this link
+  if (o.dExp <= GKWRONG.okKm) return false;
+  return !(o.dExp <= GKWRONG.maxKm && o.dNpc > GKWRONG.farFromNpc);   // a real teleport to that area (the datapack spot is off on L2Toggle)
+}
 function teleportTargets(text) {
   if (!teleportCache) {
     try { teleportCache = JSON.parse(File.ReadAllText(`${__SCRIPTS__}\\data\\teleports_h5.json`).replace(/^\uFEFF/, '')); }
@@ -7030,15 +7155,26 @@ function nearestGatekeeper() {
 // ---------------------------------------------------------------------------
 const P = (x, y, z) => `${Math.round(x)},${Math.round(y)}${z !== undefined && z !== null ? ',' + Math.round(z) : ''}`;
 const here = () => P(Me.X, Me.Y, Me.Z);
+const INTENTLOG = { key: '', at: 0 };   // LOGCAP-2026-12-03: the last intent line written (repeat filter, intentLogWanted)
 function intent(action, detail, to) {
   const t = new Date().toISOString();
   const line = `${action}: ${detail} | from ${here()}${to ? ' -> ' + P(to.x, to.y, to.z) + ' (' + Math.round(distTo(to.x, to.y)) + ' away)' : ''} | task: ${state.task || '-'}`;
   state.intent = { action, detail, from: here(), to: to ? P(to.x, to.y, to.z) : null, dist: to ? Math.round(distTo(to.x, to.y)) : null, task: state.task || null, at: t };
+  // LOGCAP-2026-12-03: the same action + detail again within a minute is not written again (Destroyer6's intent log: 7,748 x "assist: Drakos ..."
+  // + 7,154 x "assist: Necromancer ..." in its last 3 MB - one line per assist tick); state.intent still shows the newest. debugLogs = every line.
+  if (!intentLogWanted(INTENTLOG, action, detail, now(), debugLogs())) return;
   appendShared(`${SWARM_ROOT}\\Logs\\intent_${Me.Name}.log`, `${t} ${line}\r\n`);
+}
+/** pure (LOGCAP): write this intent line? A repeat of the last written action + detail within repeatMs (60 s) is skipped; debug = always. */
+function intentLogWanted(mem, action, detail, nowMs, debug, repeatMs) {
+  const key = String(action) + '\u0001' + String(detail);
+  if (!debug && mem.key === key && nowMs - mem.at < (repeatMs || 60000)) return false;
+  mem.key = key; mem.at = nowMs; return true;
 }
 function intentDone(action, ok, detail) {
   const t = new Date().toISOString();
   if (state.intent && state.intent.action === action) Object.assign(state.intent, { result: ok ? 'OK' : 'FAIL', resultDetail: detail || '', doneAt: t });
+  INTENTLOG.key = '';   // LOGCAP: the next start of the same thing is written again (a result line never stands without its start)
   appendShared(`${SWARM_ROOT}\\Logs\\intent_${Me.Name}.log`, `${t}   -> ${action} ${ok ? 'OK' : 'FAIL'}${detail ? ': ' + detail : ''} | now at ${here()}\r\n`);
 }
 
@@ -7443,11 +7579,15 @@ async function gkTeleportInner(wanted, why) {
     if (ok && wanted.text) {
       await sleep(1500);
       const exp = teleportTargets(wanted.text);
-      if (exp.length && Math.min(...exp.map(e => distTo(e.x, e.y))) > 6000) {
+      // GKWRONG2-2026-11-27 (owner: "why does shaded keep porting back to giran?" - Heine's gatekeeper "Field of Silence" lands at 91096,182303 on
+      // L2Toggle, 10.1k from the datapack's 80987,182423: "landed in the wrong place" -> .giran -> .heine -> again, every 2-3 min for 30+ min): a landing
+      // far from the gatekeeper and within GKWRONG.maxKm of a known landing of that name is that place (learned for next time); 2x the same spot = learned
+      if (exp.length && gkWrongPlace({ dExp: Math.min(...exp.map(e => distTo(e.x, e.y))), dNpc: npc ? distTo(num(npc.X), num(npc.Y)) : 1e9, learned: gkLandingAll()['link:' + String(wanted.text).toLowerCase()], me: { x: Me.X, y: Me.Y } })) {
         gkFail = `landed in the wrong place (${Math.round(Me.X)},${Math.round(Me.Y)}) instead of '${wanted.text}'`;
         note(`gatekeeper: ${gkFail}`, true);
         ok = false;
       }
+      try { if (ok && Math.min(...exp.map(e => distTo(e.x, e.y))) > 3000) gkLandingLearn({ desc: 'link:' + String(wanted.text).toLowerCase(), landing: exp[0] ? [exp[0].x, exp[0].y, exp[0].z] : null }); } catch (e) { }   // GKWRONG2: the real landing, for next time
     } else if (!ok) {
       gkFail = `clicked '${wanted.text || cmd}' at ${npc.Name} but no teleport (${tr && tr.sys ? 'REFUSED: ' + tr.sys.why : (tr && tr.why) || 'no answer'}) — ` +
         `adena ${itemCount(57).toLocaleString()}, level ${Me.Level}${lastSysMsg && now() - lastSysMsg.at < 15000 ? ', server said: ' + lastSysMsg.text : ''}`;
@@ -7568,7 +7708,12 @@ function teamJoinSplit(list) {
 /** One tick of the pre-teleport hold with teammates still away. o = { t, now, far: [{ name, d, dead, ago, deadFor }], destIsTown,
  *  lastCallAt, lastWalkAt } -> { act: 'go'|'wait'|'call'|'walk'|'port'|'giveup', names, to?, skipped, why } */
 function holdFarPlan(o) {
-  const s = teamJoinSplit(o.far), names = s.keep.map(m => m.name), skipped = s.skip;
+  const s = teamJoinSplit(o.far), skipped = s.skip;
+  // TOWNNOWAIT-2026-12-01 (tester Vykaax, 27-11: "before .giran: waiting for GreenThree 22323 / 40k away" - the party stood in an unsafe spot for
+  // the dead necromancer far away and 4 more died): before a TOWN port nobody waits for a dead teammate (it respawns in town) or one beyond walking
+  // reach (it takes the same .town by itself)
+  if (o.destIsTown) { const keep2 = []; s.keep.forEach(m => { if (m.dead) skipped.push({ name: m.name, why: 'dead - respawns in town' }); else if (isFinite(m.d) && m.d > TEAMJOIN.walkMax) skipped.push({ name: m.name, why: 'too far - takes the same .town by itself' }); else keep2.push(m); }); s.keep = keep2; }
+  const names = s.keep.map(m => m.name);
   if (!s.keep.length) return { act: 'go', names, skipped, why: skipped.length ? `only ${skipped.map(k => k.name + ' (' + k.why + ')').join(', ')} missing` : 'everyone here' };
   const alive = s.keep.filter(m => !m.dead);                          // a teammate dead for a short while: wait (res / respawn), never call
   if (o.destIsTown && o.t >= TEAMJOIN.townPortAfterMs) return { act: 'port', names, skipped, why: `town port after ${Math.round(o.t / 60000)} min — ${names.join(', ')} use the same .town by themselves` };
@@ -8355,6 +8500,8 @@ function pickCC(cc, mob, ctx) {
   }
   return null;
 }
+/** MANYHIT-2026-11-25 pure: crowd control before the run? n = monsters on me, hp = my HP %, test = !escapetest. 2+ on me below 40 % = run first. */
+function escCcFirst(n, hp, test) { return !!test || n <= 1 || Number(hp) >= 40; }
 /**
  * The escape state machine (io = the game, mocked in the offline test). E = public state (dashboard). Returns how it ended:
  * 'town' | 'soe' | 'rescued' | 'calm' (fight over by itself) | 'dead' | 'gave up'.
@@ -8453,7 +8600,11 @@ async function escapeRun(io, E, opts) {
     if (io.inTown() && !(o.test && !o.full)) return 'town';
     if (round === 1 && !o.test && io.lastHitAgo() > 15000 && !threats().length && !coming()) { step('town', 'nothing hits me any more — .townname'); if (await io.town()) return 'town'; }
     // 1) crowd control on whatever is on me (test: the nearest monster within 900)
-    { const ct = ccTargets(); if (ct.length) { step('cc', `crowd control on ${ct.map(a => a.n).join(', ')}`); await ccRound(2, ct); } }
+    // MANYHIT-2026-11-25 (Nuker19: every fatal escape began with 11-13 s of Sleep / Battle Heal while 2-3 monsters hit her, HP 28 % -> 1-6 %,
+    // six deaths inside that phase): 2+ monsters on me below 40 % HP = heal (potion first) and RUN at once; crowd control only when the run is stuck
+    { const ct = ccTargets(), ccNow = escCcFirst(ct.length, hp(), o.test);
+      if (ct.length && ccNow) { step('cc', `crowd control on ${ct.map(a => a.n).join(', ')}`); await ccRound(2, ct); }
+      else if (ct.length) step('cc', `${ct.length} monsters on me at HP ${Math.round(hp())}% — running first, crowd control only if the run is stuck`); }
     await io.selfHeal();
     // 2) run out of the fight (a spot I can really walk to); a test always runs. Escape self-buffs first (Dash / Ultimate Evasion, 2026-10-09)
     E.stuckHit = false;
@@ -9073,6 +9224,12 @@ function castPublic() {
   return { kind: c.kind, id: c.id || 0, skill: c.skill || 0, name: c.name || '', start: new Date(c.start).toISOString(), ms: Math.round(c.ms || 0), target: c.target || '',
     ended: c.ended || '', endedAt: c.endedAt ? new Date(c.endedAt).toISOString() : null };
 }
+// MANYHIT-2026-11-25 (Nuker19, 18 deaths, all 1191 escapes in escape.log said "with 1 attacker"): a monster has no TargetObjId (players only,
+// docs/plan/v4_js_usage.md), so targetsMe was always false and only the LAST hitter counted - the "2+ attackers below 50 %" flee never fired and
+// the escape saw one threat at a time. Every monster that hit ME in the last 6 s (HITME, my own hits only) now counts as hitting me.
+const MANYHIT = { hitMs: 6000 };
+/** pure: did monster id hit me within MANYHIT.hitMs? hits = { id: ms } */
+function escHitRecent(hits, id, nowMs) { const t = Number(hits && hits[id]) || Number(hits && hits[String(id)]) || 0; return t > 0 && nowMs - t <= MANYHIT.hitMs; }
 /** Monsters within 1500 on my floor: who targets / hit me, which ones are CC'd. */
 function escAttackers() {
   const me = meSnap(), myId = num(Me.objId), out = [];
@@ -9085,7 +9242,7 @@ function escAttackers() {
       const flag = m.IsSleeping ? 'sleep' : m.IsParalyzed ? 'hold' : m.IsStunned ? 'stun' : '';
       const recOn = rec && rec.ok && now() < rec.until && !(rec.kind === 'sleep' && hitId === id);   // a sleeping monster that hits me woke up
       out.push({ id, n: String(m.Name || ''), x: Math.round(m.X), y: Math.round(m.Y), z: Math.round(m.Z || me.Z), dist: d, lvl: num(m.Level),
-        targetsMe: num(m.TargetObjId) === myId, hitMe: hitId === id, cc: flag || (recOn ? rec.kind : null), aggr: mobAggrRange(m) });
+        targetsMe: num(m.TargetObjId) === myId, hitMe: hitId === id || escHitRecent(HITME, id, now()), cc: flag || (recOn ? rec.kind : null), aggr: mobAggrRange(m) });
     });
   } catch (e) { }
   return out;
@@ -9196,13 +9353,39 @@ function escDryPoint(me, ang, len, spots, r) {
   for (const k of [0, 1, -1, 2, -2, 3, -3, 4]) { const a = ang + k * Math.PI / 4, p = { x: me.x + Math.cos(a) * len, y: me.y + Math.sin(a) * len }; if (!lineNearSpot(me, p, spots, r)) return p; }
   return null;
 }
+// ESCDRY2-2026-11-25 (owner "Yes": Spoiler7 drowns all the time in his flooded Devil's Isle room devils_isle_caves-1-2 - 194 of the 200 shared spots in
+// 33 min, one every ~6 s, because a spot only merged with one < 120 away AND < 60 s old; 9 discs of 350 covered his room, so from anywhere in it
+// every straight escape line started inside water and all 8 directions failed, and other characters' sea spots were pushed out after 33 min):
+// a spot within r (350) of a live one only refreshes that one; one character keeps at most 10 spots within 3000 (its oldest there goes); no
+// spot without real coordinates; the water I stand in never blocks the way out (spots whose disc holds me are left out of the escape).
+const ESCDRY2 = { perCharArea: 3000, perCharMax: 10 };
+/** pure: list = live spots, s = { x, y, z, at, by } -> the new list (merged / capped). Bad coordinates = the list unchanged. */
+function drownSpotMerge(list, s, cfg, cfg2) {
+  const c = cfg || ESCDRY, c2 = cfg2 || ESCDRY2, L = (Array.isArray(list) ? list : []).filter(p => p && isFinite(p.x) && isFinite(p.y) && p.x !== null && p.y !== null).map(p => Object.assign({}, p));
+  if (!s || !isFinite(s.x) || !isFinite(s.y) || (Number(s.x) === 0 && Number(s.y) === 0)) return L;
+  const near = L.filter(p => Math.hypot(p.x - s.x, p.y - s.y) < c.r).sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y))[0];
+  if (near) { near.at = s.at; near.by = s.by; return L.slice(-c.max); }
+  L.push({ x: Math.round(s.x), y: Math.round(s.y), z: Math.round(Number(s.z) || 0), at: s.at, by: s.by });
+  const mine = L.filter(p => p.by === s.by && Math.hypot(p.x - s.x, p.y - s.y) < c2.perCharArea).sort((a, b) => a.at - b.at);
+  const drop = new Set(mine.slice(0, Math.max(0, mine.length - c2.perCharMax)));
+  return L.filter(p => !drop.has(p)).slice(-c.max);
+}
+/** pure: the spots that count as water to run around - never the water body I stand in: the spots whose disc holds me plus every spot chained
+ *  to them (discs touching, < 2r apart) - a flooded room is one body, the way out of it must stay open; separate water further on still counts */
+function drySpotsFor(me, spots, r) {
+  const L = spots || [], inBody = new Set(L.filter(s => Math.hypot(s.x - me.x, s.y - me.y) < r));
+  let grew = inBody.size > 0;
+  while (grew) { grew = false; L.forEach(s => { if (!inBody.has(s) && [...inBody].some(b => Math.hypot(b.x - s.x, b.y - s.y) < 2 * r)) { inBody.add(s); grew = true; } }); }
+  return L.filter(s => !inBody.has(s));
+}
 // ESCDRY-PURE-END
 const DROWNF = () => `${SWARM_ROOT}\\Logs\\drown_spots.json`;
 function drownSpots() { try { const L = JSON.parse(String(File.ReadAllText(DROWNF())).replace(/^﻿/, '')); return (Array.isArray(L) ? L : []).filter(s => now() - num(s.at) < ESCDRY.keepMs); } catch (e) { return []; } }
 function drownSpotAdd(x, y, z) {
   try {
-    if (drownSpots().some(s => Math.hypot(s.x - x, s.y - y) < 120 && now() - num(s.at) < 60000)) return;   // the same spot just now (one #297 per second)
-    sharedJsonUpdate(DROWNF(), (doc) => { const L = (Array.isArray(doc) ? doc : []).filter(s => now() - num(s.at) < ESCDRY.keepMs); L.push({ x: Math.round(x), y: Math.round(y), z: Math.round(z), at: now(), by: Me.Name }); return { doc: L.slice(-ESCDRY.max) }; });
+    if (!isFinite(x) || !isFinite(y)) return;   // ESCDRY2-2026-11-25: no null spots
+    if (drownSpots().some(s => Math.hypot(s.x - x, s.y - y) < 120 && now() - num(s.at) < 10000)) return;   // one #297 per second: no file write for the same spot
+    sharedJsonUpdate(DROWNF(), (doc) => ({ doc: drownSpotMerge((Array.isArray(doc) ? doc : []).filter(s => now() - num(s.at) < ESCDRY.keepMs), { x, y, z, at: now(), by: Me.Name }) }));   // ESCDRY2
   } catch (e) { }
 }
 /** Where to run: { x, y, z, points, label, kind, dist, src } or null. Wall-aware first, simple fallbacks after. */
@@ -9214,7 +9397,7 @@ async function escFleePlan(opts) {
   // path finder / fallbacks pick another direction; the plain 'away' fallback turns 90 degrees per failed try
   const avoid = (opts && Array.isArray(opts.avoid)) ? opts.avoid.filter(p => p && isFinite(p.x) && isFinite(p.y)) : [];
   avoid.forEach(p => dangers.push({ x: Math.round(p.x), y: Math.round(p.y), r: 700 }));
-  const dry = drownSpots().filter(s => Math.hypot(s.x - me.X, s.y - me.Y) < 6000 && Math.abs(num(s.z) - me.Z) < 600);   // ESCDRY: water I (or a teammate) drowned in
+  const dry = drySpotsFor({ x: me.X, y: me.Y }, drownSpots().filter(s => Math.hypot(s.x - me.X, s.y - me.Y) < 6000 && Math.abs(num(s.z) - me.Z) < 600), ESCDRY.r);   // ESCDRY: water I (or a teammate) drowned in; ESCDRY2: never the water I stand in
   dry.forEach(s => dangers.push({ x: s.x, y: s.y, r: ESCDRY.r }));
   const clear = (x, y) => dangers.length ? Math.min(...dangers.map(d => Math.hypot(x - d.x, y - d.y) - d.r)) : 9999;
   const fl = escFloor(me);
@@ -9302,6 +9485,9 @@ function hpPotOrder() {
 async function escSelfHeal() {
   if (Me.IsDead || (typeof DLV !== 'undefined' && DLV.on)) return;
   if (Me.MpPercent < 30 && now() - ESC.mpAt > 3000 && itemCount(728) > 0 && hivePotionsOn()) { ESC.mpAt = now(); UseItem(728); }   // HIVESW-2026-10-15: potions switch
+  // MANYHIT-2026-11-25 (Nuker19: 673 Greater Healing Potions in the bag, Battle Heal at HP 2 % while 3 monsters hit her - the potion only came
+  // when no heal skill was ready): the potion (an instant item, no cast) goes in FIRST, the heal skill after it
+  if (Me.HpPercent < (soloChar() ? SOLOSAFE.potBelow : 40) && now() - ESC.potAt > 10000 && hivePotionsOn()) { const pot = hpPotOrder().find(id => itemCount(id) > 0); if (pot) { ESC.potAt = now(); UseItem(pot); escReport(ESC.phase, `potion first (HP ${Math.round(Me.HpPercent)}%)`); } }
   if (Me.HpPercent >= 65 || now() - ESC.healAt < 2500) return;
   const k = !hiveHealsOn() ? null : hsKnownNow().length ? hsSkill('emergency', { forMe: true }) : [1218, 1015, 1217, 1011, 1216].map(id => { try { return SkillsList.GetItemByID(id); } catch (e) { return null; } }).find(k => k && k.IsReady && Me.MP >= num(k.MP));   // HEALSCHEME: fastest strong heal I know
   if (k) {
@@ -9482,7 +9668,7 @@ setInterval(() => {
   try {
     if (!leadMode() || !state.role || !IsCharacterReady() || Me.IsDead || ESC.on || state.escaping || state.gkBusy || tradeState || state.portPrep || inRaid() || inst.on || resBusy ||   // CRUMAHOLD-2026-10-24: resBusy
         inKamaInstance() || currentTownKey() || benched() || soloChar() || now() < (state.fleeUntil || 0) || swarmFightNow()) { aloneFight.since = 0; return; }   // SWARMFIGHT: no Hive escape out of the fight
-    if (plLevelerOn() && !plFleeNow()) { aloneFight.since = 0; return; }   // POWERLEVEL-2026-11-03: the leveler flees only when its healer is gone and HP is critical   // SWARMFIGHT: no Hive escape out of the fight
+    if (plLevelerOn() && plCovered() && !plFleeNow()) { aloneFight.since = 0; return; }   // PLCOVER-2026-11-25: a leveler without its healer gets the normal alone-in-a-fight watch   // POWERLEVEL-2026-11-03: the leveler flees only when its healer is gone and HP is critical   // SWARMFIGHT: no Hive escape out of the fight
     if (lastAttackerOnMe.for || now() - lastAttackerOnMe.at > 4000) { aloneFight.since = 0; return; }
     const me = meSnap(), healer = isHealerRole();
     const mate = teamNames().some(n => { const q = partyMember(n), lp = livePos[n] || {}; if (!q || q.IsDead || lp.IsDead) return false;
@@ -10484,9 +10670,28 @@ function blockAheadSpot(me, pts, goal) {
   return { x: Math.round(me.x + (first.x - me.x) * k), y: Math.round(me.y + (first.y - me.y) * k), r: BLOCKAHEAD.r };
 }
 // BLOCKAHEAD-PURE-END
-async function routeHop(p, abort, onDetour) {
+/** ROUTEDROP-2026-12-01 (tester Vykaax, Zaken cliff: "3 party members jumped off, the others did not"): a planned drop = run PAST the edge (the
+ *  drop point is often 16 units out: a 2D walk counted it reached at the top) until I am down at its height, then onto the point (swim / walk).
+ *  Never walks back up. true = down at the drop point. */
+async function routeDropHop(p, abort, prev) {
+  routeHopActive = true;
+  try {
+    const me = () => ({ x: Me.X, y: Me.Y, z: Me.Z }), from = me(), aim = routeDropAim(from, p, prev);
+    if (p.swim && typeof swimPlan === 'function') swimPlan(60000);
+    const t0 = now();
+    while (!routeDropDone(p, me()) && now() - t0 < RD.dropMs && !(abort && abort()) && !Me.IsDead) {
+      try { Send.MoveBackwardToLocation(aim.x, aim.y, aim.z); } catch (e) { }
+      await sleep(600);
+    }
+    if (!routeDropDone(p, me())) { note(`route: the drop at ${P(p.x, p.y, p.z)} did not take me down (at ${P(Me.X, Me.Y, Me.Z)})`); return false; }
+    await sleep(800);                                                  // landed
+    if (Math.hypot(p.x - Me.X, p.y - Me.Y) > 150 && !(abort && abort())) await walkDirect(p.x, p.y, p.z, 120, 15000, abort, 'route');
+    return Math.hypot(p.x - Me.X, p.y - Me.Y) < 300 && Math.abs(p.z - Me.Z) < (p.swim ? RD.swimBand : RD.band);
+  } finally { routeHopActive = false; }
+}
+async function routeHop(p, abort, onDetour, prev) {
   standUp();
-  if (p && p.drop) { routeHopActive = true; try { await walkDirect(p.x, p.y, p.z, 120, 15000, abort, 'route'); return Math.hypot(p.x - Me.X, p.y - Me.Y) < 300 && Math.abs(p.z - Me.Z) < 300; } finally { routeHopActive = false; } }   // OWNER 19:10: only below the ledge counts   // RAID ROUTES 2026-10-13: off the ledge
+  if (p && p.drop) return await routeDropHop(p, abort, prev);        // ROUTEDROP-2026-12-01: a real jump (the 2D walk "arrived" at the cliff top)   // OWNER 19:10: only below the ledge counts
   routeHopActive = true;
   const precise0 = state.preciseWalk;
   state.preciseWalk = true;                         // the point must REALLY be reached: no "close enough" at 500-600 (2026-10-06 22:04: Tank1 counted
@@ -10583,7 +10788,7 @@ const MT = { v: 1, lowHp: 40, critHp: 20, fightMaxMs: 15000, packLeft: 5, packR:
   ladder: ['sidestep', 'replan', 'back', 'around'],   // ROUTENEAR2-2026-11-22 (owner OK): the way around first again (back first cost ~60 s at every wall)
  ladderWet: ['back', 'replan', 'around'], stuckWetMs: 4000, breathMs: 60000, breathMargin: 4000, swimSpeed: 50, swimGateMs: 8000, pullNear: 1500, pullWaitMs: 180000, sideStep: 250, flatDz: 150, retryWaitMs: 30000, resumeMaxMs: 1800000, near: 1500,
   limits: { mtMaxWaitSec: [10, 600], mtLeaveSec: [20, 1800], mtPaceGap: [80, 3000], mtStuckSec: [3, 60], mtHitBackPct: [20, 95] } };   // = RSM_LIMITS (route rules)
-const MT_WORDS = { breath: 'out of breath soon: swimming back to dry ground', sidestep: 'trying a side-step', replan: 're-planning a way around', back: 'back to the last point, trying again', around: 'trying detours', wait: 'all tries used, retrying every 30 s', stuck: 'not moving', left: 'catching up by itself' };
+const MT_WORDS = { breath: 'out of breath soon: swimming back to dry ground', sidestep: 'trying a side-step', replan: 're-planning a way around', back: 'back to the last point, trying again', around: 'trying detours', wait: 'all tries used, retrying every 30 s', stuck: 'not moving', left: 'catching up by itself', drop: 'jumping down the ledge' };   // ROUTEDROP-2026-12-01: drop
 /** the move-together settings of a party from its route rules (rsmRules) -> { on, maxWaitMs, leaveMs, paceGap } */
 function mtCfg(rules) {
   const r = rules || {}, L = MT.limits;
@@ -10621,7 +10826,8 @@ function mtSideStep(me, p, k) {
 }
 /** the next unstick action of a member stuck before a waypoint: rec.stage = tries so far; o = { flat, special (swim / drop / water) } */
 function mtLadderNext(rec, o) {
-  const L = o && o.wet ? MT.ladderWet : MT.ladder.filter(a => a !== 'sidestep' || (o && o.flat && !o.special));   // in water: back to the previous point first (swim back), never a side-step
+  // ROUTEDROP-2026-12-01 (tester Vykaax, Zaken cliff): stuck before a DROP = jump again (never a side-step / re-plan away / detours that "reach" it in 2D)
+  const L = o && o.drop ? MT.ladderDrop : o && o.wet ? MT.ladderWet : MT.ladder.filter(a => a !== 'sidestep' || (o && o.flat && !o.special));   // in water: back to the previous point first (swim back), never a side-step
   const k = (rec && rec.stage) || 0;
   return k < L.length ? L[k] : 'wait';
 }
@@ -10711,7 +10917,7 @@ function mtDecide(o) {
   const rest = act.filter(m => !leave.includes(m.name));
   const waited = now - (o.since || now);
   const missing = o.phase === 'gate' ? rest.filter(m => m.reached < o.gate)
-    : rest.filter(m => !trail.includes(m.name) && m.reached < o.gate && (o.leaderProg || 0) - (m.prog || 0) > cfg.paceGap);
+    : rest.filter(m => !trail.includes(m.name) && m.reached < o.gate && (o.leaderProg || 0) - (m.prog || 0) > (o.pacing ? cfg.paceGap * MT.paceResume : cfg.paceGap));   // CLOSEFOLLOW: paused = on again once everyone is within 75 % of the gap (no stop / go every second)
   const wf = missing.map(m => ({ name: m.name, why: mtWhy(m, now) }));
   const lv = leave.length ? ` · going on without ${leave.join(', ')} (stuck ${Math.round(cfg.leaveMs / 1000)} s: catching up by itself)` : '';
   if (!missing.length) return out('go', [], leave, trail, `${pt} · ${o.phase === 'gate' ? 'everyone here' : 'running together'}${lv}`);
@@ -10737,7 +10943,9 @@ function mtRejoinPick(o) {
     if (!m || !m.online || !m.alive || m.benched || m.left || !(m.reached < o.gate)) return false;
     if (last[m.name] && o.now - last[m.name] < o.againMs) return false;
     const stuckFor = m.stuck ? o.now - (m.stuck.since || o.now) : 0;
-    if ((Number(m.zgap) || 0) > 600 && Math.max(stuckFor, (Number(o.waited) || 0)) >= o.floorMs) return true;
+    // ROUTEDROP-2026-12-01 (tester Vykaax, Zaken: "the leader sent everyone to town"): above a planned DROP the height gap is the jump still to
+    // come, not another floor - only the all-tries rule below applies there
+    if ((Number(m.zgap) || 0) > 600 && !m.dropAhead && Math.max(stuckFor, (Number(o.waited) || 0)) >= o.floorMs) return true;
     return !!(m.stuck && ((m.stuck.stage === 'wait' && stuckFor >= o.allTriesMs) || stuckFor >= 2 * o.allTriesMs));
   }).map(m => ({ name: m.name, floor: (Number(m.zgap) || 0) > 600 }));
 }
@@ -10781,7 +10989,11 @@ function mtGateLimit(pts, gate) { let k = Math.min(gate, (pts || []).length - 1)
  *  swimming), never while catching up after being left, unknown leader position = no hold (the old index limit still applies).
  *  o = { pts, cum, gate, my, me {x,y}, lead {x,y,z} | null, wet, left } -> true = hold (do not walk on now) */
 MT.behind = 60; MT.behindAt = 190;
-MT.ownWayMs = 300000;                                                // TOWNEXIT-2026-11-17: every unstick step used this long = teleport near the leader's waypoint
+// CLOSEFOLLOW-2026-11-27 (owner: "I just want the party to follow closely like 100-200 range max when moving"): the leader slows down for anyone more than
+// 200 behind along the route (was 400), goes on once everyone is within 150; a member within 200 of the leader counts as at the waypoint at once
+MT.paceGap = 200; MT.paceResume = 0.75; MT.closeR = 200;
+MT.ladderDrop = ['drop', 'back', 'drop'];                            // ROUTEDROP-2026-12-01: stuck above a drop = jump (again); 'back' never walks up a ledge
+MT.ownWayMs = 300000;                                               // TOWNEXIT-2026-11-17: every unstick step used this long = teleport near the leader's waypoint
 function mtBehindHold(o) {
   // BEHINDFIX-2026-11-10 (live deadlock after the 22:08 deploy, 4 parties: the leader stood ~300 from the waypoint (his walk counts it reached
   // from further than reachR), waited at the gate for members "208-378 away" while they held "right behind" him): the leader says he is AT the
@@ -10801,7 +11013,10 @@ function mtSwimDist(pts, my, pos) {
   const n = pts.length; let toNext = 0, a = pos, k = my + 1;
   for (; k < n; k++) { toNext += Math.hypot(pts[k].x - a.x, pts[k].y - a.y); a = pts[k]; if (!pts[k].swim) break; }
   let toPrev = 0, b = pos, j = Math.max(0, my);
-  for (; j >= 0; j--) { toPrev += Math.hypot(pts[j].x - b.x, pts[j].y - b.y); b = pts[j]; if (!pts[j].swim) break; }
+  // ROUTEDROP-2026-12-01 (tester Vykaax, Zaken: swimmers turned back toward the cliff top they had jumped from, 1,331 above them, and drowned):
+  // a DROP behind me is one way - no dry ground back there (toPrev -1: on to the shore ahead)
+  if (pts[my + 1] && pts[my + 1].drop && pts[my + 1].swim && my >= 0 && !pts[my].swim) j = -1;   // fell / jumped off into the water before the drop point
+  for (; j >= 0; j--) { toPrev += Math.hypot(pts[j].x - b.x, pts[j].y - b.y); b = pts[j]; if (!pts[j].swim) break; if (pts[j].drop) { j = -1; break; } }
   // the leg from a dry waypoint into the water: the water edge lies about half way (the atlas marks the points IN the water)
   const c = pts[Math.max(0, my)], nx = pts[my + 1];
   if (my >= 0 && c && !c.swim && nx && nx.swim) { const half = Math.hypot(nx.x - c.x, nx.y - c.y) / 2; toNext = Math.max(0, toNext - half); toPrev = Math.max(0, Math.hypot(c.x - pos.x, c.y - pos.y) - half); }
@@ -10819,6 +11034,83 @@ function mtCorners(pts) {
   keep.push(pts[pts.length - 1]); return keep;
 }
 // MOVETOGETHER-PURE-END
+// ROUTEDROP-PURE-BEGIN  ROUTEDROP-2026-12-01 (tester Vykaax: Zaken path "3 party members jumped off, the others did not ... off route and drowning
+// ... the leader sent everyone to town"; Paniel path "kept falling off a bridge and looping in Enchanted Valley"). No host calls (test_routedrop.js).
+// ROOT CAUSES: (1) the Zaken atlas walk has a one-way drop into the sea (point 109: 16 units out, 1,331 down) flagged only as SWIM, not as a drop:
+// every member stood within 200 (2D) of it, so its walk counted the point "reached" at the cliff top and only the dive could take it over the
+// edge; the unstick ladder 'back' / 'around' walked members back up / declared the point reached in 2D, and the breath rule sent swimmers BACK to
+// the last dry point - the cliff top, 1,331 above them (drowning loop); the leader's floor rule sent everyone on the cliff to .town after 3 min.
+// (2) a route point counted as reached in 2D only: a member that fell off a bridge (Paniel: the bridge at 122.6-123.7k / 42.7-43.9k is 16-64
+// wide, the ground 800 below) "reached" the bridge points from under it, and every re-try planned the way back to the SAME point on the bridge
+// (or .town and the whole route again) = the loop. Now: a steep fall between two points is a planned DROP (marked when the walk starts), a
+// drop is a real jump (aimed past the edge, done once below), nobody walks / swims back up a drop, and an unplanned fall re-plans from where I
+// landed to a route point AHEAD whose way does not lead back over the spot I fell from.
+const RD = { minFall: 300, fellDz: 400, past: 150, dropMs: 15000, band: 300, swimBand: 500, landR: 800, edgeR: 200, edgeDz: 200, tries: 2, cands: 4 };
+/** a steep fall between two route points (>= RD.minFall down, steeper than 45 deg) = a one-way drop: copies flagged drop: <fall>; the same array when none */
+function routeDropMark(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return pts;
+  let out = null;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k]; if (!a || !b || b.drop || !isFinite(a.z) || !isFinite(b.z)) continue;
+    const fall = a.z - b.z, d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (fall >= RD.minFall && d <= fall) { out = out || pts.slice(); out[k] = Object.assign({}, b, { drop: Math.round(fall) }); }
+  }
+  return out || pts;
+}
+/** where to run for a drop: RD.past beyond the drop point, in the direction I come from (from -> p; from the previous point when I stand on it) */
+function routeDropAim(from, p, prev) {
+  let dx = p.x - from.x, dy = p.y - from.y, len = Math.hypot(dx, dy);
+  if (len < 40 && prev) { dx = p.x - prev.x; dy = p.y - prev.y; len = Math.hypot(dx, dy); }
+  if (!(len >= 1)) return { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(isFinite(p.z) ? p.z : from.z) };
+  return { x: Math.round(p.x + dx / len * RD.past), y: Math.round(p.y + dy / len * RD.past), z: Math.round(isFinite(p.z) ? p.z : from.z) };
+}
+/** the drop is done: down at the drop point's height (water: a wider band) and near it */
+function routeDropDone(p, me) { return !!(p && me && isFinite(p.z) && isFinite(me.z) && me.z <= p.z + (p.swim ? RD.swimBand : RD.band) && Math.hypot(p.x - me.x, p.y - me.y) <= RD.landR); }
+/** an UNPLANNED fall: far below both ends of the leg I walk (not a drop / swim leg) */
+function routeFell(prev, p, me) {
+  if (!prev || !p || !me || p.drop || p.swim || prev.swim || !isFinite(prev.z) || !isFinite(p.z) || !isFinite(me.z)) return false;
+  return me.z < Math.min(prev.z, p.z) - RD.fellDz;
+}
+/** where I fell from: the nearest spot on the leg prev -> p (height along the leg) */
+function routeFallSpot(prev, p, me) {
+  const dx = p.x - prev.x, dy = p.y - prev.y, l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((me.x - prev.x) * dx + (me.y - prev.y) * dy) / l2)) : 0;
+  return { x: Math.round(prev.x + dx * t), y: Math.round(prev.y + dy * t), z: Math.round(prev.z + (p.z - prev.z) * t) };
+}
+/** the route points to re-plan to after a fall: next .. cap (never back), at most RD.cands */
+function routeFallCands(n, next, cap) { const out = []; for (let k = Math.max(0, next); k <= Math.min(cap, n - 1) && out.length < RD.cands; k++) out.push(k); return out; }
+/** a planned way from where I landed is good when it never passes the spot I fell from (on its height): no loop back onto the same edge */
+function routeFallPathOk(path, spot) {
+  if (!Array.isArray(path) || !path.length) return false;
+  return !path.some(q => q && Math.hypot(q.x - spot.x, q.y - spot.y) <= RD.edgeR && isFinite(q.z) && isFinite(spot.z) && Math.abs(q.z - spot.z) <= RD.edgeDz);
+}
+// ROUTEDROP-PURE-END
+/** ROUTEDROP-2026-12-01 (host): after an unplanned fall before route point `next`: plan (geopath service) from where I landed to the route points
+ *  next .. cap, take the first way that never passes the spot I fell from (else the path finder's own way to the first one - never the route's
+ *  straight leg along the same edge), walk it. -> the route index reached, or -1 */
+async function routeFallReplan(pts, next, cap, abort) {
+  const prev = pts[Math.max(0, next - 1)], p = pts[next]; if (!prev || !p) return -1;
+  const spot = routeFallSpot(prev, p, { x: Me.X, y: Me.Y, z: Me.Z });
+  note(`route walk: I fell off the way (${Math.round(Math.min(prev.z, p.z) - Me.Z)} below it, from about ${P(spot.x, spot.y, spot.z)}) — re-planning from where I landed, never back over that edge`, true);
+  let way = null, k = -1, first = null;
+  for (const c of routeFallCands(pts.length, next, cap)) {
+    if ((abort && abort()) || Me.IsDead) return -1;
+    try { geoCache.key = ''; } catch (e) { }
+    let r = null; try { r = await geoRoute(pts[c].x, pts[c].y, isFinite(pts[c].z) ? pts[c].z : null, 15000); } catch (e) { r = null; }
+    if (!(r && r.ok && Array.isArray(r.points) && r.points.length)) continue;
+    if (!first) first = { c, pts: r.points };
+    if (routeFallPathOk(r.points, spot)) { way = r.points; k = c; break; }
+  }
+  if (!way && first) { way = first.pts; k = first.c; }
+  if (!way) { note(`route walk: no planned way from here back to the route (points ${next + 1}..${cap + 1}) — the unstick steps take over`, true); return -1; }
+  for (const q of way) {
+    if ((abort && abort()) || Me.IsDead) return -1;
+    const z = isFinite(q.z) ? q.z : Me.Z;
+    if (!(await walkDirect(q.x, q.y, z, 120, rsLegMs(Math.hypot(q.x - Me.X, q.y - Me.Y), castRunSpeed(), !!(q.swim || q.water)), abort, 'route')) && Math.hypot(q.x - Me.X, q.y - Me.Y) > 250) break;
+  }
+  const t = pts[k];
+  return Math.hypot(t.x - Me.X, t.y - Me.Y) <= 250 && !(isFinite(t.z) && Math.abs(t.z - Me.Z) > MT.zBand) ? k : -1;
+}
 /** While a member walks a route NOTHING may pull it straight to the leader (regroup, stuck-follow, help, unstick): user 2026-10-06
  *  "they must walk EACH position, otherwise they fall off cliffs" (Destroyer1 fell -3120 -> -4096 on a straight regroup walk). */
 // (2026-10-06 21:47: a global "a hop is running" flag let every OTHER walk through during the 30 s hop -> Inspector1 walked to the leader and fell)
@@ -10858,6 +11150,10 @@ function mtView(phase) {
     if (pos && mtAt(P, pos)) reached = Math.max(reached, g);
     // BEHINDFIX-2026-11-10 safety net: waiting at the waypoint 5 s+ and the member stands within the pace gap of ME (live position) = it is with me
     // (I may stand outside the waypoint's reach circle myself) - the gate wait and the member's hold can never wait on each other
+    // CLOSEFOLLOW-2026-11-27 (owner: "it looks like you are moving EACH party member to a point every single time, so leader walks then each member
+    // follows one at the time. I just want the party to follow closely like 100-200 range max when moving"): a member already within MT.closeR of
+    // me counts as there AT ONCE (was: only after 5 s of waiting) - the leader runs on through the waypoint with the team right behind him
+    if (phase === 'gate' && g < pts.length - 1 /* the end point: everyone arrives there as before */ && pos && reached < g && Math.hypot(pos.x - me.x, pos.y - me.y) <= MT.closeR &&!(isFinite(pos.z) && isFinite(me.z) && Math.abs(pos.z - me.z) > MT.zBand)) reached = g;
     if (phase === 'gate' && pos && reached < g && t - (L.gateSince || t) >= 5000 && Math.hypot(pos.x - me.x, pos.y - me.y) <= Math.min(L.cfg.paceGap, MT.gateNear) /* PACE400: the gate's "with me" stays close (the wider pace gap is for legs only) */ && !(isFinite(pos.z) && isFinite(me.z) && Math.abs(pos.z - me.z) > MT.zBand)) reached = g;
     const d = pos && P ? Math.hypot(P.x - pos.x, P.y - pos.y) : NaN;
     let stuck = fresh && rep.st ? { stage: rep.st, since: num(rep.stSince) || t } : null;
@@ -10867,7 +11163,7 @@ function mtView(phase) {
     return { name: n, online, alive: !(lp && lp.IsDead), benched: benched(n), left: L.left.has(n), reached, prog: pos ? mtProg(pts, L.cum, reached, pos) : 0, d, stuck, fight: !!(lp && lp.hit), wet: !!(fresh && rep.wet), away, low: !!(lp && isFinite(num(lp.hp)) && num(lp.hp) > 0 && num(lp.hp) < ((L.cfg && L.cfg.hitBack) || MT.lowHp)), crit: !!(lp && isFinite(num(lp.hp)) && num(lp.hp) > 0 && num(lp.hp) < MT.critHp) };
   });
   const since = phase === 'gate' ? L.gateSince : (L.paceSince || t);
-  const v = mtDecide({ now: t, phase, gate: g, n: pts.length, since, swimGate: !!(P && P.swim), leaderProg: mtProg(pts, L.cum, phase === 'gate' ? g : g - 1, me), cfg: L.cfg, trail: [...L.trail], fightDone: L.fightDoneGate === g, fight: rcTravelFighting(), members,
+  const v = mtDecide({ now: t, phase, gate: g, n: pts.length, since, swimGate: !!(P && P.swim), leaderProg: mtProg(pts, L.cum, phase === 'gate' ? g : g - 1, me), cfg: L.cfg, trail: [...L.trail], pacing: !!L.paceStop, fightDone: L.fightDoneGate === g, fight: rcTravelFighting(), members,
     attackers: phase === 'leg' ? mtTeamAttackers() : 0, legFightDone: L.legFightIdx === g && (L.legFightMs || 0) >= MT.legFightMaxMs });   // LEGFIGHT-2026-11-12
   L.trail = new Set(v.trail);
   if (phase === 'leg') L.paceSince = v.act === 'pace' ? (L.paceSince || t) : 0;
@@ -10892,7 +11188,7 @@ function mtRejoinRun(phase, members, t) {
   L.rejoinAt = L.rejoinAt || {};
   const zg = {}; members.forEach(m => { const lp = livePos[m.name]; if (lp && lp.Z != null && isFinite(num(Me.Z))) zg[m.name] = Math.abs(num(lp.Z) - num(Me.Z)); });
   const pick = mtRejoinPick({ now: t, phase, gate: L.gate, waited: t - (L.gateSince || t), last: L.rejoinAt, floorMs: STUCKW.floorMs, allTriesMs: STUCKW.floorMs, againMs: STUCKW.rejoinAgainMs,
-    members: members.map(m => Object.assign({}, m, { zgap: zg[m.name] || 0 })) });
+    members: members.map(m => Object.assign({}, m, { zgap: zg[m.name] || 0, dropAhead: L.pts.some((p, k) => p && p.drop && k > m.reached && k <= L.gate) })) });   // ROUTEDROP-2026-12-01
   if (!pick.length) return;
   pick.forEach(p => {
     L.rejoinAt[p.name] = t;
@@ -10980,9 +11276,15 @@ function mtNoDealer() { try { const t = now(), mates = teamNames().filter(n => n
 function mtTeamAttackers() {
   try {
     const ids = new Set(); ids.add(num(Me.objId));
-    teamNames().forEach(n => { const lp = livePos[n]; if (lp && !lp.IsDead && now() - (lp.at || 0) < 15000 && num(lp.objId)) ids.add(num(lp.objId)); });
+    const at = {};                                                     // ROOMCHASE-2026-12-01: objId -> where that teammate stands
+    teamNames().forEach(n => { const lp = livePos[n]; if (lp && !lp.IsDead && now() - (lp.at || 0) < 15000 && num(lp.objId)) { ids.add(num(lp.objId)); at[num(lp.objId)] = { x: num(lp.X), y: num(lp.Y), z: num(lp.Z) }; } });
     const on = new Set();
-    snapMobs().forEach(m => { if (m.IsDead || ignoredMob(m) || Math.abs(num(m.Z) - Me.Z) > 400 || Math.hypot(num(m.X) - Me.X, num(m.Y) - Me.Y) > 1500) return; if (ids.has(num(m.TargetObjId))) on.add(num(m.objId)); });
+    // ROOMCHASE-2026-12-01 (#9 Cruma 2F): a monster in the next room with a teammate as its target is not "on us" - only one that hit me or that
+    // I / its target can see (same side of the walls) stops the team for a leg fight
+    snapMobs().forEach(m => { if (m.IsDead || ignoredMob(m) || Math.abs(num(m.Z) - Me.Z) > 400 || Math.hypot(num(m.X) - Me.X, num(m.Y) - Me.Y) > 1500) return; const tid = num(m.TargetObjId); if (!ids.has(tid)) return;
+      const hitMe = seeHitMe(HITME, num(m.objId), now()); let seenByMe = false, seenByTarget = false;
+      if (!hitMe) { seenByMe = canSee(m); if (!seenByMe && at[tid]) seenByTarget = roomChaseSight(at[tid], m); }
+      if (roomChaseCounts({ hitMe, seenByMe, seenByTarget })) on.add(num(m.objId)); });
     if (!lastAttackerOnMe.for && now() - (lastAttackerOnMe.at || 0) < 6000 && num(lastAttackerOnMe.id)) on.add(num(lastAttackerOnMe.id));
     return on.size;
   } catch (e) { return 0; }
@@ -11044,9 +11346,17 @@ async function mtLeadRouteWalk(pts, label, abort, startTown, start, boss, opt) {
       const j = i + 1;
       L.gate = j; L.ph = 'leg'; L.paceSince = 0; L.chkAt = 0; L.emit(false); mtSave({ sig, gate: j, label });
       // the leg to waypoint j: pause for the pace / a fight, never skip the waypoint
-      let fails = 0;
+      let fails = 0, jump = -1;
       for (;;) {
         if (stopped()) { ok = false; break; }
+        // ROUTEDROP-2026-12-01 (tester Vykaax, Paniel bridge loop): I fell off the way (far below both ends of this leg): re-plan from where I landed to
+        // a point ahead whose way does not cross the same edge (the team's waypoint moves there; members walk the route points to it)
+        if (j >= 1 && (L.fellTries || 0) < RD.tries && routeFell(pts[j - 1], pts[j], { x: Me.X, y: Me.Y, z: Me.Z })) {
+          L.fellTries = (L.fellTries || 0) + 1;
+          const k = await routeFallReplan(pts, j, Math.min(n - 1, j + RD.cands - 1), stopped);
+          if (k >= 0) { jump = k; break; }
+          continue;
+        }
         const b = mtBreak();
         if (b === 'fight') { if (khEnd(j)) { L.khArrived = true; break; } await mtFight(abort, 'leg'); continue; }   // KEEPHUNT: fighting at the destination = there   // LEGFIGHT-2026-11-12: the leg's own budget
         // CPUOPT-2026-10-26 (brain_traffic.md #6): StopMove ONCE per pace pause (was every second: 11,063 game packets in 2 h, Spoiler16 270 / 5 min)
@@ -11056,8 +11366,9 @@ async function mtLeadRouteWalk(pts, label, abort, startTown, start, boss, opt) {
         let brk = '';
         const at = j - 1;
         const hop = await routeHop(pts[j], () => { if (stopped()) return true; const q = mtBreak(); if (q) { brk = q; return true; } return false; },
-          det => { fixes.push({ after: at, pts: det }); note(`route to ${label}: blocked between point ${at + 1} and ${at + 2} — walked around it (${det.length} detour points), saving them into the route`, true); });
-        if (hop) break;
+          det => { fixes.push({ after: at, pts: det }); note(`route to ${label}: blocked between point ${at + 1} and ${at + 2} — walked around it (${det.length} detour points), saving them into the route`, true); }, pts[j - 1]);   // ROUTEDROP: prev = the drop's run-up
+        if (hop && !(j >= 1 && (L.fellTries || 0) < RD.tries && routeFell(pts[j - 1], pts[j], { x: Me.X, y: Me.Y, z: Me.Z }))) break;   // ROUTEDROP: "there" in 2D under the bridge = fell: the re-plan above
+        if (hop) continue;
         if (stopped()) { ok = false; break; }
         if (brk) { try { Send.StopMove(); } catch (e) { } continue; }   // paused (pace / fight): on to the same point afterwards
         if (++fails >= 3) {
@@ -11087,6 +11398,7 @@ async function mtLeadRouteWalk(pts, label, abort, startTown, start, boss, opt) {
       }
       if (!ok) break;
       if (L.khArrived) { note(`route to ${label}: fighting at the destination (point ${j + 1}/${n}) — we are there, hunting here`, true); break; }   // KEEPHUNT-2026-10-21
+      if (jump > j) { note(`route to ${label}: back on the route at point ${jump + 1}/${n} after my fall — the team walks the points up to me`, true); i = jump - 1; continue; }   // ROUTEDROP-2026-12-01: the next leg is to `jump` (I stand on it: the gate wait at once)
       i = j;
       // waypoint j: everyone here (or the max wait for walkers / the stuck limit), then on
       L.gateSince = now(); L.chkAt = 0;
@@ -11130,6 +11442,7 @@ function routeZUnknown(pts) {
 async function leadRouteWalk(pts, label, abort, startTown, start, boss, opt) {
   if (typeof holdTrip === 'function' && holdTrip('route walk ' + String(label || '').slice(0, 40))) return false;   // HOLD-2026-11-04
   if (boss && !(opt && opt.dungeon)) pts = routeZUnknown(pts);   // ROUTEZ-2026-10-14 (saved route files only; dungeon floor walks keep their z)
+  if (!(opt && opt.dungeon)) pts = routeDropMark(pts);              // ROUTEDROP-2026-12-01 (tester Vykaax, Zaken cliff 1,331 down flagged swim only): a steep fall = a planned drop for every member
   if (mtOn() && teamNames().length && pts && pts.length) return await mtLeadRouteWalk(pts, label, abort, startTown, start, boss, opt);   // opt { dungeon, floor }: a dungeon floor walk (rgWalk)   // MOVETOGETHER-2026-10-13
   const fixes = []; routeFixCtx = { fixes };
   const id = `${Date.now()}`, last = pts[pts.length - 1];
@@ -11260,7 +11573,7 @@ App.on('swarm.routewalk', (event) => {
   const fresh = d.points && memberRoute.id !== d.id;                  // MOVETOGETHER: the same walk sent again (I asked for it) keeps my place
   if (fresh) { try { control.gen++; Send.StopMove(); } catch (e) { } }
   if (fresh) routeCombatPause();                                       // ROUTECOMBAT-2026-11-12: my L2Swarm combat is paused for the walk
-  if (fresh) { Object.assign(memberRoute, { arounds: 0, stuckAt: null, stuckTry: 0 }); Object.assign(memberRoute, { id: d.id, pts: d.points, my: nearestRouteIdx(d.points) - 1, fails: 0, label: d.label || '', town: d.town || '', rewalks: 0, start: d.start || null, caught: false, mt: !!d.mt, gate: isFinite(d.gate) ? Number(d.gate) : 1e9, hold: 0, left: false, tr: null, ladder: null, stuckNow: false, stuckSince: 0, repSig: '', repAt: 0 }); note(`route walk: walking ${CONFIG.leader}'s route to ${memberRoute.label || '?'} point by point (${d.points.length} points, from ${memberRoute.my + 1})${d.mt ? ' — together: the team waits at every point' : ''}`); }
+  if (fresh) { Object.assign(memberRoute, { arounds: 0, stuckAt: null, stuckTry: 0 }); Object.assign(memberRoute, { id: d.id, pts: d.points, my: nearestRouteIdx(d.points) - 1, fails: 0, label: d.label || '', town: d.town || '', rewalks: 0, start: d.start || null, caught: false, mt: !!d.mt, gate: isFinite(d.gate) ? Number(d.gate) : 1e9, hold: 0, left: false, tr: null, ladder: null, stuckNow: false, stuckSince: 0, repSig: '', repAt: 0, fellTries: 0, fellAt: 0, fallRun: false }); note(`route walk: walking ${CONFIG.leader}'s route to ${memberRoute.label || '?'} point by point (${d.points.length} points, from ${memberRoute.my + 1})${d.mt ? ' — together: the team waits at every point' : ''}`); }
   if (memberRoute.id !== d.id) {
     // MOVETOGETHER: a walk I did not hear start (reload / late login): ask the leader for its waypoints (not one I left on purpose)
     if (d.mt && d.id && !d.points && memberRoute.leftId !== d.id && now() - (memberRoute.askAt || 0) > 10000) { memberRoute.askAt = now(); try { App.emit('swarm.mt.need', { id: d.id }); } catch (e) { } }
@@ -11328,7 +11641,7 @@ function mtMemberTick(m) {
     if (G && Math.hypot(G.x - Me.X, G.y - Me.Y) > MT.regroupR && now() - (m.regroupAt || 0) > 3000) { m.regroupAt = now(); try { if (Target && (IsInCombat || Me.IsAttacking)) { if (IsInCombat) stopCombatG(); } Send.MoveBackwardToLocation(Math.round(G.x), Math.round(G.y), Math.round(G.z || Me.Z)); } catch (e) { } if (!m.regroupSaid || now() - m.regroupSaid > 30000) { m.regroupSaid = now(); note(`route walk: ${Math.round(Math.hypot(G.x - Me.X, G.y - Me.Y))} from the team - back to it`); } } }
   // SWIM (owner 2026-10-13, Tillion): in the water = the next point or the one I came from is a swim point (or the server says I drown); breath watched
   const prevP = m.pts[Math.max(0, m.my)], drown = now() - (state.drownAt || 0) < 5000;
-  m.wet = !!(p && ((p.swim && !(prevP && !prevP.swim && Math.hypot(prevP.x - Me.X, prevP.y - Me.Y) < 150)) || (m.my >= 0 && prevP && prevP.swim))) || drown;   // standing on the dry waypoint before the water is not "in the water"
+  m.wet = !!(p && ((p.swim && !(prevP && !prevP.swim && Math.hypot(prevP.x - Me.X, prevP.y - Me.Y) < 150) && !(p.drop && !routeDropDone(p, { x: Me.X, y: Me.Y, z: Me.Z }))) || (m.my >= 0 && prevP && prevP.swim))) || drown;   // ROUTEDROP-2026-12-01: still on the cliff above a drop into water = not in the water   // standing on the dry waypoint before the water is not "in the water"
   if (m.wet && !m.swimSince) m.swimSince = now(); if (!m.wet) m.swimSince = 0;
   if (m.wet && !m.turnBack && !(m.ladder && m.busy)) {
     const sd = mtSwimDist(m.pts, m.my, { x: Me.X, y: Me.Y });
@@ -11343,7 +11656,7 @@ function mtMemberTick(m) {
     // gate) measured "no progress" toward that next point, flagged itself stuck and climbed the unstick ladder. Held = waiting, never stuck.
     const held = (!m.left && next > mtGateLimit(m.pts, m.gate)) || mtBehindNow(m);   // BEHINDLEAD-2026-11-10: waiting behind the leader is never "stuck"
     if (held && (m.stuckNow || m.ladder) && !m.busy) { m.stuckNow = false; m.ladder = null; m.stuckSince = 0; m.fails = 0; }
-    const pause = held || Me.IsDead || (fighting && !longFight) || rest.sitting || Me.IsSitting || (state.geoWaitN || 0) > 0 || !!(m.ladder && m.busy) || !!m.turnBack;
+    const pause = held || Me.IsDead || (fighting && !longFight) || rest.sitting || Me.IsSitting || (state.geoWaitN || 0) > 0 || !!(m.ladder && m.busy) || !!m.turnBack || !!m.fallRun;   // ROUTEDROP-2026-12-01: the fall re-plan walk
     const r = mtStuckTick(m.tr, { now: now(), idx: next, d: Math.hypot(p.x - Me.X, p.y - Me.Y), pause, stuckMs: m.wet ? MT.stuckWetMs : (m.cfg && m.cfg.stuckMs) || 0, pos: { x: num(Me.X), y: num(Me.Y) } });   // ROUTEMOVE: moving = not stuck   // in the water: the ladder at once (4 s)
     m.tr = r.tr;
     if (r.stuck && !m.stuckNow) { m.stuckNow = true; if (!m.stuckSince) m.stuckSince = now(); note(`route walk: no progress toward point ${next + 1}/${m.pts.length} for ${Math.round((m.wet ? MT.stuckWetMs : (m.cfg && m.cfg.stuckMs) || MT.stuckMs) / 1000)} s — unstick steps`); }
@@ -11412,9 +11725,11 @@ async function mtLadderRun(act, m, next, id) {
   if (act === 'sidestep') {
     const from = { x: Me.X, y: Me.Y, z: Me.Z }, w = mtSideStep(from, p, (m.ladder && m.ladder.stage) || 0);
     await walkDirect(w.x, w.y, w.z, 60, 6000, stop, 'route');
-    if (from.z - Me.Z > 200) { note(`route walk: the side-step went down ${Math.round(from.z - Me.Z)} — back up`, true); await walkDirect(from.x, from.y, from.z, 60, 8000, stop, 'route'); }
+    if (from.z - Me.Z > 200 && from.z - Me.Z <= RD.fellDz) { note(`route walk: the side-step went down ${Math.round(from.z - Me.Z)} — back up`, true); await walkDirect(from.x, from.y, from.z, 60, 8000, stop, 'route'); }   // ROUTEDROP-2026-12-01: a real fall (off a bridge) is never walked "back up" straight: the fall re-plan takes it
     return {};
   }
+  if (act === 'drop') { const ok = await routeDropHop(p, stop, prev); return ok ? { reached: true } : {}; }   // ROUTEDROP-2026-12-01: jump again
+  if (act === 'back' && isFinite(prev.z) && prev.z - Me.Z > RD.fellDz) return {};   // ROUTEDROP-2026-12-01: never back UP a ledge / drop
   if (act === 'replan') {
     try { geoCache.key = ''; } catch (e) { }
     const r = await geoRoute(p.x, p.y, isFinite(p.z) ? p.z : null, 15000);
@@ -11481,6 +11796,17 @@ function memberRouteStep() {
     }
     if (!m.left && next > mtGateLimit(m.pts, m.gate)) { setTask(`route to ${m.label}: at point ${m.my + 1}/${m.pts.length} — waiting for the team (${CONFIG.leader} is at point ${Math.min(m.gate, m.pts.length - 1) + 1})`); return; }
     if (mtBehindNow(m)) { setTask(`route to ${m.label}: right behind ${CONFIG.leader} toward point ${next + 1}/${m.pts.length} — the leader leads`); return; }   // BEHINDLEAD-2026-11-10: never level with / ahead of the leader
+    // ROUTEDROP-2026-12-01 (tester Vykaax, Paniel bridge "kept falling off a bridge and looping"): fell off the way (far below both ends of my leg) =
+    // re-plan from where I landed to a point AHEAD (up to the team's waypoint) whose way does not lead back over the edge; RD.tries per walk, then the old way
+    if (m.my >= 0 && (m.fellTries || 0) < RD.tries && now() - (m.fellAt || 0) > 5000 && routeFell(m.pts[m.my], m.pts[next], { x: Me.X, y: Me.Y, z: Me.Z })) {
+      m.fellTries = (m.fellTries || 0) + 1; m.busy = true; m.fallRun = true; m.ladder = null; m.stuckNow = false; m.tr = null; const id = m.id;
+      setTask(`route to ${m.label}: fell off the way before point ${next + 1}/${m.pts.length} — re-planning from here`);
+      routeFallReplan(m.pts, next, m.left ? m.pts.length - 1 : mtGateLimit(m.pts, m.gate), () => memberRoute.id !== id || Me.IsDead)
+        .then(k => { if (memberRoute.id !== id) return; if (k >= 0) { m.my = k; m.fails = 0; m.stuckSince = 0; note(`route walk: back on the route at point ${k + 1}/${m.pts.length} after the fall`, true); } })
+        .catch(e => logError('route fall re-plan', e))
+        .finally(() => { m.fellAt = now(); m.fallRun = false; m.busy = false; mtMemberReport(m, true); });
+      return;
+    }
     // TOWNEXIT-2026-11-17: out of the town by its streets first (once per waypoint; a failed street walk leaves the normal hop + ladder in charge)
     if (m.townExitKey !== `${m.id}:${next}`) { let tx = null; try { tx = mtTownExitPoint(m.pts[next]); } catch (e) { tx = null; } if (tx) {
       m.townExitKey = `${m.id}:${next}`; m.busy = true; const id = m.id;
@@ -11494,7 +11820,7 @@ function memberRouteStep() {
       const lad = m.ladder && m.ladder.idx === next ? m.ladder : (m.ladder = { idx: next, stage: 0, since: m.stuckSince || now(), at: 0, cur: 'stuck' });
       if (now() - lad.at < 2500) return;                              // a moment between two tries
       const p = m.pts[next], prev = m.pts[Math.max(0, m.my)] || p;
-      const act = mtLadderNext(lad, { flat: mtFlat(prev, p) && mtFlat({ z: Me.Z }, p), special: !!(p.swim || p.drop || prev.swim || prev.drop) || now() - (state.drownAt || 0) < 5000, wet: !!m.wet });   // in the water: back first
+      const act = mtLadderNext(lad, { flat: mtFlat(prev, p) && mtFlat({ z: Me.Z }, p), special: !!(p.swim || p.drop || prev.swim || prev.drop) || now() - (state.drownAt || 0) < 5000, wet: !!m.wet, drop: !!(p.drop && !routeDropDone(p, { x: Me.X, y: Me.Y, z: Me.Z })) });   // ROUTEDROP-2026-12-01: still above the drop = jump   // in the water: back first
       if (act === 'wait') {
         lad.cur = 'wait';
         if (!lad.ownWay && now() - (lad.since || now()) >= MT.ownWayMs) { lad.ownWay = true; mtOwnWay(m, next); return; }   // TOWNEXIT-2026-11-17: no endless retry of the same leg
@@ -11548,9 +11874,11 @@ function memberRouteStep() {
   const id = m.id;
   setTask(`route to ${m.label}: point ${next + 1}/${m.pts.length}`);
   const drowning = () => now() - (state.drownAt || 0) < 3000;
-  routeHop(m.pts[next], () => memberRoute.id !== id || (drowning() && !(m.mt && m.wet)) || (m.mt && (m.stuckNow || !!m.turnBack || now() < (m.hold || 0) || mtBehindNow(m))))   // MOVETOGETHER: stuck -> the ladder; a fight hold stops me   // BEHINDLEAD-2026-11-10: caught up with the leader = stop right behind him
+  routeHop(m.pts[next], (() => memberRoute.id !== id || (drowning() && !(m.mt && m.wet)) || (m.mt && (m.stuckNow || !!m.turnBack || now() < (m.hold || 0) || mtBehindNow(m)))), undefined, m.pts[Math.max(0, m.my)])   // MOVETOGETHER: stuck -> the ladder; a fight hold stops me   // BEHINDLEAD-2026-11-10: caught up with the leader = stop right behind him   // ROUTEDROP: prev = the drop's run-up direction
     .then(async ok => {
       if (memberRoute.id !== id) return;
+      // ROUTEDROP-2026-12-01: "reached" in 2D far UNDER the point (fell off a bridge) is not reached - the next step re-plans from where I landed
+      if (ok && m.mt && m.my >= 0 && (m.fellTries || 0) < RD.tries && routeFell(m.pts[m.my], m.pts[next], { x: Me.X, y: Me.Y, z: Me.Z })) { m.fails = 0; return; }
       if (ok) { m.my = next; m.fails = 0; m.water = 0; m.ladder = null; m.stuckNow = false; m.stuckSince = 0; m.tr = null; mtMemberReport(m, true); return; }
       if (m.mt && m.wet && !m.stuckNow && !m.turnBack && !(now() < (m.hold || 0))) { m.stuckNow = true; m.stuckSince = m.stuckSince || now(); return; }   // MOVETOGETHER: a failed swim leg = the ladder at once (back first), never the drowning turn-back loop
       if (m.mt && (m.stuckNow || m.turnBack || now() < (m.hold || 0) || m.behind)) { try { Send.StopMove(); } catch (e) { } return; }   // MOVETOGETHER: the ladder / the hold takes it from here   // BEHINDLEAD: behind the leader (not a failed hop)
@@ -14532,7 +14860,7 @@ function kitBuyPlan(kit, ids, idx, have) {
     const offer = ((idx && idx[id]) || []).filter(o => !o.common && o.route).sort((a, b) => a.price - b.price)[0] || null;
     if (!offer) { out.push(Object.assign(row, { status: 'notsold', why: 'not sold by a Giran merchant with a recorded route, get it elsewhere' })); return; }
     used[s.key] = it.name;
-    out.push(Object.assign(row, { status: 'buy', offer, why: `${offer.npc} (route "${offer.route}"), ~${offer.price} adena` }));
+    out.push(Object.assign(row, { status: 'buy', offer, why: offer.market ? `${offer.npc} (Giran luxury shop${offer.sealed ? ': sealed, unsealed at Pushkin' : ''}), ~${offer.price} adena` : `${offer.npc} (route "${offer.route}"), ~${offer.price} adena` }));   // KITLUX-2026-11-27
   });
   return out;
 }
@@ -14568,6 +14896,22 @@ async function kitBuyRun(ids, why) {
     try {
       for (const k of Object.keys(groups)) {
         const G = groups[k];
+        // KITLUX-2026-11-27 (owner: "Tallum set can be bought in Giran why does it say Not sold in Giran"): a luxury-shop offer (Alexandria's A armor,
+        // the SEALED gloves / boots + Pushkin's unsealing) is bought by the gear-up's buyer (buyGearPicks: street graph, exchange list, unseal)
+        if (G.offer.market) {
+          for (const r of G.rows) {
+            if (bagCount(r.id) > 0) { res.push(`${r.name}: already in the bag, not bought`); continue; }
+            const a0 = itemCount(57), need = kitBuyNeed(r.offer.price);
+            if (a0 < need) { res.push(`${r.name}: not enough adena (${r.offer.price} + tax = ${need}, I have ${a0})`); continue; }
+            const pick = { id: r.id, offer: r.offer, info: { n: r.name } };
+            let out = []; try { out = await buyGearPicks([pick]); } catch (e) { out = [`${r.name}: ${e.message || e}`]; }
+            const paid = a0 - itemCount(57);
+            if (pick.bought && bagCount(r.id) > 0) { bought++; spent += paid; }
+            const line = pick.bought ? `bought at ${G.offer.npc}${r.offer.sealed ? ' (sealed) + unsealed at Pushkin' : ''} for ${paid} adena (not worn: the HP swap puts it on only for Frenzy)` : `NOT bought (${out.join('; ') || '?'})`;
+            res.push(`${r.name}: ${line}`); kitLog(`(${why}) ${r.name} [${r.id}]: ${line}`);
+          }
+          continue;
+        }
         if (!(await ijGiranGo(G.offer.route))) { G.rows.forEach(r => res.push(`${r.name}: could not walk the Giran route '${G.offer.route}'`)); continue; }
         let npc = null; const names = [G.offer.npc].concat(G.offer.alt || []); try { snapNpcs().forEach(n => { if (!npc && names.includes(n.Name)) npc = n.ref; }); } catch (e) { }
         if (!npc) { G.rows.forEach(r => res.push(`${r.name}: ${names.join(' / ')} not found`)); continue; }
@@ -17942,6 +18286,24 @@ function ammoTakeOff(items, bag, ids) {
   const w = (bag || []).find(b => b.equipped && ids.has(Number(b.id)) && want.has(Number(b.id)));
   return w ? Number(w.objId) : 0;
 }
+// SILENTFUND-2026-12-03 (tester #16 Vykaax: "It does the silent trade for normal hand-offs and trades, but not for the adena passing between party
+// members to leader. That one still uses the regular trade"): xferGive judged the hidden trade by my bag count, and a party member's adena keeps
+// growing during the trade (party loot split / drops while the leader collects in the field: live 2026-11-22 Nuker33 -> Nuker30 "moved 1/1 kinds
+// — 1 go through the trade window"): moved < count, so it waited the full 60 s and sent the "rest" (= my income) through the visible trade window,
+// a second give. TransferItems moves the adena row in one piece: an adena row whose count went down at all, or a hidden trade the server confirmed
+// ("#123 Your trade was successful" since the call), is fully moved. Other rows keep the old rule (what did not leave my bag takes the window).
+/** mv = hovMoved rows [{ row, moved }], okSeen = the server confirmed a trade since the call -> { moved: rows, left: rows (rest counts) } */
+function xferSettle(mv, okSeen) {
+  const moved = [], left = [];
+  (mv || []).forEach(m => {
+    if (!m || !m.row) return;
+    const c = Number(m.row.count) || 1;
+    const got = m.row.adena && (Number(m.moved) > 0 || okSeen) ? c : Math.max(0, Math.min(c, Number(m.moved) || 0));
+    if (got > 0) moved.push(m.row);
+    if (got < c) left.push(Object.assign({}, m.row, { count: c - got }));
+  });
+  return { moved, left };
+}
 // XFER-PURE-END
 // JUNKDEL-PURE-BEGIN (no host calls: docs/plan/tools/test_trade_xfer.js runs this block in node)
 // JUNKDEL-2026-11-10 (tester #17 suggestion: "auto-destroy it"): destroying needs the owner's OK (CLAUDE.md §4: destroy_item), so it is a SETTING
@@ -17989,6 +18351,8 @@ async function xferGive(d, pm) {
   // XFER2: the target is the receiver's character name (3.12.7: name / login / alias / account id - never an objId); a refusal throws a reason
   // string before anything moves -> the account id once; anything moved already = never a second call (no double give)
   let r = null, how = 'name';
+  // SILENTFUND-2026-12-03: the server's "#123 Your trade was successful" after this call = the hidden trade carried the rows (my adena may have grown meanwhile)
+  const callAt = now(), okSeen = () => { try { return sysMsgRing.some(m => m && Number(m.at) >= callAt && (num(m.id) === 123 || /trade was successful/i.test(String(m.text || '')))); } catch (e) { return false; } };
   try { r = fn(String(d.receiver), args); }
   catch (e1) {
     const why1 = String((e1 && e1.message) || e1).slice(0, 120);
@@ -18007,10 +18371,10 @@ async function xferGive(d, pm) {
   }
   // XFER2: the call returns when the trade STARTED (L2Swarm walks, opens, adds, both confirm) -> wait for the bag (max XFER.waitMs) before
   // anything goes through my own trade window (a second window on top of the host's trade = both cancelled)
-  let mv = [];
-  for (let i = 0; i * 250 < XFER.waitMs; i++) { await sleep(250); mv = hovMoved(sp.xfer, before, hovBagMap(hovBag())); if (mv.every(m => m.moved >= (Number(m.row.count) || 1))) break; }
-  const moved = [], left = sp.trade.slice();
-  mv.forEach(m => { const c = Number(m.row.count) || 1; if (m.moved > 0) moved.push(m.row); if (m.moved < c) left.push(Object.assign({}, m.row, { count: c - m.moved })); });
+  // SILENTFUND-2026-12-03: settled by xferSettle (an adena row that left at all / a confirmed trade = all of it; my income during the wait is no "rest")
+  let mv = [], st = { moved: [], left: sp.xfer.slice() };
+  for (let i = 0; i * 250 < XFER.waitMs; i++) { await sleep(250); mv = hovMoved(sp.xfer, before, hovBagMap(hovBag())); st = xferSettle(mv, okSeen()); if (!st.left.length) break; }
+  const moved = st.moved, left = sp.trade.slice().concat(st.left);
   XFER.used = how;
   if (moved.length) XFER.fails = 0; else if (++XFER.fails >= 3) XFER.badUntil = now() + 30 * 60000;
   tradeLog(`give ${d.receiver}: TransferItems (L2Swarm's automatic trade, target by ${how}) moved ${moved.length}/${sp.xfer.length} kinds${left.length ? ` — ${left.length} go through the trade window` : ''}${r === false ? ' (the host answered false)' : ''}`);
@@ -18066,9 +18430,15 @@ async function giveItems(d) {
     try { ammoBack = ammoTakeOff(d.items, hovBag(), ammoIdSet(OWNTYPE.ammo));
       if (ammoBack) { tradeLog(`give ${d.receiver}: my worn ammo is in the list — taking it off for the trade (back on afterwards)`); Send.SendHex('16' + cryLe(0x100, 4)); await sleep(1200); } } catch (e) { logError('ammo off', e); }
     // XFER-2026-11-10: L2Swarm 3.11.3+ hidden trade (TransferItems) once I stand within reach (trade.md R2), the rest through the trade window
-    if (xferHost()) {
-      const reach = await tradeApproach(() => liveChar() || partyMember(d.receiver), zOf, d);
-      const xr = reach.ok ? await xferGive(d, liveChar() || pm) : null;
+    // SILENTFUND-2026-12-03: the hidden trade is tried once I stand within reach - also when the first approach failed and a later round of the
+    // window loop gets there (a member walking up to a leader who still moves); it was skipped for the whole trade and the window opened instead
+    let xferTried = false;
+    const tryXfer = async (reachOk) => {
+      if (xferTried || !xferHost()) return null;
+      const reach = reachOk ? { ok: true } : await tradeApproach(() => liveChar() || partyMember(d.receiver), zOf, d);
+      if (!reach.ok) return null;                                    // not within reach yet: the window loop's rounds try again
+      xferTried = true;
+      const xr = await xferGive(d, liveChar() || pm);
       if (xr && xr.moved.length) {
         if (!xr.left.length) {
           xferAll = true; endOk = true; if (tradeState) tradeState.done = 'xfer';
@@ -18078,7 +18448,9 @@ async function giveItems(d) {
         d.items = xr.left; chk = d.items; adenaBefore = itemCount(57);
         Object.keys(stackBefore).forEach(k => { delete stackBefore[k]; }); d.items.forEach(i => { if (i.stack && i.id) stackBefore[i.id] = itemCount(i.id); });
       }
-    }
+      return null;
+    };
+    { const xd = await tryXfer(false); if (xd) return xd; }
     // System message 142 = "the other player is on another task" (fx a shop window still open): ask again a few times
     let opened = false, reachWhy = '';
     for (let tryN = 0; tryN < 5 && !opened; tryN++) {
@@ -18086,6 +18458,7 @@ async function giveItems(d) {
       { const reach = await tradeApproach(() => liveChar() || partyMember(d.receiver), zOf, d);   // TRADEWALL: never a request through a wall
         if (!reach.ok) { reachWhy = reach.why; tradeLog(`give ${d.receiver}: not within reach (${reach.why}) — no trade request sent (round ${tryN + 1}/5)`); await sleep(2500); continue; }
         reachWhy = ''; }
+      { const xd = await tryXfer(true); if (xd) return xd; }        // SILENTFUND: within reach now and not tried yet -> the hidden trade first
       // freeze audit finding 6: every TradeRequest parks a pool thread for up to 15 s in L2Swarm (L2User.IsWaitingAnswer) -> at most one
       // request per receiver every 10 s (the retries used to come every ~8.5 s)
       { const gap = 10000 - (now() - (tradeReqAt[d.receiver] || 0)); if (gap > 0) await sleep(gap); tradeReqAt[d.receiver] = now(); }
@@ -21212,10 +21585,17 @@ function raidCursed(b) {
   return false;
 }
 const RAIDREADY = { dist: 0, extra: 600, near: 600, dz: 250, waitMs: 120000 };   // dist 0 = CONFIG.mission.stageDist + extra (the team STAGES ~1500 from the boss)   // PULLGATE2-2026-10-18: the damage dealers' fighting range to the boss before any pull
+/** SUPPLYPULL-2026-11-27: { want: RC.supplyWant, circuit } -> true = do not pull (the circuit knows the team runs low; it resupplies first) */
+function raidPullSupplyBlock(o) { return !!(o && o.circuit && o.want && o.want.why); }
 async function raidCountdown(b, runId) {
   await waitForTeamHere(`raid start: ${b.name}`);
   if (!(await jointGate(b, runId))) return false;          // joint raid: the main leader gathers the parties, the others wait for his GO
   if (raidCursed(b)) return false;
+  // SUPPLYPULL-2026-11-27 (owner: "Tank1 team just got completely wiped on a raid boss ... Bishop1 was NOT healing as he should"): the circuit said
+  // "running low (Tank1: Scroll of Resurrection 0, Healing Potion 0, Mana Potion 0 ...) - resupplies before the next boss" at 11:28 while the team
+  // was on its way to Anakim's Nemesis Zakaron, then pulled it at 11:37 anyway: Bishop1 without Spirit Ore = no Major Heal / Major Group Heal, wiped
+  // in 2 min. A known shortage now stops the pull: no countdown, the circuit resupplies first (this boss again later)
+  try { if (raidPullSupplyBlock({ want: typeof RC !== 'undefined' ? RC.supplyWant : null, circuit: !!(typeof rcRun === 'function' && rcRun()) })) { const w = RC.supplyWant.why; RC.supplyBlocked = b.id; note(`raid ${b.name}: NOT pulled — the team is running low (${w}); resupply first`, true); try { SayToParty(`[raid] ${b.name}: not pulled — running low (${String(w).slice(0, 120)}); resupply first`); } catch (e) { } return false; } } catch (e) { }
   // the dead first (outside the fight a scroll is fine) — max 60 s
   const t0 = now();
   while (regroupAlive(runId) && now() - t0 < 60000 && teamNames().some(n => { const lp = livePos[n]; return lp && lp.IsDead; })) await sleep(2000);
@@ -24199,6 +24579,9 @@ function attackFirstNow(curId) {
     const hits = [], seen = {};
     const add = (id, on, at) => { const k = String(id); if (seen[k]) return; const m = mobById(id); if (!m || m.IsDead || ignoredMob(m) || huntBlacklisted(m.objId)) return; if (huntPolyHas(m) === false && !canSee(m)) return; /* ROOMTARGET: a monster in the next room behind the wall never pulls us out of ours */ if (Math.abs(num(m.Z) - num(Me.Z)) > CONFIG.rest.zLimit) return; seen[k] = 1; hits.push({ id: num(m.objId), on, at, d: Math.hypot(num(m.X) - num(Me.X), num(m.Y) - num(Me.Y)), m }); };
     if (lastAttackerOnMe && lastAttackerOnMe.id) add(lastAttackerOnMe.id, Me.Name, lastAttackerOnMe.at);
+    // MANYHIT-2026-11-25 (Nuker19, 18 deaths: 3 monsters hitting her in turn, the "last hitter" changed on every hit and the loop re-targeted
+    // every 0.4 s - Taik Orc 37 -> 43 -> 39 %, no cast landed): every monster that hit ME in the last 5 s counts, so my target that hits me is kept
+    try { Object.keys(HITME).forEach(id => { if (now() - num(HITME[id]) <= ATTACKFIRST.freshMs) add(id, Me.Name, num(HITME[id])); }); } catch (e) { }
     Object.keys(inst.attackers || {}).forEach(id => { const a = inst.attackers[id]; if (a) add(id, a.on, a.at); });
     const p = attackFirstPick({ cur: curId, me: Me.Name, team, healers, hits, now: now() });
     if (!p) return null;
@@ -24337,6 +24720,35 @@ function rkKnownBosses(me, maxD) { if (now() - RKK.at > 60000) { RKK.at = now();
 const RAIDKEEP_R = 3000;   // RAIDKEEP-2026-10-24: a living raid boss's minions (by name) within this of it are no hunting target (outside a raid)
 /** SWARMKEEP pure: a user-chosen room / area polygon -> a solo character takes every monster inside (no solo cap / pull rule) */
 function soloRoomAll(spot) { return !!(spot && spot.manual && (spot.room || spot.area || (Array.isArray(spot.poly) && spot.poly.length >= 3))); }
+// CLUMPPULL-2026-12-01 (tester Vykaax: "when I tried to send them south further they get murdered in that bottleneck area because 3 Scorpion mob
+// groups are clumped and they just charge into it"): a party leader's own pick (huntTarget) prefers a monster that does not bring more than
+// max(minMax, team size) aggressive monsters at once - the target plus every aggressive monster whose aggro range (capped, + pad) covers the target
+// or the last `stretch` of the walk to it. Nothing else left = the one at the edge of the clump (fewest at once, then nearest): never stands still.
+// on:false = old behaviour. Small clumps (<= team size, at least 3) are unchanged.
+const CLUMPPULL = { on: true, minMax: 3, stretch: 400, step: 200, aggroCap: 1000, pad: 100, z: 400, noteMs: 300000 };
+// CLUMPPULL-PURE-START
+/** t = { id, x, y, z } the target; me = { x, y } where I walk from; mobs = [{ id, x, y, z, ag (aggro range, 0 = passive), dead, n }]
+ *  -> { n, names }: how many aggressive monsters come at once (the target itself counts 1) */
+function clumpPullCount(t, me, mobs, cfg) {
+  const c = cfg || CLUMPPULL, names = [];
+  const pts = [{ x: t.x, y: t.y }];
+  const dx = num(me && me.x) - t.x, dy = num(me && me.y) - t.y, L = Math.hypot(dx, dy);
+  if (me && L > 1) for (let s = c.step; s <= Math.min(c.stretch, L); s += c.step) pts.push({ x: t.x + dx / L * s, y: t.y + dy / L * s });
+  (mobs || []).forEach(m => {
+    if (!m || m.dead || m.id === t.id || !(m.ag > 0)) return;
+    if (isFinite(m.z) && isFinite(t.z) && Math.abs(m.z - t.z) > c.z) return;
+    const R = Math.min(m.ag, c.aggroCap) + c.pad;
+    if (pts.some(p => Math.hypot(m.x - p.x, m.y - p.y) <= R)) names.push(m.n || String(m.id));
+  });
+  return { n: 1 + names.length, names };
+}
+/** -> { ok, n, max, why }: ok when at most max(minMax, teamSize) aggressive monsters come at once */
+function clumpPullOk(t, me, mobs, teamSize, cfg) {
+  const c = cfg || CLUMPPULL, r = clumpPullCount(t, me, mobs, c), max = Math.max(c.minMax, Math.floor(num(teamSize)) || 1);
+  return { ok: r.n <= max, n: r.n, max, why: r.n > max ? `${r.n} aggressive monsters at once (${r.names.slice(0, 3).join(', ')}${r.names.length > 3 ? ', ...' : ''}) - the team of ${num(teamSize) || 1} takes ${max}` : '' };
+}
+// CLUMPPULL-PURE-END
+const clumpSt = { noteAt: 0 };
 function huntTarget(cx, cy, radius) {
   const L = Me.Level;
   let best = null, bd = radius;
@@ -24347,6 +24759,9 @@ function huntTarget(cx, cy, radius) {
   // monster would join); nothing like that left = the one that pulls the fewest (never stand still)
   const tightL = !solo && typeof tightGroup === 'function' && tightGroup() && isLeader(), tMobs = tightL ? soloMobList() : null, tFall = [];
   const tCfg = tightL ? Object.assign({}, SOLOSAFE, { pullOthers: TIGHT.pullOthers }) : null;
+  // CLUMPPULL-2026-12-01: a party leader (not solo, not the caster ball which has its own pull rule) checks how many aggressive monsters come at once
+  let cpL = false; try { cpL = CLUMPPULL.on && !solo && !tightL && isLeader(); } catch (e) { cpL = false; }
+  const cMobs = cpL ? soloMobList() : null, cTeam = cpL ? (() => { try { return teamNames().length + 1; } catch (e) { return 1; } })() : 1, cFall = [];
   let sSkipped = 0, sWhy = ''; const lvHigh = {};   // SKIPSAY-2026-11-02: monster kinds left alone as too high (name -> level)
   // SOLOUSER-2026-10-14 (owner: "Nuker19 is just walking back and forth without attacking anything": lvl 25 alone in the user's Cruma Marshlands
   // areas, every monster 27-29 refused by the solo +1 level rule): a spot the USER chose only WARNS (warn-never-refuse) — up to my level + 6 there
@@ -24371,7 +24786,7 @@ function huntTarget(cx, cy, radius) {
     if (Math.abs((mb.Z || meSnap().Z) - meSnap().Z) > CONFIG.rest.zLimit) return;     // anden etage
     let lvl = npcLevel(mb.NpcId !== undefined ? mb.NpcId : mb.Id);
     if (lvl === undefined) lvl = Number(mb.Level) || 0;
-    if (lvl && ((lvl > L + (userSpot ? 6 : 3) && !plLevelerOn() && !userRoom) || lvl < L - 8)) { if (lvl > L) lvHigh[String(mb.Name)] = lvl; return no(mb); }   // SKIPSAY: named in the notes   // POWERLEVEL: no upper cap
+    if (lvl && ((lvl > L + (userSpot ? 6 : 3) && !(plLevelerOn() && plCovered()) /* PLCOVER */ && !userRoom) || lvl < L - 8)) { if (lvl > L) lvHigh[String(mb.Name)] = lvl; return no(mb); }   // SKIPSAY: named in the notes   // POWERLEVEL: no upper cap
     const d = Math.hypot(mb.X - meSnap().X, mb.Y - meSnap().Y);
     if (Math.hypot(mb.X - cx, mb.Y - cy) > radius) return;
     if (tightL) {                                                           // TIGHTBALL-2026-11-03
@@ -24397,6 +24812,10 @@ function huntTarget(cx, cy, radius) {
         if (!pk.ok) { sSkipped++; sWhy = `${mb.Name}: ${pk.why}`; if (userSpot && pk.others) uFall.push({ d, n: pk.others.length, mb }); return no(mb); }
       }
     }
+    if (cpL && d < bd) {                                                    // CLUMPPULL-2026-12-01: a big clump = later (the edge one if nothing else)
+      const ck = clumpPullOk({ id: num(mb.objId), x: num(mb.X), y: num(mb.Y), z: num(mb.Z) }, { x: num(meSnap().X), y: num(meSnap().Y) }, cMobs, cTeam, CLUMPPULL);
+      if (!ck.ok) { cFall.push({ d, n: ck.n, mb, why: ck.why }); return; }
+    }
     okIds[num(mb.objId)] = 1;
     if (d < bd) cands.push({ d, mb });
   });
@@ -24409,6 +24828,13 @@ function huntTarget(cx, cy, radius) {
     uFall.sort((x, y) => x.n - y.n || x.d - y.d);
     for (const c of uFall) { let r = null; try { r = c.mb.ref; } catch (e) { r = null; } if (!r || r.IsDead || hpZeroKnown(r)) continue; best = r; okIds[num(c.mb.objId)] = 1; delete skip[num(c.mb.objId)];
       if (now() - (soloSafe.userPullNoteAt || 0) > 300000) { soloSafe.userPullNoteAt = now(); note(`solo: WARNING — every monster here pulls others; taking ${c.mb.Name} (${c.n} more would join) because you chose this spot`, true); } break; }
+  }
+  if (cpL && cFall.length) {                                               // CLUMPPULL-2026-12-01
+    let edge = null;
+    if (!best) { cFall.sort((x, y) => x.n - y.n || x.d - y.d);              // every one is in a big clump: the edge one (fewest at once), nearest first
+      for (const c of cFall) { if (!canSee(c.mb)) continue; let r = null; try { r = c.mb.ref; } catch (e) { r = null; } if (!r || r.IsDead || hpZeroKnown(r)) continue; best = r; edge = c; okIds[num(c.mb.objId)] = 1; break; } }
+    if (now() - clumpSt.noteAt > CLUMPPULL.noteMs) { clumpSt.noteAt = now(); const w = cFall.slice().sort((x, y) => y.n - x.n)[0];
+      note(`hunt: not charging into the clump around ${w.mb.Name} - ${w.why}; ${edge ? `taking ${edge.mb.Name} at its edge (${edge.n} at once)` : best ? `taking ${best.Name} instead` : 'waiting'}`, true); }
   }
   if (!best && tightL && tFall.length) {                                   // TIGHTBALL: every pull here brings others - the smallest one, nearest first
     tFall.sort((x, y) => x.n - y.n || x.d - y.d);
@@ -26205,10 +26631,15 @@ function hovForMyJob(id) {
     if (typeof IJ === 'undefined' || !IJ.busy) return false; return String(o.why || '').indexOf(String(IJ.busy)) >= 0;
   } catch (e) { return false; }
 }
+/** HOFFHOV-2026-11-27: I am the receiver of order id and it is the owner's own trade-page order (not an automatic one) */
+function hovOwnerOrderIs(o, me, hostId) { return !!(o && o.receiver === me && hostId === o.id && o.by === 'dashboard' && !/automatic/i.test(String(o.note || '')) && !o.auto); }
+function hovOwnerOrderForMe(id) { try { return hovOwnerOrderIs(hovLoad(id), Me.Name, HOV.host && HOV.host.id); } catch (e) { return false; } }
 function hovBusyWhy(id) {
   try {
     if (Me.IsDead) return 'dead';
-    if (handsOffMe() && !(HOV.busy && HOV.id === id)) return 'hands off (dashboard)';   // HANDSOFF-2026-10-26: no hand-over with a hands-off character (one it runs itself on your order excepted)
+    // HOFFHOV-2026-11-27 (owner: "Make crafter1 trade Tank1 400000000adena" - Tank1 on Hands off said "busy (hands off)" to his own order for
+    // ever): the RECEIVER of a hand-over you placed yourself on the trade page (by 'dashboard', not an automatic one) takes it under Hands off too
+    if (handsOffMe() && !(HOV.busy && HOV.id === id) && !hovOwnerOrderForMe(id)) return 'hands off (dashboard)';   // HANDSOFF-2026-10-26: no hand-over with a hands-off character (one it runs itself on your order excepted)
     { const u = typeof userTaskWhy === 'function' ? userTaskWhy() : ''; if (u && !hovForMyJob(id)) return u; }   // USER TASK FIRST (2026-10-17: Tank1's loot trade blocked Dagger1 at Pushkin mid SA job): givers wait
     if (inRaid()) return 'in a raid';
     if (inKamaInstance()) return 'in Kamaloka';
@@ -27935,7 +28366,13 @@ const CRUN_KEEP_RE = /Soulshot|Spiritshot|Potion|Elixir|Antidote|Herb|Scroll|Tel
 // RUNNERSCROLL-2026-11-12 (owner: "Why is the runner not collecting?" - 1,048 EWC + 510 EAC sat in the EWC duos' bags: 'Scroll' in CRUN_KEEP_RE, meant
 // for Scroll of Escape / Resurrection, also kept every "Scroll: Enchant Weapon (C-Grade)"): enchant scrolls are loot - they go to the bank like recipes
 const CRUN_HAND_ALWAYS_RE = /^Recipe:|^(Blessed )?Scroll: Enchant /i;
-function crunHandRows(bag) { return (bag || []).filter(b => b && Number(b.id) !== 57 && !b.equipped && !b.quest && !(Number(b.enchant) >= 1) /* PLUSLOCK-2026-11-13: never a plused piece to the runner */ && !(Number(b.id) === 5125 || /^Harvester$|^Seed: |^Mature |\b(Coda|Cobol|Codran)\b/i.test(String(b.name || ''))) /* MANORKEEP-2026-11-17 */ && (CRUN_HAND_ALWAYS_RE.test(String(b.name || '')) || !CRUN_KEEP_RE.test(String(b.name || '')))); }
+// KITKEEP-2026-11-27 (owner: "make sure BOTH titans have what they need" - at 14:31 the runner's bag hand-over took Destroyer1's whole Frenzy kit (Tallum set
+// incl. the Tallum Helm + Gloves bought 40 min before, both S.A. swords, Doom Boots) AND her Majestic Plate / Circlet / Gauntlets, which the HP swap had
+// just taken off her, to the bank; Destroyer2 lost his Tallum Plate the same way): never a destroyer's kit piece, never gear I wore in the last hour
+const KITKEEP = { wornMs: 3600000 };
+/** pure: the rows the hand-over must keep. keep = { ids: Set (item ids), objs: Set (object ids) } */
+function crunKeepFilter(rows, keep) { if (!keep) return rows; return (rows || []).filter(b => !(keep.ids && keep.ids.has(Number(b.id))) && !(keep.objs && keep.objs.has(Number(b.objId)))); }
+function crunHandRows(bag) { if (typeof crunKeepNow === 'function') { try { bag = crunKeepFilter(bag, crunKeepNow()); } catch (e) { } } return (bag || []).filter(b => b && Number(b.id) !== 57 && !b.equipped && !b.quest && !(Number(b.enchant) >= 1) /* PLUSLOCK-2026-11-13: never a plused piece to the runner */ && !(Number(b.id) === 5125 || /^Harvester$|^Seed: |^Mature |\b(Coda|Cobol|Codran)\b/i.test(String(b.name || ''))) /* MANORKEEP-2026-11-17 */ && (CRUN_HAND_ALWAYS_RE.test(String(b.name || '')) || !CRUN_KEEP_RE.test(String(b.name || '')))); }
 // RUNNERMODE-2026-11-03 (owner: "Why is dagger1 not acting like a runner?" - 3 calls waited for hours while Dagger1 levelled himself at Forest
 // of Mirrors: the hive resume / watchdog / plan restarted his own leveling, and the runner tick waits while busy() = leveling)
 /** the runner (crafter.json runner + runnerOn) is in runner mode: never automatic leveling / plans / supply runs for itself - it serves calls */
@@ -28025,6 +28462,15 @@ function crunRaidHoldDecide(o) {
   return { hold: true, why: `the runner is ${Number(o.hereAt) >= Number(o.comingAt || 0) && o.hereAt ? 'handing over' : 'on its way'} - waiting before the next boss`, gaveUp: false };
 }
 // CRAFTRUN-PURE-END
+// KITKEEP-2026-11-27 host side: which gear I wore in the last hour (object ids, every 5 s) + a destroyer's Frenzy kit ids -> crunHandRows keeps them
+const WORNAT = {};
+function crunKeepNow() {
+  const objs = new Set(), t = now();
+  try { Object.keys(WORNAT).forEach(k => { if (t - WORNAT[k] < KITKEEP.wornMs) objs.add(Number(k)); }); } catch (e) { }
+  let ids = new Set(); try { if (iAmDestroyerKind()) ids = frenzyKitIds(); } catch (e) { }
+  return { ids, objs };
+}
+setInterval(() => { try { if (!IsCharacterReady()) return; const t = now(); Inventory.forEach(i => { if (i.IsEquiped) WORNAT[num(i.objId)] = t; }); } catch (e) { } }, 5000);
 const CRUNS = { j: null, chk: 0, lastCallAt: 0, q: [], busy: false, cur: null, state: '' };
 /** Scripts/data/crafter.json (the Crafter page's settings) -> { crafter, bank, runner, runnerOn, pays, prices, cwhWithdraw } */
 function crafterSet() {
@@ -28378,7 +28824,13 @@ App.on('swarm.runner.stock', (e) => {
 const crunQueueFile = () => `${SWARM_ROOT}\\Logs\\runner_queue.json`;
 function crunQueueSave() { crunAtomicWrite(crunQueueFile(), CRUNS.q); }   // RUNNERPAGE: tmp + copy
 setTimeout(() => { try { if (!runnerModeMe()) return; const L = JSON.parse(File.ReadAllText(crunQueueFile())); if (Array.isArray(L)) { CRUNS.q = crunPrune(L.concat(CRUNS.q.filter(c => !L.some(x => x.party === c.party))), now()); if (CRUNS.q.length) note(`runner: ${CRUNS.q.length} call(s) from before the restart: ${CRUNS.q.map(c => c.party).join(', ')}`, true); } } catch (e) { } }, 8000);
-const CRUNP = { parkAt: 0, idleSince: 0 };
+const CRUNP = { parkAt: 0, idleSince: 0, dpAt: 0 };
+// RUNNERDP-2026-11-27 (owner: "Also he have death penalty" - Dagger1, the runner, carried Death Penalty and no Recovery scroll: the runner never
+// levels, so the team DP trip / supply wants never reached it): idle in Giran, free to act, with a penalty and no scroll -> buy and read
+// (at most every 10 min, so a failed buy does not loop)
+const RUNNERDP = { everyMs: 600000 };
+/** { go, lvl, dp, scrolls, giran, last, nowMs } -> true = buy + read Recovery scrolls now */
+function crunDpDue(o) { return !!(o && o.go && !o.lvl && o.dp > 0 && !(o.scrolls > 0) && o.giran && !(o.nowMs - (o.last || 0) < RUNNERDP.everyMs)); }
 setInterval(() => {
   try {
     if (!state.role || !IsCharacterReady() || CRUNS.busy) return;
@@ -28391,9 +28843,11 @@ setInterval(() => {
     const c = crunNext(CRUNS.q, now());
     const order = (typeof questRun !== 'undefined' && questRun.active) || state.gkBusy || state.escaping || state.buffTurn || inRaid();
     const g = crunServeNow({ dead: Me.IsDead, trade: !!tradeState, hov: typeof HOV !== 'undefined' && HOV.busy, combat: !!IsInCombat, order: !!order });
+    // RUNNERDP-2026-11-27: no call waiting, idle in Giran with a Death Penalty and no Recovery scroll -> buy + read at Helvetia (dpBuyMine)
+    if (!c) try { const r = recoveryScroll(); if (crunDpDue({ go: g.go, lvl: !!autoLvl.active, dp: deathPenaltyLevel(), scrolls: itemCount(r.id), giran: currentTownKey() === 'Giran', last: CRUNP.dpAt, nowMs: now() })) { CRUNP.dpAt = now(); CRUNS.busy = true; dpBuyMine('runner idle in Giran').then(x => note(`runner: death penalty - ${x.msg}`, true)).catch(e => logError('runner dp', e)).finally(() => { CRUNS.busy = false; }); return; } } catch (e) { }
     if (!c) {
       CRUNS.state = 'waiting for calls';
-      if (g.go && !autoLvl.active && crunRotateTick(S)) return;           // RUNNERROTATE-2026-11-03: no call waiting -> the next party of the rotation
+      if (g.go && !autoLvl.active && crunRotateTick(S)) return;         // RUNNERROTATE-2026-11-03: no call waiting -> the next party of the rotation
       // idle and not in Giran (e.g. left in the field by an old leveling): wait in Giran, next to the crafter (at most every 10 min)
       if (g.go && !autoLvl.active && currentTownKey() !== 'Giran' && now() - CRUNP.parkAt > 600000) { CRUNP.parkAt = now(); lastTownCmd = 0; townCommand('runner: waiting for calls next to the crafter', 'Giran', { only: true }).catch(() => false); }
       return;
@@ -30066,12 +30520,16 @@ function ssoNorm(j) {
   const ok = !!j && typeof j === 'object' && !Array.isArray(j);
   const L = (a) => Array.isArray(a) ? a.map(x => String(x == null ? '' : x).trim()).filter(Boolean) : [];
   return { exists: ok, parties: ok ? L(j.parties) : [], chars: ok ? L(j.chars) : [], contributeStones: ok && j.contributeStones !== undefined && j.contributeStones !== null ? !!j.contributeStones : null,
-    gate: ok && /^(try|strict)$/i.test(String(j.gate || '')) ? String(j.gate).toLowerCase() : '' };   // SSGATE2-2026-10-13: the gate mode
+    gate: ok && /^(try|strict)$/i.test(String(j.gate || '')) ? String(j.gate).toLowerCase() : '',   // SSGATE2-2026-10-13: the gate mode
+    everyone: !(ok && j.everyone === false) };   // DAWNALL-2026-11-27: everyone signs up unless the file says "everyone": false
 }
 // enrolled = the character's own name in chars, or its party (= its party leader's name) in parties (any case)
+// DAWNALL-2026-11-27 (owner: "you always have to be signed up for DAWN. It should just default that all toons sign up during the sign up week.
+// Please make sure they are all signed up"): EVERY character is enrolled by default; only "everyone": false in seven_signs.json goes back to the list
 function ssoEnrolled(cfg, name, party) {
   const lc = (s) => String(s == null ? '' : s).trim().toLowerCase(), n = lc(name), p = lc(party);
-  if (!cfg || !n) return false;
+  if (!n) return false;
+  if (!cfg || cfg.everyone !== false) return true;
   return (cfg.chars || []).some(x => lc(x) === n) || (!!p && (cfg.parties || []).some(x => lc(x) === p));
 }
 // hand seal stones in? the file's switch; not set (or no file) = def (CONFIG.sevenSigns.contributeStones)
@@ -30101,6 +30559,37 @@ function ssoGate(g, names, enrolled) {
   return g;
 }
 // SSOPTIN-PURE-END
+// SSIGNUP-2026-12-03 (tester Vykaax 1 + 2 Dec, owner Niclas "mine did the same": "very often the whole party does not get signed up for Seven Signs.
+// Locked out of cata for the week" / "raid parties forgot to sign up for cata"). Root causes after DAWNALL (everyone enrolled):
+//  1. a party on the raid circuit NEVER signed up: ssBusyWhy() = "the raid circuit owns the party (24/7)" stopped the 5-min leader check, the town
+//     check and every member's swarm.dawn answer - and the circuit itself had no Seven Signs step -> now the circuit's own step between bosses (rcDawn)
+//  2. a member asked by its leader's OWN sign-up step (the catacomb gate / the circuit step) refused on ssBusyWhy (circuit / control owner) and only
+//     wrote "not now" -> the leader's step now says step: true and the member steps aside only for a quest or your own order (ssMemberBusy)
+//  3. the success message #1275 was read from lastSysMsg only: one later server line ("#304 Clan member ... has logged into game", "#1983 You have left
+//     the Buff Store Only Zone") overwrote it within the 15 s page wait -> a sign-up that worked was written 'failed' (3 of those = closed 6 h) ->
+//     the whole ring of server messages since the click is read (ssSignedMsg)
+//  4. a fresh install (no Priest of Dawn page read yet = period 'unknown') never went to the priest by itself: the leader check needed 'competition'
+//     -> unknown = go and read it (at most every 6 h) (ssAutoDue)
+// SSIGNUP-PURE-BEGIN (no host calls in here: docs/plan/tools/test_ssignup.js runs this block in node)
+const SS_SIGNED_RE = /member of the lords of dawn|participate in the seven signs as a member|chosen to fight for the seal|application has been accepted|now a lord of dawn|have joined the lords of dawn/i;
+/** the first server message since t0 that says the sign-up worked ('' = none). msgs = sysMsgRing [{ at, id, text }] */
+function ssSignedMsg(msgs, t0) { const m = (msgs || []).find(x => x && Number(x.at) >= Number(t0 || 0) && SS_SIGNED_RE.test(String(x.text || ''))); return m ? String(m.text) : ''; }
+/** a leader's automatic sign-up trip now? o = { period, need (names still to sign), lastAt, nowMs, everyMs, unknownEveryMs } -> { go, why } */
+function ssAutoDue(o) {
+  o = o || {}; const ago = Number(o.nowMs || 0) - Number(o.lastAt || 0), n = Number(o.need) || 0;
+  if (o.period === 'competition') return n > 0 && ago >= (o.everyMs || 0) ? { go: true, why: `competition period: ${n} not signed up with the Lords of Dawn yet` } : { go: false, why: n > 0 ? 'tried a moment ago' : 'everyone is signed up' };
+  if (!o.period || o.period === 'unknown') return ago >= (o.unknownEveryMs || 6 * 3600e3) ? { go: true, why: 'the Seven Signs period is not known yet - reading the Priest of Dawn (and signing up if it is the competition)' } : { go: false, why: 'period unknown, read a moment ago' };
+  return { go: false, why: `the ${o.period} period: nobody can sign up now` };
+}
+/** a member asked to the Priest of Dawn by its leader: '' = go, else why not. d = the swarm.dawn data { manual, step }, x = { quest, order, auto } */
+function ssMemberBusy(d, x) {
+  d = d || {}; x = x || {};
+  if (x.quest) return 'my quest runs';
+  if ((d.manual || d.step) && x.order && !/dawn/i.test(String(x.order))) return `your order "${x.order}" runs`;
+  if (d.manual || d.step) return '';                                  // your !dawn / the leader's own step (catacomb gate, raid circuit): the circuit / control owner never block it
+  return String(x.auto || '');
+}
+// SSIGNUP-PURE-END
 const SSO = { at: 0, stamp: null, cfg: ssoNorm(null) };
 function ssOptFile() { const B = String.fromCharCode(92); return __SCRIPTS__ + B + 'data' + B + 'seven_signs.json'; }
 function ssOpt() {
@@ -30455,12 +30944,13 @@ async function dawnSignUp() {
       dawnLog(`page ${i}: click "${link.text}"`);   // AUDIT-2026-11-17: this log line was inside the comment above
       // DAWNWAIT-2026-10-13: 15 s (pages came after > 6 s under load); NO re-click: the same short code on the next page is another link
       html = await dlgPage(link, 15000, npc.Name, { reclick: false }); await sleep(500);   // DIALOG-2026-10-13: the dialog engine (adaptive, refusals end it)
-      { const smx = lastSysMsg && lastSysMsg.at >= t0 ? String(lastSysMsg.text) : ''; if (/chosen to fight for the seal|application has been accepted|now a lord of dawn/i.test(smx)) return fin(`server: ${smx.slice(0, 140)}`, 'signed'); }   // #1275 = signed (Nuker7 09:52)
+      { const smx = ssSignedMsg(sysMsgRing, t0); if (smx) return fin(`server: ${smx.slice(0, 140)}`, 'signed'); }   // #1275 = signed (Nuker7 09:52); SSIGNUP-2026-12-03: every server line since the click, not only the last one
       // (DAWNRETRY removed 2026-10-13: the re-click hit another link on a late page — Tank3 landed on Seal Status)
     }
     // no page at the end: the server may only have said it (L2J SEVENSIGNS_PARTECIPATION_DAWN "... as a member of the Lords of Dawn")
+    const smOk = ssSignedMsg(sysMsgRing, t0);                          // SSIGNUP-2026-12-03: "#304 Clan member ... logged in" after #1275 no longer hides it
+    if (smOk) return fin(`server: ${smOk.slice(0, 140)}`, 'signed');
     const sm = lastSysMsg && lastSysMsg.at >= t0 ? String(lastSysMsg.text) : '';
-    if (/member of the lords of dawn|participate in the seven signs as a member|chosen to fight for the seal|application has been accepted/i.test(sm)) return fin(`server: ${sm.slice(0, 140)}`, 'signed');
     return fin(`not confirmed${sm ? ' — server: ' + sm.slice(0, 140) : ''} (pages in Logs/sevensigns_${Me.Name}_<n>.html)`, 'failed');
   } finally { state.followHoldUntil = 0; try { if (followWas !== null) Options.ActiveFollow = followOk(followWas); } catch (e) { } }
 }
@@ -30607,7 +31097,8 @@ App.on('swarm.dawn', async (e) => {
   try {
     if (e.source.characterName !== CONFIG.leader || isLeader() || !e.data || !e.data.order || !(Me.Name in e.data.order) || inRaid() || Me.IsDead) return;
     if (!e.data.manual && !ssEnrolled(Me.Name)) return;   // SSOPTIN-2026-10-12: automatic = enrolled only (the leader filters already)
-    { const busy = e.data.manual ? ((typeof questRun !== 'undefined' && questRun.active) ? 'my quest runs' : (userOrder.name && !/dawn/i.test(userOrder.name)) ? `your order "${userOrder.name}" runs` : '') : ssBusyWhy();
+    // SSIGNUP-2026-12-03: the leader's own step (catacomb gate / raid circuit, step: true) is never refused for "the raid circuit owns the party"
+    { const busy = ssMemberBusy(e.data, { quest: !!(typeof questRun !== 'undefined' && questRun.active), order: userOrder.name || '', auto: (e.data.manual || e.data.step) ? '' : ssBusyWhy() });
       if (busy) { ssSkipNote(`${busy} — no Priest of Dawn now (send !dawn ${Me.Name} afterwards)`); return; } }
     if (e.data.manual) ssManualUntil = now() + 600000 + (e.data.order[Me.Name] || 0) * 20000;   // your order: past the failed-tries limit
     await sleep((e.data.order[Me.Name] || 0) * 20000);                 // one at a time at the priest
@@ -30636,7 +31127,7 @@ async function ssTeamSignup(why, force, opt) {
     if (meToo) note(`seven signs: ${await dawnVisit()}`, true);
     if (need.length) {
       const order = {}; need.forEach((n, i) => { order[n] = i; });
-      const t0 = now(); App.emit('swarm.dawn', { order, manual });
+      const t0 = now(); App.emit('swarm.dawn', { order, manual, step: !!(opt.gate || opt.step) });   // SSIGNUP-2026-12-03: my own step - members come along
       setTask(`seven signs: waiting for ${need.join(', ')} at the Priest of Dawn`);
       while (now() - t0 < need.length * 20000 + 420000 && !Me.IsDead) {   // DAWNWALK-2026-11-22: was 2 min; four tries of one member take up to 6
         if (need.every(n => (ssRead(n).at || 0) > t0 || !(manual ? ssNeedsMan : ssNeeds)(n))) break;
@@ -30676,15 +31167,16 @@ setInterval(() => {
   try {
     if (!leadMode() || !isLeader() || !IsCharacterReady() || Me.IsDead || ssBusy || inRaid() || state.mode === 'mission') return;
     if (typeof inst !== 'undefined' && inst && inst.on) return;
-    if (now() - ssAutoAt < 2 * 3600000) return;
-    if (ssBusyWhy()) return;   // SSOPTIN-2026-10-12: a quest / your order / an order-level task first
-    const cur = ssNow(); if (cur.period !== 'competition') return;
-    const need = ssoPick((ssSolo() ? [] : teamNames()).filter(ssNeeds).concat(ssNeeds(Me.Name) ? [Me.Name] : []), ssEnrolled, false, null);   // SSOPTIN: enrolled only
-    if (!need.length) return;
+    if (ssBusyWhy()) return;   // SSOPTIN-2026-10-12: a quest / your order / an order-level task first (the raid circuit: its own step, rcDawn)
+    const cur = ssNow();
+    const need = cur.period === 'competition' ? ssoPick((ssSolo() ? [] : teamNames()).filter(ssNeeds).concat(ssNeeds(Me.Name) ? [Me.Name] : []), ssEnrolled, false, null) : [];   // SSOPTIN: enrolled only
+    // SSIGNUP-2026-12-03: a period never read (fresh install) = go and read the priest too (was: only 'competition' - nobody ever went)
+    const due = ssAutoDue({ period: cur.period, need: need.length, lastAt: ssAutoAt, nowMs: now(), everyMs: 2 * 3600000, unknownEveryMs: 6 * 3600000 });
+    if (!due.go || (cur.period === 'unknown' && !ssEnrolled(Me.Name))) return;
     if (!runAuto('Seven Signs sign-up')) return;                        // RUNSTATE
     if (htHolds('Seven Signs sign-up')) return;                         // HUNTTIMER-2026-10-15
     ssAutoAt = now();
-    note(`seven signs: competition period — ${need.join(', ')} not signed up with the Lords of Dawn yet — taking the team to the Priest of Dawn`, true);
+    note(`seven signs: ${need.length ? 'competition period — ' + need.join(', ') + ' not signed up with the Lords of Dawn yet' : due.why} — taking the team to the Priest of Dawn`, true);
     leadDawn({ auto: true }).catch(e => logError('auto dawn', e));
   } catch (e) { logError('auto dawn', e); }
 }, 300000);
@@ -32465,7 +32957,9 @@ async function rgWalk(d, target, o) {
   const wfTot = () => (typeof WFP !== 'undefined' ? WFP.total : 0), wfp0 = wfTot();   // WALKFIGHT: fight pauses do not eat the walk time
   const until = now() + (o.timeoutMs || 900000), abort = () => !!((o.abort && o.abort()) || Me.IsDead || now() > until + (wfTot() - wfp0));
   const here = () => ({ x: Me.X, y: Me.Y, z: Me.Z });
-  const inside = () => { try { const w = dzFloor(dungeonRooms(), Me.X, Me.Y, Me.Z); return !!(w && w.d && w.d.name === d.name && w.fi >= 0); } catch (e) { return false; } };
+  const inside = () => { try { const w = dzFloor(dungeonRooms(), Me.X, Me.Y, Me.Z); return !!(w && w.d && w.d.name === d.name && w.fi >= 0) && !(typeof zigHallAt === 'function' && zigHallAt(d, Me.X, Me.Y, Me.Z)); } catch (e) { return false; } };   // ZIGALWAYS-2026-11-27: the entry hall is outside
+  // ZIGALWAYS-2026-11-27: a catacomb / necropolis is entered ONLY through its Gatekeeper Ziggurat (enterDungeon) - never a walk from the hall
+  if (!o.onEnter && typeof zigDungeonOf === 'function' && zigDungeonOf(d)) o = Object.assign({}, o, { allowNpc: true, onEnter: async () => !!(await enterDungeon(zigDungeonOf(d).name)) });
   // RECFLOOR-2026-10-18 (owner: "to go from floor to floor use the recorded route, combined with the computed route: when you are at the floor
   // you want, that takes over and finds the room"): target room on another floor + a recorded route for this dungeon
   // (Scripts/data/dungeon_recorded_routes.json) = walk the recorded points from the nearest one until the target floor height band, then plan here
@@ -32719,6 +33213,7 @@ function rgFollowTick() {
   // fight, back and forth every few seconds): the leader FIGHTING within 1500 = assist range, the assist brings me there; no hallway route walk
   try { const lp = livePos[CONFIG.leader]; if (dd <= 1500 && lp && now() - lp.at < 6000 && (lp.fight || lp.hit)) { if (rgFollow.pts.length) rgFollow.pts = []; return false; } } catch (e) { }
   let D = null, a = null, b = null; try { D = dungeonRooms(); a = dzFloor(D, Me.X, Me.Y, Me.Z); b = dzFloor(D, p.X, p.Y, p.Z || Me.Z); } catch (e) { return false; }
+  if (a && a.d && a.fi >= 0 && (zigHallAt(a.d, Me.X, Me.Y, Me.Z) || zigHallAt(a.d, p.X, p.Y, p.Z || Me.Z))) return false;   // ZIGALWAYS-2026-11-27: hall <-> inside only via the Ziggurat
   if (!a || !b || !a.d || a.di !== b.di || a.fi < 0 || a.fi !== b.fi || !rgHas(a.d)) {
     // in a town (not Giran: the recorded routes rule there): the street graph (TOWN STREET GRAPHS, user 2026-10-09)
     const ta = townGraphAt(Me.X, Me.Y, Me.Z), tb = townGraphAt(p.X, p.Y, p.Z || Me.Z);
@@ -33095,6 +33590,25 @@ function navAtlasPts(flat, me, stop, swimIdx, drops) {
   }
   return out;
 }
+// TOILAND-2026-12-01 (tester Vykaax: "ToI landing point is broken again. It runs up north around the tower to enter the north side instead of running
+// straight in"): the atlas routes are computed from the DATAPACK landing (Aden -> ToI 114649,11115 = the north door), but the server lands the team at
+// 119958,16088 (gk_landing_live.json). GKLANDING-2026-10-15 then said "walk on from here", yet the next walk step (the 2-point 'adjacent' walk AT the
+// planned landing) and the following walk (which starts there) took the team to the north door first. Pure: for walk step i right after a gk step whose
+// planned landing is > 3000 away (= landed elsewhere), look at this and the following walk steps (+ the arrive point after them) and start at the
+// route point nearest me (same height rule as navAtlasPts) -> null (walk this step as before) | { skip: true } (a later walk step is nearer: skip this
+// one) | { flat: [x,y,z] } (the arrive point is nearer than every walk point: walk straight to it).
+function navAtlasLandWalk(steps, i, me) {
+  let g = -1; for (let k = i - 1; k >= 0; k--) { if (steps[k].do === 'walk') continue; g = k; break; }
+  const G = g >= 0 ? steps[g] : null;
+  if (!G || G.do !== 'gk' || !Array.isArray(G.landing) || !isFinite(G.landing[0]) || Math.hypot(G.landing[0] - me.x, G.landing[1] - me.y) <= 3000) return null;
+  const dist = (x, y, z) => Math.hypot(x - me.x, y - me.y) + (isFinite(z) && Math.abs(z - me.z) > 600 ? 5000 : 0);
+  let bk = -1, bd = 1e12, j = i;
+  for (; j < steps.length && steps[j].do === 'walk'; j++) { const p = steps[j].points || []; for (let k = 0; k + 2 < p.length; k += 3) { const d = dist(p[k], p[k + 1], p[k + 2]); if (d < bd) { bd = d; bk = j; } } }
+  const A = steps[j];
+  if (A && A.do === 'arrive' && isFinite(A.x) && isFinite(A.y) && dist(A.x, A.y, A.z) < bd) return { flat: [A.x, A.y, isFinite(A.z) ? A.z : me.z] };
+  if (bk > i) return { skip: true };
+  return null;
+}
 // a timed door (L2DoorInstance.TimerOpen): how long to wait at most before giving up (one full closed phase + one open phase + margin)
 const navAtlasDoorWaitMs = (need) => { const w = (need && need.wait) || {}; return ((Number(w.maxWait) || 120) + ((w.openFor && w.openFor[1]) || 60) + 30) * 1000; };
 // ROUTESM-PURE-BEGIN (RAID ROUTES 2026-10-13, owner 15:15: "Find a way to solve it all, make states etc."). Every atlas route (raid travel: raidhunt,
@@ -33299,6 +33813,31 @@ function doorGateWhy(doors, party, rules) {
   return '';
 }
 // DOORGATE-PURE-END
+// GATEKEY-PURE-BEGIN (GATEKEY-2026-12-01, tester Vykaax 2026-11-29 #5: "Stuck here on the way to Demon Kuri, I have a Treasure Hunter with keys but
+// they don't try to open the gate." Devil_003 = an Unlock 27 door. The leader (no Unlock) asked the team; the Treasure Hunter walked to the gate and
+// broke off at once: the door's object id was never known (the StaticObject 0x9F packet comes ONCE, when the door comes into view, and the packet
+// hook was only switched on AT the door, after it had come) -> no target -> no Unlock, no note. Now: the hook is on while doors lie ahead on the route
+// (leader + members, swarm.routesm doorsAhead), whoever has the key item / Unlock (not only the leader's bag) is asked, waits for the door object,
+// targets the door and uses the key / Unlock, and every "no" says why (rule off, no key, door object not seen). No host calls: test_gatekey_roomchase.js)
+/** what can I do at this door? need = the door step's need, me = { unlock: I have skill 27, keys: my Thief Keys (null = unknown), items: { id: count } },
+ *  rules = route rules (rsmRules) -> { act: 'item' (id, name) | 'unlock' | 'none', why, mine: true when I hold Unlock / a key but a rule or a missing key stops me } */
+function gateKeyPlan(need, me, rules) {
+  const n = need || {}, m = me || {}, R = rules || {};
+  const key = (n.items || []).find(k => k && !k.noEffect && m.items && Number(m.items[k.id]) > 0);
+  const wantsOpen = !!(n.unlock || (n.items && n.items.length));
+  const mine = !!(key || m.unlock);
+  if (!wantsOpen) return { act: 'none', why: 'this door opens neither with a key nor with Unlock', mine: false };
+  if (R.openDoors === false) return { act: 'none', why: 'passing closed doors is switched off for the party (route rules: "Pass closed doors")', mine };
+  if (key && R.keyDoors !== false) return { act: 'item', id: Number(key.id), name: key.name || String(key.id), why: '', mine: true };
+  if (!m.unlock) return { act: 'none', why: key ? 'I have the key, but key items are switched off for the party (route rules: "Key items")' : 'I have neither Unlock nor the key', mine };
+  if (R.unlockDoors === false) return { act: 'none', why: 'I have Unlock, but Unlock is switched off for the party (route rules: "Unlock")', mine: true };
+  const c = n.unlock && n.unlock.consumes;
+  if (c && m.keys !== null && m.keys !== undefined && Number(m.keys) <= 0) return { act: 'none', why: `I have Unlock but no ${c.name || 'Thief Key'} in my bag${R.buyKeys === false ? ' (buying keys is switched off: route rules "Buy Thief Keys")' : ''}`, mine: true };
+  return { act: 'unlock', why: '', mine: true };
+}
+/** is there a door to open (key / Unlock) at step i or later? (the packet hook must be on BEFORE the door comes into view) */
+function gateKeyDoorsAhead(steps, i) { return (Array.isArray(steps) ? steps : []).slice(Math.max(0, Number(i) || 0)).some(s => s && s.do === 'door' && s.need && !s.need.blocked && !!(s.need.unlock || (s.need.items && s.need.items.length))); }
+// GATEKEY-PURE-END
 // NAVATLAS-PURE end
 function navAtlasLog(msg) { try { appendShared(`${SWARM_ROOT}\\Logs\\nav_atlas_runs.log`, `${new Date().toISOString()} [${Me.Name}] ${msg}\r\n`); } catch (e) { } }
 function navAtlasMe() {
@@ -33330,6 +33869,23 @@ function raidDoorGateWhy(b) {
 function navDoorHookOn() { try { if (!SIEGE.hook) { siegeHookOn(); NAVATLAS.hookMine = true; } } catch (e) { } }
 function navDoorHookOff() { try { if (NAVATLAS.hookMine && !SIEGE.on) siegeHookOff(); } catch (e) { } NAVATLAS.hookMine = false; }
 function navDoorState(doorId) { try { const d = SIEGE.statics[doorId]; return d && now() - (d.at || 0) < 180000 ? { open: !d.closed, objId: d.objId } : null; } catch (e) { return null; } }
+// GATEKEY-2026-12-01 (host): the members' answers at a door (leader), my bag for gateKeyPlan, waiting for the door object (a late DoorStatusUpdate)
+const GATEKEY = { res: {}, door: 0 };
+function gateKeyMe(need) {
+  const items = {}; ((need && need.items) || []).forEach(k => { try { items[k.id] = itemCount(Number(k.id)); } catch (e) { } });
+  let unlock = false; try { unlock = !!SkillsList.GetItemByID(27); } catch (e) { }
+  let keys = null; try { keys = itemCount(RSM.thiefKey.id); } catch (e) { keys = null; }
+  return { unlock, keys, items };
+}
+async function gateKeyObjWait(doorId, ms, abort) {
+  const t0 = now(); let asked = false;
+  while (now() - t0 < ms && !(abort && abort())) {
+    const q = navDoorState(doorId); if (q && q.open) return { id: q.objId || 0, open: true }; if (q && q.objId) return { id: q.objId, open: false };
+    if (!asked) { asked = true; navDoorHookOn(); try { sendAppearing('door object for a key / Unlock'); } catch (e) { } }
+    await sleep(1000);
+  }
+  return { id: 0, open: false };
+}
 /** after an x,y arrival: get the height too. A swim point: keep swimming (diving) toward x,y,z until within RSM.zBand (rsmDiveMs); a land point
  *  on the wrong height (another floor, still on the ledge) = NOT reached. -> true when x,y,z is reached */
 async function reach3D(p, abort, band) {
@@ -33386,14 +33942,15 @@ async function navAtlasNpc(npc, link, landing, abort, o, st) {
     const L = npcLinks(String(page)).filter(l => !/quest|close|back|cancel/i.test(l.text));
     let l = null;
     if (want) { const w = npcNorm(want); l = L.find(x => npcNorm(x.text) === w) || L.find(x => npcNorm(x.text).includes(w) || w.includes(npcNorm(x.text))); }
-    else if (L.length === 1) l = L[0];
+    else if (L.length === 1 && !st.match) l = L[0];
+    if (!l && st.match) { let re = null; try { re = new RegExp(st.match, 'i'); } catch (e) { } if (re) l = L.find(x => re.test(x.text)) || null; }   // ZAKENGK-2026-12-03: the option by a name match (a live-only teleport text)
     return { l, L };
   };
   const x0 = Me.X, y0 = Me.Y, z0 = Me.Z;
   const away = () => Math.hypot(Me.X - x0, Me.Y - y0, Me.Z - z0);
   const atLanding = () => !!landing && Math.hypot(Me.X - landing[0], Me.Y - landing[1]) < (st.landingR || 1500) && Math.abs(Me.Z - landing[2]) < 600;
   const arrived = () => away() > 1200 || (atLanding() && away() > 250);
-  const emit = (text) => { if (o && o.team !== false && isLeader()) App.emit('swarm.navatlas.npc', { npc, link: text, landing, links: chain.length > 1 ? chain : undefined, wait: st.wait || undefined, landingR: st.landingR || undefined }); };
+  const emit = (text) => { if (o && o.team !== false && isLeader()) App.emit('swarm.navatlas.npc', { npc, link: text, landing, links: chain.length > 1 ? chain : undefined, wait: st.wait || undefined, landingR: st.landingR || undefined, match: st.match || undefined }); };   // ZAKENGK: + the name match
   let page = String(html), l = null;
   for (let ci = 0; ci < chain.length; ci++) {
     const q = pick(page, chain[ci]); l = q.l;
@@ -33429,6 +33986,22 @@ async function navAtlasNpc(npc, link, landing, abort, o, st) {
   if (moved) { try { appearBurst('nav atlas teleport'); } catch (e) { } await sleep(1500); }
   return moved ? { ok: true } : { ok: false, why: `${npc.name}: "${l.text}" did not teleport me` };
 }
+/** ZAKENGK-2026-12-03: an NPC-teleporter shortcut step { npc, link, match, landing, alt: { npc, links, match } }: the NPC's link by text or name
+ *  match, else the alt NPC's teleport list by the name match. No teleport / landed elsewhere = BLOCKED (navAtlasTrip takes the long route from here). */
+async function navAtlasNpcTp(s, abort, o) {
+  const L = s.landing, landed = () => !!L && Math.hypot(Me.X - L[0], Me.Y - L[1]) < 3000 && Math.abs(Me.Z - L[2]) < 800;
+  if (landed()) return { ok: true };
+  let q = await navAtlasNpc(s.npc, s.link, L, abort, o, { how: 'npctp', match: s.match });
+  if (!q.ok && s.alt && s.alt.npc && !(abort && abort())) {
+    navAtlasLog(`${s.npc.name}: ${q.why} — trying ${s.alt.npc.name}'s teleport list by name (/${s.alt.match}/)`);
+    const q2 = await navAtlasNpc(s.alt.npc, null, L, abort, o, { how: 'npctp', links: (s.alt.links || []).concat([null]), match: s.alt.match });
+    q = q2.ok ? q2 : { ok: false, why: `${q.why}; ${q2.why}` };
+  }
+  if (!q.ok) return { ok: false, why: q.why, blocked: true };
+  if (!landed()) return { ok: false, why: `${s.desc || s.npc.name}: landed at ${P(Me.X, Me.Y, Me.Z)}, not at the planned ${P(L[0], L[1], L[2])}`, blocked: true };
+  navAtlasLog(`${s.desc || s.npc.name}: teleported to ${P(Me.X, Me.Y, Me.Z)}`);
+  return { ok: true };
+}
 // a door step: open -> pass; npc -> talk; key / Unlock -> use it (or a dagger teammate); timer -> wait for the open phase.
 async function navAtlasDoor(s, next, abort, o) {
   const need = s.need || {}, at = { x: s.at[0], y: s.at[1], z: s.at[2] };
@@ -33448,24 +34021,34 @@ async function navAtlasDoor(s, next, abort, o) {
     await waitOpen(3000);
     return { ok: true };                                              // the door stays open closesAfterSec: the next walk goes through at once
   }
-  const keys = (need.items || []).filter(k => !k.noEffect && itemCount(k.id) > 0);
-  if (keys.length && objId()) {
-    for (let t = 0; t < 3 && !abort(); t++) { try { Send.Action(objId()); } catch (e) { } await sleep(400); try { UseItem(keys[0].id); } catch (e) { } if (await waitOpen(4000)) return { ok: true }; }
-  }
   if (need.unlock || (need.items && need.items.length)) {
-    let mine = false; try { mine = !!SkillsList.GetItemByID(27); } catch (e) { }
-    if (mine && objId()) {
-      for (let t = 0; t < 5 && !abort(); t++) {
-        if (Math.hypot(at.x - Me.X, at.y - Me.Y) > 60) await walkTo(at.x, at.y, at.z, 30, 15000, abort);
-        try { Send.Action(objId()); } catch (e) { } await sleep(400); try { Send.RequestMagicSkillUse(27); } catch (e) { }
-        if (await waitOpen(5000)) return { ok: true };
-      }
-    } else if (isLeader() && teamNames().length) {
-      App.emit('swarm.navatlas.unlock', { doorId: s.doorId, at: s.at, objId: objId() });
-      SayToParty(`[nav] door ${s.name}: whoever has Unlock, please open it`);
+    // GATEKEY-2026-12-01 (tester #5, Demon Kuri / Devil_003): my own key / Unlock first (gateKeyPlan: route rules + my bag), waiting for the door object;
+    // then the party is asked (a member with Unlock / the key walks up and opens it); every "no" says why
+    const plan = gateKeyPlan(need, gateKeyMe(need), routeRulesNow());
+    if (plan.act !== 'none') {
+      if (Math.hypot(at.x - Me.X, at.y - Me.Y) > 60) await walkTo(at.x, at.y, at.z, 30, 15000, abort);
+      const id0 = await gateKeyObjWait(s.doorId, 10000, abort);
+      if (id0.open) return { ok: true };
+      if (id0.id) {
+        for (let t = 0; t < 5 && !abort(); t++) {
+          if (Math.hypot(at.x - Me.X, at.y - Me.Y) > 60) await walkTo(at.x, at.y, at.z, 30, 15000, abort);
+          try { Send.Action(objId() || id0.id); } catch (e) { } await sleep(400);
+          if (plan.act === 'item') { try { UseItem(plan.id); } catch (e) { } } else { try { Send.RequestMagicSkillUse(27); } catch (e) { } }
+          if (await waitOpen(5000)) return { ok: true };
+        }
+        note(`nav atlas: door ${s.name}: ${plan.act === 'item' ? 'my ' + plan.name : 'my Unlock'} did not open it (5 tries)${isLeader() && teamNames().length ? ' — asking the party' : ''}`, true);
+      } else note(`nav atlas: door ${s.name}: I have ${plan.act === 'item' ? plan.name : 'Unlock'} but the server never showed me the door object (no door packet) — cannot target it${isLeader() && teamNames().length ? '; asking the party' : ''}`, true);
+    } else if (plan.mine) { note(`nav atlas: door ${s.name}: ${plan.why}`, true); if (isLeader()) SayToParty(`[door] ${s.name}: ${plan.why}`.slice(0, 250)); }
+    if (isLeader() && teamNames().length) {
+      GATEKEY.res = {}; GATEKEY.door = s.doorId;
+      App.emit('swarm.navatlas.unlock', { doorId: s.doorId, at: s.at, objId: objId(), name: s.name, need: { unlock: need.unlock || null, items: need.items || [] } });
+      SayToParty(`[nav] door ${s.name}: whoever has Unlock${(need.items || []).some(k => !k.noEffect) ? ' or the key' : ''}, please open it`.slice(0, 250));
       if (await waitOpen(60000)) return { ok: true };
     }
-    if (!need.wait) return { ok: false, why: `door ${s.doorId} ${s.name}: no key (${(need.items || []).map(k => k.name || k.id).join(' / ') || '-'}) and no Unlock that opened it` };
+    if (!need.wait) {
+      const said = GATEKEY.door === s.doorId ? Object.keys(GATEKEY.res || {}).map(n => `${n}: ${GATEKEY.res[n].why || (GATEKEY.res[n].ok ? 'opened' : 'tried')}`).join('; ') : '';
+      return { ok: false, why: `door ${s.doorId} ${s.name}: no key (${(need.items || []).map(k => k.name || k.id).join(' / ') || '-'}) and no Unlock that opened it${plan.act === 'none' && plan.why ? ' (me: ' + plan.why + ')' : ''}${said ? ' — ' + said : ''}`.slice(0, 400) };
+    }
   }
   if (need.wait) {
     const ms = navAtlasDoorWaitMs(need);
@@ -33536,6 +34119,7 @@ App.on('swarm.routesm', (event) => {
   if (event.source.characterName !== CONFIG.leader || isLeader()) return;
   const d = event.data || {}; state.routeSMLeader = Object.assign({}, d, { recv: now(), chain: undefined });
   if (d.state === 'SWIM_LEG' && !d.final && typeof swimPlan === 'function') swimPlan(180000);
+  try { if (d.doorsAhead && !d.final) navDoorHookOn(); else if (d.doorsAhead === false || d.final) navDoorHookOff(); } catch (e) { }   // GATEKEY-2026-12-01: door packets while a key / Unlock door lies ahead
 });
 /** GKLANDING-2026-10-15: real gatekeeper landings seen live (the server's teleports differ from the datapack): { '<desc>': { x, y, z, n, at } } */
 const GKLAND = { get file() { return `${typeof SWARM_ROOT === 'string' ? SWARM_ROOT : '.'}\\Scripts\\data\\gk_landing_live.json`; }, at: 0, d: {} };   // lazy: tests that lift this block have no SWARM_ROOT
@@ -33566,7 +34150,10 @@ async function navAtlasExec(r, s, steps, i, o, abort) {
   if (s.do === 'buy') return await navAtlasBuy(s, abort, o);
   if (s.do === 'walk') {
     const last = !steps.slice(i + 1).some(x => x.do === 'walk');
-    const pts = navAtlasPts(s.points || [], navAtlasMe(), last && o.stop ? o.stop : null, s.swim, s.drops);   // SWIM-2026-10-13: s.swim = swim point indices; RAID ROUTES: s.drops
+    // TOILAND-2026-12-01 (tester Vykaax: ToI team ran north around the tower to the datapack landing): landed elsewhere = start at the route point nearest me
+    const lw = navAtlasLandWalk(steps, i, navAtlasMe());
+    if (lw && lw.skip) { navAtlasLog(`${r.key}: step ${i + 1} skipped - the gatekeeper landed us elsewhere and a later walk is nearer`); return { ok: true }; }
+    const pts = lw && lw.flat ? navAtlasPts(lw.flat, navAtlasMe(), last && o.stop ? o.stop : null) : navAtlasPts(s.points || [], navAtlasMe(), last && o.stop ? o.stop : null, s.swim, s.drops);   // SWIM-2026-10-13: s.swim = swim point indices; RAID ROUTES: s.drops
     if (s.swim && s.swim.length) note(`nav atlas: ${r.name} — this walk SWIMS ${Math.round((s.swimLen || 0) / 100) / 10}k (longest ${Math.round((s.maxSwim || 0) / 100) / 10}k: ${(s.maxSwim || 0) > 3000 ? 'the breath runs out, drowning damage until the shore' : 'within one breath'})`, true);
     if (s.drops && s.drops.length) { const big = Math.max(...s.drops.map(d => d.fall || 0)); if (isLeader() && o.team !== false) SayToParty(`[route] ${s.drops.length} drop${s.drops.length > 1 ? 's' : ''} off a ledge ahead (highest ${big})${big > 333 ? ': FALL DAMAGE (never below 1 HP) — healers, heal at the bottom' : ''}`.slice(0, 250)); }
     if (!(await navAtlasWalk(pts, r.name, abort, o))) return { ok: false, why: abort() ? 'stopped' : `walk stuck at ${P(Me.X, Me.Y, Me.Z)} (${s.how})` };
@@ -33593,6 +34180,7 @@ async function navAtlasExec(r, s, steps, i, o, abort) {
   if (s.do === 'enter') {
     if (s.how === 'ziggurat') return (await enterDungeon(s.catacomb || s.dungeon)) ? { ok: true } : { ok: false, why: `could not enter ${s.dungeon}${gkFail ? ': ' + gkFail : ''}` };
     if (s.how === 'zone') { const q = await navAtlasZone(s, abort, o); return q.ok ? { ok: true } : { ok: false, why: q.why }; }
+    if (s.how === 'npctp') return await navAtlasNpcTp(s, abort, o);   // ZAKENGK-2026-12-03
     const q = await navAtlasNpc(s.npc, s.link || null, s.landing, abort, o, s); return q.ok ? { ok: true } : { ok: false, why: q.why, blocked: !!q.blocked };   // BOSSGATE: a refused boss door = BLOCKED (no retry loop)
   }
   if (s.do === 'need') return s.manual ? { ok: false, why: `manual step (not automated): ${s.text}`, blocked: true } : { ok: true };   // NAVATLAS2: a step the bots cannot do themselves
@@ -33618,9 +34206,10 @@ async function navAtlasRun(r, o) {
   const pub = (force) => {
     const p = rsmPublic(sm, steps); state.routeSM = p; rsmSave(sm);
     const sig = p.state + '|' + p.i + '|' + p.sub + '|' + p.final;
-    if (team && (force || sig !== lastEmit)) { lastEmit = sig; try { App.emit('swarm.routesm', Object.assign({}, p, { chain: undefined })); } catch (e) { } }
+    if (team && (force || sig !== lastEmit)) { lastEmit = sig; try { App.emit('swarm.routesm', Object.assign({}, p, { chain: undefined, doorsAhead: gateKeyDoorsAhead(steps, sm.i) /* GATEKEY-2026-12-01: members switch the door packet hook on */ })); } catch (e) { } }
   };
   const res = (ok, why) => { if (ok && !sm.final) { sm.state = 'ARRIVED'; sm.final = true; } sm.why = ok ? '' : String(why || ''); pub(true); state.navAtlas = Object.assign({}, state.navAtlas || {}, { result: ok ? 'ok' : 'failed: ' + why, endAt: now(), state: sm.state }); navAtlasLog(`${r.key}: ${ok ? 'done' : sm.state + ' at step ' + (i + 1) + ': ' + why}`); intentDone('nav atlas', ok, ok ? `at ${r.name}` : why); return { ok, why: why || '', i, state: sm.state }; };
+  if (gateKeyDoorsAhead(steps, i)) navDoorHookOn();                   // GATEKEY-2026-12-01: the door's object packet comes when it comes into view, long before the door step (off in finally)
   const need = navAtlasNeeds(r, navAtlasMe());
   if (need.missing.length) { const t = `nav atlas: ${r.name} needs ${need.missing.join('; ')} — going anyway`; note(t, true); if (isLeader()) SayToParty(`[nav] ${t}`.slice(0, 250)); }
   NAVATLAS.busy = true; const wasTravel = state.inTravel; state.inTravel = true;
@@ -33655,13 +34244,66 @@ async function navAtlasTrip(target, o) {
   o = o || {};
   if (NAVATLAS.busy || !navAtlasOn(o.use)) return null;
   let r = navAtlasRoute(target), u = navAtlasUsable(r);
+  // ZAKENGK-2026-12-03: the Pathfinder Worker (32713, the epic Zaken guide's npctrip) has no atlas route of its own: the boss route ends at him
+  if (!r) { try { const sc0 = npcTpFor({ target: { x: num(target && target.x), y: num(target && target.y), z: target && target.z != null ? num(target.z) : NaN } }, NPCTP_SHORTCUTS); if (sc0 && sc0.targets && sc0.targets[0]) { r = navAtlasRoute(sc0.targets[0]); u = navAtlasUsable(r); } } catch (e) { } }
   // OWNER 2026-10-13 19:10: "try fortress gates" (party rule, default off): the shorter way through a fortress whose gates may be open
   try { if (r && r.fortressAlt && Array.isArray(r.fortressAlt.steps) && routeRulesNow().tryFortressGates) { const ra = Object.assign({}, r, { steps: r.fortressAlt.steps, status: 'conditional', length: r.fortressAlt.length || r.length, viaFortress: r.fortressAlt.fort }); const ua = navAtlasUsable(Object.assign({}, ra, { status: 'conditional' })); if (ua.ok) { navAtlasLog(`${r.key}: the way through ${r.fortressAlt.fort} (party rule "try fortress gates")`); r = ra; u = ua; } } } catch (e) { }
   if (!u.ok) { if (r) navAtlasLog(`${r.key}: not used — ${u.why}`); return null; }
   // QFIX-2026-10-12: inside Giran only the recorded routes walk (user rule); the atlas street graph left Dagger1 standing still at the start
   try { if (/^giran$/i.test(String(currentTownKey() || '')) && r.target && Math.hypot(num(r.target.x) - Me.X, num(r.target.y) - Me.Y) < 8000) { navAtlasLog(`${r.key}: not used — in Giran (recorded routes walk here)`); return null; } } catch (e) { }
-  return await navAtlasRun(r, o);
+  // ZAKENGK-2026-12-03: an NPC-teleporter shortcut (Zaken: Giran Harbor, Zaken Researcher Somulitan) instead of the long walk; the long way from
+  // wherever the shortcut stopped when it does not get us there (the NPC / its option is missing live, it lands elsewhere)
+  let orig = null, pk = null;
+  try { pk = npcTpPick(r, navAtlasMe(), NPCTP_SHORTCUTS); if (pk.use === 'shortcut') { orig = r; r = npcTpRoute(orig, pk.sc); navAtlasLog(`${orig.key}: ${pk.why}`); if (isLeader() && o.team !== false) SayToParty(`[route] ${orig.name}: ${pk.why}`.slice(0, 250)); } } catch (e) { logError('npc tp shortcut', e); r = orig || r; orig = null; }
+  if (!orig) return await navAtlasRun(r, o);
+  const q = await navAtlasRun(r, o);
+  if ((q && q.ok) || (o.abort && o.abort()) || Me.IsDead || /stopped/.test(String((q && q.why) || ''))) return q;
+  navAtlasLog(`${orig.key}: the ${pk.sc.id} shortcut did not get us there (${(q && q.why) || '?'}) — the long way from here`);
+  if (isLeader() && o.team !== false) SayToParty(`[route] ${orig.name}: the ${pk.sc.name} teleport did not work (${String((q && q.why) || '?').slice(0, 80)}) — the long way instead`.slice(0, 250));
+  return await navAtlasRun(orig, o);
 }
+// ZAKENGK-2026-12-03 (tester Vykaax 1 Dec 17:54-18:05, Zaken raid: the party stuck at a ledge, in the water for minutes, stuck at a ramp, the played
+// member ran through a wall onto the mountain; the others: "Just tp from giran harbor?" + a screenshot of Gatekeeper Angelina next to Zaken Researcher
+// Somulitan at Giran Harbor). The atlas route (raid:29022 / the Pathfinder Worker 32713) was .giran -> Clarissa "Devil Isle" -> a 61k walk with
+// a 6k swim. The datapack has a FREE NPC teleport there: Zaken Researcher Somulitan (32712, L2Teleporter, 48158,186843,-3480, Giran Harbor) "Teleport
+// to the entry of the Pirate's Palace." (npc_%objectId%_goto 200921 -> 52241,218775,-3224, 424 from the Pathfinder Worker). Giran Harbor is on
+// Clarissa's LIVE menu (gk_live/Clarissa.json "Giran Harbor - 5200"). Somulitan is datapack only (not seen live yet): his link is clicked by text,
+// else by a name match (/pirate's palace|zaken|devil's isle/); not there -> Gatekeeper Angelina's teleport page by the same name match (her datapack
+// menu has no Zaken / Devil's Isle option: a live-only one is taken when it exists); a teleport that lands elsewhere = the long route from there.
+// ZAKENGK-PURE-BEGIN (no host calls: docs/plan/tools/test_zakengk.js runs this block in node)
+const NPCTP_SHORTCUTS = [{
+  id: 'zaken', name: 'Giran Harbor -> Pirate\'s Palace (Somulitan)', targets: ['raid:29022'], near: { x: 52106, y: 219171, z: -3224, r: 2500 }, keepOrigWithin: 25000, walkMax: 1500,
+  town: { do: 'town', town: 'Giran', cmd: '.giran', at: [83473, 148554, -3400] },
+  gk: { do: 'gk', from: 'Giran', npc: { id: 30080, name: 'Clarissa', x: 83396, y: 147904, z: -3404 }, link: 'Giran Harbor', desc: 'Giran -> Giran Harbor', price: 5200, landing: [47938, 186864, -3480] },
+  tp: { npc: { id: 32712, name: 'Somulitan', x: 48158, y: 186843, z: -3480 }, link: 'Teleport to the entry of the Pirate\'s Palace.', match: 'pirate.?s palace|zaken|devil.?s? isle', landing: [52241, 218775, -3224] },
+  alt: { npc: { id: 30878, name: 'Angelina', x: 47984, y: 186832, z: -3445 }, links: ['Teleport'], match: 'zaken|devil|pirate' }
+}];
+/** the shortcut for an atlas route r: by its key, or its target within near.r (same height band) */
+function npcTpFor(r, list) {
+  const t = (r && r.target) || null;
+  return (list || []).find(sc => (sc.targets || []).includes(r && r.key) || (t && isFinite(t.x) && Math.hypot(t.x - sc.near.x, t.y - sc.near.y) <= sc.near.r && (!isFinite(t.z) || Math.abs(t.z - sc.near.z) < 600))) || null;
+}
+/** the end of the route's last walk (the point the shortcut has to reach) */
+function npcTpEnd(r) { const W = ((r && r.steps) || []).filter(s => s.do === 'walk' && Array.isArray(s.points) && s.points.length >= 3); if (!W.length) return null; const p = W[W.length - 1].points; return { x: p[p.length - 3], y: p[p.length - 2], z: p[p.length - 1] }; }
+/** take the shortcut? me = {x,y,z} -> { use: 'shortcut' | 'orig', sc, why } */
+function npcTpPick(r, me, list) {
+  const sc = npcTpFor(r, list); if (!sc) return { use: 'orig', sc: null, why: 'no NPC teleporter shortcut for this target' };
+  const e = npcTpEnd(r); if (!e) return { use: 'orig', sc, why: 'the route has no walk to the target' };
+  if (Math.hypot(e.x - sc.tp.landing[0], e.y - sc.tp.landing[1]) > sc.walkMax || Math.abs(e.z - sc.tp.landing[2]) > 600) return { use: 'orig', sc, why: 'the teleporter lands too far from the target' };
+  if (me && isFinite(me.x) && Math.hypot(me.x - sc.near.x, me.y - sc.near.y) < sc.keepOrigWithin) return { use: 'orig', sc, why: 'already on the island side: the route from here' };
+  return { use: 'shortcut', sc, why: `via ${sc.name} instead of the long walk` };
+}
+/** the shortcut route: .town -> gatekeeper -> NPC teleporter (alt NPC by name) -> the short walk to the target -> the route's own tail (enter / arrive) */
+function npcTpRoute(r, sc) {
+  const e = npcTpEnd(r), L = sc.tp.landing, S = r.steps || [];
+  let lw = -1; S.forEach((s, i) => { if (s.do === 'walk') lw = i; });
+  const len = Math.round(Math.hypot(e.x - L[0], e.y - L[1]));
+  const steps = [Object.assign({}, sc.town), Object.assign({}, sc.gk),
+    { do: 'enter', how: 'npctp', npc: Object.assign({}, sc.tp.npc), link: sc.tp.link, match: sc.tp.match, landing: L.slice(), alt: sc.alt ? { npc: Object.assign({}, sc.alt.npc), links: sc.alt.links.slice(), match: sc.alt.match } : null, desc: sc.name },
+    { do: 'walk', points: [L[0], L[1], L[2], e.x, e.y, e.z], len, how: 'straight' }].concat(S.slice(lw + 1).map(s => Object.assign({}, s)));
+  return Object.assign({}, r, { steps, length: len, shortcut: sc.id, flags: (r.flags || []).filter(f => !/swim|breath|long-walk/.test(f)) });
+}
+// ZAKENGK-PURE-END
 // teleportNear: only the transport part (town / gatekeeper / npc teleports) of the atlas route to the target nearest (x,y); the caller walks.
 // true = teleported closer; null = no route / not worth it / failed (the old code takes over from where I stand).
 async function navAtlasNear(x, y, why) {
@@ -33682,21 +34324,43 @@ App.on('swarm.navatlas.npc', (event) => {
     if (Math.hypot(d.npc.x - Me.X, d.npc.y - Me.Y) > 3000) return;                  // already taken along (or not with the team)
     const L = livePos[CONFIG.leader]; if (!d.door && L && Math.hypot((L.X || 0) - Me.X, (L.Y || 0) - Me.Y) < 1500 && (L.Z == null || Math.abs(L.Z - Me.Z) < 600)) return;   // NAVATLAS2: same floor only
     navAtlasLog(`member: following the leader through ${d.npc.name}${d.link ? ' "' + d.link + '"' : ''}`);
-    await navAtlasNpc(d.npc, d.link, d.landing, () => Me.IsDead, { team: false }, { links: d.links, wait: d.wait, landingR: d.landingR });
+    await navAtlasNpc(d.npc, d.link, d.landing, () => Me.IsDead, { team: false }, { links: d.links, wait: d.wait, landingR: d.landingR, match: d.match });   // ZAKENGK-2026-12-03: + the name match
   } catch (e) { logError('navatlas member npc', e); } }, d.door ? 300 : 8000);
 });
 // members with Unlock (dagger classes): the leader stands at a locked door
+// GATEKEY-2026-12-01 (tester #5: "I have a Treasure Hunter with keys but they don't try to open the gate"): a member with Unlock OR the door's key item
+// answers; it waits for the door object (was: no object id = broke off silently), targets the door, uses the key / Unlock, and tells the leader why not
 App.on('swarm.navatlas.unlock', (event) => {
   if (event.source.characterName !== CONFIG.leader || isLeader()) return;
-  let mine = false; try { mine = !!SkillsList.GetItemByID(27); } catch (e) { } if (!mine) return;
   const d = event.data || {}; if (!d.at) return;
-  setTimeout(async () => { try {
-    navDoorHookOn(); try { sendAppearing('nav atlas: door for Unlock'); } catch (e) { } await sleep(1200);
+  const need = d.need || { unlock: { skillId: 27, consumes: { id: RSM.thiefKey.id, name: RSM.thiefKey.name } } };   // an older leader script: an Unlock door
+  const plan = gateKeyPlan(need, gateKeyMe(need), routeRulesNow());
+  const reply = (ok, why) => { try { App.emit('swarm.navatlas.unlockres', { doorId: d.doorId, ok: !!ok, why: String(why || '').slice(0, 160) }); } catch (e) { } };
+  if (plan.act === 'none') {
+    if (plan.mine) { note(`door ${d.name || d.doorId}: ${plan.why}`, true); SayToParty(`[door] ${d.name || d.doorId}: ${plan.why}`.slice(0, 250)); reply(false, plan.why); }
+    return;                                                           // neither Unlock nor the key: not my door
+  }
+  setTimeout(async () => { let why = ''; try {
+    navDoorHookOn(); try { sendAppearing('nav atlas: door for a key / Unlock'); } catch (e) { } await sleep(1200);
     await walkTo(d.at[0], d.at[1], d.at[2], 40, 30000, () => Me.IsDead);
-    for (let t = 0; t < 5; t++) { const q = navDoorState(d.doorId), id = (q && q.objId) || d.objId; if (q && q.open) break; if (!id) break; try { Send.Action(id); } catch (e) { } await sleep(400); try { Send.RequestMagicSkillUse(27); } catch (e) { } await sleep(4500); }
-    navAtlasLog(`member: Unlock on door ${d.doorId}: ${(navDoorState(d.doorId) || {}).open ? 'open' : 'still closed / unknown'}`);
-  } catch (e) { logError('navatlas unlock', e); } finally { navDoorHookOff(); } }, 200);
+    const w = await gateKeyObjWait(d.doorId, 10000, () => Me.IsDead);
+    let id = w.id || num(d.objId), open = w.open;
+    if (!id && !open) why = `I have ${plan.act === 'item' ? plan.name : 'Unlock'} but the server never showed me the door object (no door packet) — cannot target it`;
+    for (let t = 0; t < 5 && id && !open && !Me.IsDead; t++) {
+      const q = navDoorState(d.doorId); if (q && q.open) { open = true; break; } if (q && q.objId) id = q.objId;
+      try { Send.Action(id); } catch (e) { } await sleep(400);
+      if (plan.act === 'item') { try { UseItem(plan.id); } catch (e) { } } else { try { Send.RequestMagicSkillUse(27); } catch (e) { } }
+      await sleep(4500);
+    }
+    open = open || !!(navDoorState(d.doorId) || {}).open;
+    if (!open && !why) why = `${plan.act === 'item' ? plan.name : 'Unlock'} 5x on the door: still closed`;
+    navAtlasLog(`member: ${plan.act === 'item' ? plan.name : 'Unlock'} on door ${d.doorId}: ${open ? 'open' : why}`);
+    if (!open) SayToParty(`[door] ${d.name || d.doorId}: ${why}`.slice(0, 250));
+    reply(open, open ? 'opened' : why);
+  } catch (e) { logError('navatlas unlock', e); reply(false, 'error: ' + e.message); }
+  finally { try { const L = state.routeSMLeader; if (!(L && L.doorsAhead && !L.final && now() - (L.recv || 0) < 600000)) navDoorHookOff(); } catch (e) { } } }, 200);   // the hook stays on while the leader's route has doors ahead (swarm.routesm)
 });
+App.on('swarm.navatlas.unlockres', (event) => { if (isLeader() && mateMsg(event)) { const x = event.data || {}; if (num(x.doorId) === num(GATEKEY.door)) GATEKEY.res[event.source.characterName] = { ok: !!x.ok, why: String(x.why || '') }; } });
 // NAVATLAS2: walk into a script teleport zone (a cylinder: Seed of Annihilation portals) and wait to come out at its landing
 async function navAtlasZone(s, abort, o) {
   const at = { x: s.at[0], y: s.at[1], z: s.at[2] }, L = s.landing, x0 = Me.X, y0 = Me.Y, z0 = Me.Z;
@@ -34874,6 +35538,16 @@ function findDungeon(name) {
   const n = gkNorm(name);
   return catacombs().find(d => gkNorm(d.name) === n) || catacombs().find(d => gkNorm(d.name).includes(n) || n.includes(gkNorm(d.name))) || null;
 }
+// ZIGALWAYS-2026-11-27 (owner, Dagger1 stuck at 45960,170488 running into the wall of the Catacomb of the Branded: "you ALWAYS have to ask the
+// Gatekeeper Ziggurat to enter a catacomb or necropolis ... teleport to the Gatekeeper Ziggurat and then ask it to teleport into the dungeon"):
+// the room walk (rgWalk / the hallway follow) took the entry hall for the inside - same height band, 300-500 from the inside landing behind a
+// wall - and planned a straight walk through the wall. The catacomb record (catacombs.json, entranceNpc = the outer Ziggurat) decides.
+/** the catacombs.json record of a room-graph dungeon that is entered through a Gatekeeper Ziggurat (catacomb / necropolis), else null */
+function zigDungeonOf(d) { try { if (!d || d.isTown || !/catacomb|necropolis/i.test(String(d.name || ''))) return null; const c = findDungeon(d.name); return c && c.entranceNpc && /Ziggurat/i.test(String(c.entranceNpc.name || '')) && c.inside ? c : null; } catch (e) { return null; } }
+/** true = this point is in a Ziggurat dungeon's entry hall / outside it (not inside), though it may lie in the inside's height band */
+// only near the outer Ziggurat (the entry hall, within 1200 / 400 high): a few catacombs land far away from it (Heretic, Apostate, Forbidden
+// Path: the landing lies a bit outside the bbox there) - away from the hall the room graph's own floor check stays the judge
+function zigHallAt(d, x, y, z) { const c = zigDungeonOf(d), E = c && c.entranceNpc; return !!(E && Math.hypot(E.x - x, E.y - y) < 1200 && Math.abs(E.z - z) < 400 && !insideDungeon(c, x, y, z)); }
 function insideDungeon(d, x, y, z) {
   const I = d && d.inside; if (!I || !I.bbox || !I.z) return false;
   x = x === undefined ? Me.X : x; y = y === undefined ? Me.Y : y; z = z === undefined ? Me.Z : z;
@@ -35480,7 +36154,9 @@ async function autoLevelLoop(solo) {
       // only a party with server_options.json buffHoldPulls: true still holds the pulls
       if (!solo && bfHoldPullsOn() && buffCurrent && buffCurrent.name !== Me.Name && !bfInCombat() && autoLvl.spot && now() - num(buffCurrent.startedAt) < 60000) { if (IsInCombat) stopCombatG(); setTask(`leveling: holding the pulls — ${buffCurrent.name} is buffing`); await sleep(2000); continue; }
       // KEEPHUNT-2026-10-21: board buffs below the party's threshold (60 min) while hunting -> rebuff at a safe spot nearby, then straight back
-      if (autoLvl.spot && (solo || isLeader()) && now() - (autoLvl.khRbChkAt || 0) > 60000) { autoLvl.khRbChkAt = now(); try { const rb = await khSafeRebuffMaybe(solo); if (rb === 'giran') { lastPick = 0; autoLvl.spot = null; continue; } if (rb) continue; }   /* DPCOV-2026-10-21 */ catch (e) { logError('keephunt rebuff', e); } }
+      if (autoLvl.spot && (solo || isLeader()) && now() - (autoLvl.khRbChkAt || 0) > 60000) { autoLvl.khRbChkAt = now(); try { const rb = await khSafeRebuffMaybe(solo); if (rb === 'giran') { lastPick = 0; autoLvl.spot = null; continue; } if (rb === 'hold') { autoLvl.khHoldUntil = now() + KHNONE.holdMs; autoLvl.khRbChkAt = 0; } if (rb) continue; }   /* DPCOV-2026-10-21 */ catch (e) { logError('keephunt rebuff', e); } }
+      // REBUFFNONE-2026-11-25: no buffs and the rebuff refused = no new pulls (a monster hitting us is still fought), the rebuff check runs every minute
+      if (autoLvl.khHoldUntil > now() && khRb.pending && !Me.IsDead && !(now() - lastAttackerOnMe.at < 6000)) { if (now() - (autoLvl.khRbChkAt || 0) > KHNONE.retryMs) autoLvl.khRbChkAt = 0; setTask(`rebuff: no buffs, board / Giran refused — not pulling until the rebuff works (${Math.ceil((autoLvl.khHoldUntil - now()) / 1000)} s)`); await sleep(2000); continue; }
       if (Me.IsDead) {
         note('autolevel: dead', !solo);
         autoDeathCount(solo); deathKeepSave();   // AUTODEATH-2026-11-25: counted once per death (the 1 s watcher below counts the deaths this loop never sees); DEATHKEEP: saved
@@ -37304,11 +37980,16 @@ function scanAnnouncement(text, src) {
   // system messages arrive as { messageType, text } objects (the log showed "[object Object]" for every one, 2026-10-06)
   const t = text && typeof text === 'object' ? String(text.text || text.Text || text.message || JSON.stringify(text)) : String(text || '');
   if (!t) return;
-  appendShared(SWARM_ROOT + '\\Logs\\announcements.log', `${new Date().toISOString()}\t${Me.Name}\t${src}\t${t}\r\n`);
   // typiske formater: "X has spawned", "X is alive", "X has been killed/defeated", "Raid boss X ..."
   const m = t.match(/(?:raid ?boss|epic ?boss|grand ?boss)?\s*([A-Z][\w' ]{3,40}?)\s+(?:has\s+)?(spawned|appeared|is alive|has been (?:killed|defeated|slain)|was (?:killed|defeated)|died)/i);
-  if (m && findBoss(m[1].trim())) raidStatusSet(m[1].trim(), !/kill|defeat|slain|died/i.test(m[2]), src);
+  const boss = !!(m && findBoss(m[1].trim()));
+  // LOGCAP-2026-12-03: announcements.log = real announcements + boss lines; every other SYSTEM message (the main leader's damage / EXP /
+  // soulshot lines: 250,000 lines at a tester) only while debugLogs is on
+  if (announceLogWanted(src, boss, debugLogs())) appendShared(SWARM_ROOT + '\\Logs\\announcements.log', `${new Date().toISOString()}\t${Me.Name}\t${src}\t${t}\r\n`);
+  if (boss) raidStatusSet(m[1].trim(), !/kill|defeat|slain|died/i.test(m[2]), src);
 }
+/** pure (LOGCAP): a line for announcements.log? announcements + boss lines always, other system messages only in debug */
+function announceLogWanted(src, boss, debug) { return !!(debug || boss || src !== 'system'); }
 let annLeader = false;
 setInterval(() => { annLeader = Me.Name === (CONFIG.mainLeader || CONFIG.leader); }, 10000);   // kun ét vindue logger
 // LOOTLOG-2026-10-23 (public tester Vykaax: "was it selling loot that I hadn't even seen yet? A loot tracking tab with filters would be nice, to
@@ -38233,6 +38914,27 @@ async function rcSupply(why) {
   try { const r = await leadSupply(`raid circuit: ${why}`); rcEvent(r ? `resupply did not run (${r})` : `resupplied in Giran (${Math.round((now() - t0) / 60000)} min)`); }
   catch (e) { logError('circuit supply', e); } finally { SCHED.clear(wd); state.stepCapMs = 0; state.supplyLean = null; RC.ownStep = false; RC.supplyWant = null; }
 }
+/** SSIGNUP-2026-12-03: the circuit's Seven Signs step is due? competition + someone of the team still to sign (ssNeeds: tries / 1st class rules)
+ *  -> at most every 30 min; the period never read (fresh install) -> every 6 h a priest read. The 24/7 circuit blocked every other sign-up path. */
+function rcDawnDue() {
+  try {
+    const cur = ssNow();
+    const need = cur.period === 'competition' ? ssoPick([Me.Name].concat(teamNames()).filter(ssNeeds), ssEnrolled, false, null) : [];
+    return ssAutoDue({ period: cur.period, need: need.length, lastAt: RC.dawnAt || 0, nowMs: now(), everyMs: 30 * 60000, unknownEveryMs: 6 * 3600000 });
+  } catch (e) { logError('circuit dawn due', e); return { go: false, why: 'error' }; }
+}
+/** SSIGNUP-2026-12-03: the circuit takes the team to a Priest of Dawn (Giran) and signs everyone up (members come: step), then the next boss */
+async function rcDawn(why) {
+  rcPhase('dawn', `Seven Signs: ${why}`);
+  RC.ownStep = true; const t0 = now();
+  try {
+    if (!dawnPriestSpot(4000) && !(await leadGoGiran('raid circuit: Seven Signs sign-up'))) { rcEvent('Seven Signs: could not get the team to Giran — again in 30 min'); return; }
+    const c0 = ssNow();
+    await ssTeamSignup('raid circuit', c0.stale || c0.period === 'unknown', { gate: true, step: true });
+    const c2 = ssNow(), left = c2.period === 'competition' ? [Me.Name].concat(teamNames()).filter(n => !ssgSide(ssRead(n), c2.cycle)) : [];
+    rcEvent(c2.period !== 'competition' ? `Seven Signs: the ${c2.period} period — nobody can sign up now` : left.length ? `Seven Signs: not signed up yet: ${left.join(', ')} (tried again in 30 min while tries are left)` : `Seven Signs: everyone is signed up with the Lords of Dawn (${Math.round((now() - t0) / 60000)} min)`);
+  } catch (e) { logError('circuit dawn', e); } finally { RC.ownStep = false; }
+}
 async function raidCircuitLoop(why) {
   if (raidHunt.active || !isLeader()) { if (raidHunt.active && !raidHunt.circuit) note('circuit: raidhunt runs — "!raidhunt stop" first', true); return; }
   if (!runAuto('raid circuit')) return;                                // RUNSTATE: !circuit start / !start switch the party ON first
@@ -38256,6 +38958,8 @@ async function raidCircuitLoop(why) {
       if (!cfg || cfg.on === false) { rcEnd('switched off on the dashboard'); break; }
       // the circuit's own resupply step (the supply watch asked for it: someone runs low)
       if (RC.supplyWant && !inRaid()) { if (pautoGate('circuitResupply')) { await rcSupply(RC.supplyWant.why); if (raidHunt.stop) break; } else RC.supplyWant = null; }   // RESUPOPT-2026-10-27: switched off meanwhile = no resupply
+      // SSIGNUP-2026-12-03 (tester Vykaax 2 Dec: "raid parties forgot to sign up for cata"): the circuit's own Seven Signs step between two bosses
+      if (!inRaid()) { const sd = rcDawnDue(); if (sd.go) { RC.dawnAt = now(); await rcDawn(sd.why); if (raidHunt.stop) break; } }
       // RCTOWN-2026-11-03 (owner: "Tank3 has still not delivered his items to crafter1 or sold crap in town. Should be able to put in town
       // visit between the circuit"): the stash step ran only after a KILL - every failed / skipped trip 'continue'd past it, so a party whose bosses
       // were not found never went to town. Now checked HERE, between two bosses (never while a boss is pulled: this is the top of the round)
@@ -38298,7 +39002,10 @@ async function raidCircuitLoop(why) {
       const stepAt = now() - 1000;
       if (!(await ensureTeamForTrip(`circuit: ${b.name}`, () => raidHunt.stop))) { note(`circuit: ${b.name} — the team is not together, trying again in a minute`, true); rcEvent(`${b.name}: the team is not together — trying again in a minute`); raidHunt.current = null; await sleep(60000); continue; }
       gkFail = ''; RC.travel = null;
+      RC.supplyBlocked = 0;
       await leaderMission('raid', b.name, { auto: true });   // RESUPOPT-2026-10-27: the circuit picks its boss = automatic
+      // SUPPLYPULL-2026-11-27: not pulled because the team runs low = no failure for this boss; the top of the round resupplies, then it is chosen again
+      if (RC.supplyBlocked === b.id) { RC.supplyBlocked = 0; raidHunt.current = null; rcEvent(`${b.name}: not pulled — running low; resupplying first, then again`); continue; }
       RC.last = b.id;
       const last = ((File.Exists(SWARM_ROOT + '\\Logs\\raid_seen.log') ? File.ReadAllText(SWARM_ROOT + '\\Logs\\raid_seen.log').trim().split(/\r?\n/) : [])
         .filter(l => l.split('\t')[2] === b.name && Date.parse(l.split('\t')[0]) > stepAt).pop()) || '';
@@ -38838,7 +39545,10 @@ setInterval(() => {
   if (Me.IsDead) {
     if (!watchdog.deadSince) watchdog.deadSince = now();
     if (inKamaInstance() && instMateAlive() && now() - watchdog.deadSince < 1200000) return;   // in a Kamaloka: wait for a res (see inKamaInstance)
-    if (now() - watchdog.deadSince > CONFIG.watchdog.deadAfterMs + (teamNames().some(n => { const p = partyMember(n); return p && !p.IsDead && Math.hypot(p.X - Me.X, p.Y - Me.Y) < resWaitReach(); }) || now() - RES.incomingAt < 30000 ? CONFIG.hive.waitForResMs : 0) && !inRaid()) {
+    // DEADWAIT2-2026-12-01 (tester Vykaax, 27-11: "Dead bots give up and return to town alone too easily ... dead for maybe 1 minute ... the healer
+    // couldn't reach far enough to res it as the leader pulled the party away"): a living teammate in the same area (DEADWAIT.areaR, not only the
+    // res walk reach) still means a res can come - wait the full res wait
+    if (now() - watchdog.deadSince > CONFIG.watchdog.deadAfterMs + (teamNames().some(n => { const p = partyMember(n); return p && !p.IsDead && deadWaitNear(Math.hypot(p.X - Me.X, p.Y - Me.Y), Math.abs((p.Z || Me.Z) - Me.Z), resWaitReach()); }) || now() - RES.incomingAt < 30000 ? CONFIG.hive.waitForResMs : 0) && !inRaid()) {
       note('watchdog: dead too long — respawning in town', true);
       Send.RequestRestartPoint(0);
       watchdog.deadSince = now();
@@ -39089,11 +39799,39 @@ function noNativeNav() {
         const sp = autoLvl.spot;
         if (sp && (sp.room || sp.dungeon || sp.floor) && sp.center && Math.hypot(sp.center.x - Me.X, sp.center.y - Me.Y) < 6000) v = true;
         else v = catacombs().some(d => insideDungeon(d) || (d.entranceNpc && Math.hypot(d.entranceNpc.x - Me.X, d.entranceNpc.y - Me.Y) < 2500 && Math.abs(d.entranceNpc.z - Me.Z) < 800));
+        if (!v && rbNearGuard()) v = true;                               // RBNOHIT-2026-12-03: a raid boss near = no L2Swarm combat box (it would take the boss)
       }
     } else if (inRaid() || state.mode === 'raidclear') v = true;
   } catch (e) { v = false; }
   NNAV.at = now(); NNAV.val = v;
   return v;
+}
+// RBNOHIT-2026-12-03 (tester Grigory, hunting leader with Hive as the combat mode: "he start hit him [the raid boss], i just change spot"): every Hive
+// path skips a raid boss outside its raid (ignoredMob), but on an open field the leader hunts with L2Swarm's OWN combat box (StartCombat), and that
+// picks ANY monster in its square - the boss too; the ignore loop only cancelled the target every 0.7 s and L2Swarm took it again at once (hits
+// landed in between). Now a living raid boss / raid monster within RBNEAR.r of a window that would run L2Swarm combat (leader / solo; Hive owns the
+// fight: not hands off, not Fight with L2Swarm, Hive skills on) switches on the script-fight guard (noNativeNav: L2Swarm combat off, the script
+// picks targets and never the boss), held RBNEAR.holdMs after the boss was last near. A boss that hits me is still fled from (bossFlee), never fought.
+// RBNOHIT-PURE-BEGIN
+const RBNEAR = { r: 2500, dz: 800, holdMs: 20000 };
+/** o = { hiveFights (Hive owns targeting here), bosses: [{ dist, dz }] (living raid bosses / raid monsters outside a raid), lastSeenAgo (ms, -1 = never) } */
+function rbNearHold(o) {
+  const x = o || {}; if (!x.hiveFights) return false;
+  if ((x.bosses || []).some(b => Number(b.dist) <= RBNEAR.r && Math.abs(Number(b.dz) || 0) < RBNEAR.dz)) return true;
+  const ago = Number(x.lastSeenAgo); return isFinite(ago) && ago >= 0 && ago < RBNEAR.holdMs;
+}
+// RBNOHIT-PURE-END
+var RBN = { seenAt: 0, name: '', said: '' };
+function rbNearGuard() {
+  let hive = false;
+  try { hive = (isLeader() || (typeof soloChar === 'function' && soloChar())) && !handsOffMe() && hiveSkillsOn() && !sfOwnsCombat() && !recHold(); } catch (e) { hive = false; }
+  if (!hive) { RBN.seenAt = 0; return false; }
+  const bosses = []; let name = '';
+  try { const mx = num(Me.X), my = num(Me.Y), mz = num(Me.Z); snapMobs().forEach(m => { if (m.IsDead) return; const d = Math.hypot(num(m.X) - mx, num(m.Y) - my); if (d > RBNEAR.r) return; const dz = num(m.Z || mz) - mz; if (Math.abs(dz) >= RBNEAR.dz || !raidHardOutside(m)) return; bosses.push({ dist: d, dz }); if (!name) name = String(m.Name || ''); }); } catch (e) { }
+  if (bosses.length) { RBN.seenAt = now(); if (name && RBN.said !== name) { RBN.said = name; note(`raid boss near: ${name} - L2Swarm's own combat stays off here (it would take the boss); Hive fights the other monsters`); } }
+  const on = rbNearHold({ hiveFights: true, bosses, lastSeenAgo: RBN.seenAt ? now() - RBN.seenAt : -1 });
+  if (!on) RBN.said = '';
+  return on;
 }
 // BOUNDED NATIVE NEAR (main session 2026-10-08, Dagger1 at the Necropolis of Sacrifice: "Gatekeeper Ziggurat not answering from 254" x2 —
 // under this guard openNpc only made straight server moves, which do not get up the Ziggurat's platform, and its MoveToNpc fallback ran in
@@ -39338,6 +40076,74 @@ function combatSquare(r, x, y, z) {
   return true;
 }
 /** Script fighting while L2Swarm combat is off (see above). force = right after a start request. */
+// HERBPICK-2026-12-03 (tester Grigory: "how to make bots pick up herbs when they need it? with hive" - Vykaax: "should be automatic, it used to be"
+// - "Nope he dont pick up herbs"): herbs were only ever picked by L2Swarm's own auto pickup, and that only runs inside L2Swarm's combat box. Hive
+// switches it off (Options.PickUp) under the native-navigation guard (dungeons, catacombs, rooms, stacked floors, the solo script fight) and a
+// lead-mode member never runs L2Swarm combat at all (MEMBERNOCOMBAT); the script's own loot click only came when NO monster was left to fight
+// (nnFight) - in a room with nonstop spawns: never. Now a herb within HERBPICK.range of me is walked onto between hits (the fight waits at most
+// HERB hold): HP herbs while my HP is not full, MP herbs while my MP is not full, buff herbs (Power, Magic, Atk. Spd., Casting Spd., Critical,
+// Speed, Vampiric Rage ...) always. Never in a town / raid / instance boss fight / route walk / escape / trade / NPC dialog / hands off, never while
+// L2Swarm's own pickup runs (it takes them itself), never against a PickUpPattern that names herbs, and Scripts/data/pickup_rules.json
+// { "herbs": false } switches it off.
+// HERBPICK-PURE-BEGIN
+const HERBPICK = { range: 300, dz: 250, gapMs: 1200, tries: 2, holdMs: 1500, full: 95 };
+/** the kind of a ground item by name: 'hp' | 'mp' | 'hpmp' | 'buff' | '' (no herb) */
+function herbKind(name) {
+  const n = String(name || '');
+  if (!/\bherbs?\b/i.test(n)) return '';
+  if (/herb of life/i.test(n)) return 'hp';
+  if (/herb of mana/i.test(n)) return 'mp';
+  if (/herb of recovery|vitality replenishing/i.test(n)) return 'hpmp';
+  return 'buff';
+}
+/** pick this herb now? o = { name, dist, dz, hp, mp, pattern (the user's PickUpPattern text), tries } */
+function herbWanted(o) {
+  const x = o || {}, k = herbKind(x.name); if (!k) return false;
+  if (!(Number(x.dist) <= HERBPICK.range) || Math.abs(Number(x.dz) || 0) > HERBPICK.dz || (Number(x.tries) || 0) >= HERBPICK.tries) return false;
+  const pat = String(x.pattern || '');
+  if (pat && /herb/i.test(pat)) { let re = null; try { re = new RegExp(pat); } catch (e) { re = null; } if (re && !re.test(String(x.name))) return false; }   // the user's pattern names herbs: it decides
+  const hp = Number(x.hp), mp = Number(x.mp), notFull = (v) => isFinite(v) && v < HERBPICK.full;
+  if (k === 'hp') return notFull(hp);
+  if (k === 'mp') return notFull(mp);
+  if (k === 'hpmp') return notFull(hp) || notFull(mp);
+  return true;
+}
+/** may I walk onto a herb now? o = { off, dead, casting, town, raid, inst, escaping, busy, handsOff, route, swarmPicks, sitting } */
+function herbPickAllowed(o) {
+  const x = o || {};
+  return !(x.off || x.dead || x.casting || x.town || x.raid || x.inst || x.escaping || x.busy || x.handsOff || x.route || x.swarmPicks);
+}
+// HERBPICK-PURE-END
+var HERB = { holdUntil: 0, at: 0, tries: {}, offAt: 0, off: false, said: 0 };
+function herbOff() {
+  if (now() - HERB.offAt > 30000) { HERB.offAt = now(); try { const f = `${__SCRIPTS__}\\data\\pickup_rules.json`; const j = File.Exists(f) ? JSON.parse(String(File.ReadAllText(f)).replace(/^﻿/, '')) : null; HERB.off = !!(j && j.herbs === false); } catch (e) { } }
+  return HERB.off;
+}
+setInterval(() => {
+  try {
+    if (!state.role || !state.running || !IsCharacterReady() || now() - HERB.at < HERBPICK.gapMs) return;
+    let swarmPicks = false; try { swarmPicks = !!(IsInCombat && Options.PickUp && !(NNAV && NNAV.on)); } catch (e) { }   // L2Swarm's own combat + pickup take it
+    const allowed = herbPickAllowed({ off: herbOff(), dead: !!Me.IsDead, casting: !!Me.IsCasting, town: !!currentTownKey(), raid: inRaid() || /^(raid|prep|raidclear)$/.test(String(state.mode || '')),
+      inst: !!(inst.on || (typeof inKamaInstance === 'function' && inKamaInstance())), escaping: !!(state.escaping || (typeof ESC !== 'undefined' && ESC.on)),
+      busy: !!(state.gkBusy || tradeState || state.buffing || state.portPrep || recHold()), handsOff: (() => { try { return handsOffMe(); } catch (e) { return false; } })(),
+      route: !!(memberRoute && memberRoute.id), swarmPicks });
+    if (!allowed) return;
+    let pat = ''; try { pat = String(Options.PickUpPattern || ''); } catch (e) { pat = ''; }
+    const hp = num(Me.HpPercent), mp = num(Me.MpPercent), mx = num(Me.X), my = num(Me.Y), mz = num(Me.Z);
+    let best = null, bd = 1e9;
+    DropList.forEach(it => {
+      const name = String(it.Name || (it.Template && it.Template.Name) || ''); if (!herbKind(name)) return;
+      const id = num(it.objId), d = Math.hypot(num(it.X) - mx, num(it.Y) - my);
+      if (d < bd && herbWanted({ name, dist: d, dz: num(it.Z || mz) - mz, hp, mp, pattern: pat, tries: HERB.tries[id] || 0 })) { bd = d; best = { id, name, d }; }
+    });
+    if (!best) return;
+    HERB.at = now(); HERB.tries[best.id] = (HERB.tries[best.id] || 0) + 1; HERB.holdUntil = now() + HERBPICK.holdMs;
+    if (Object.keys(HERB.tries).length > 200) HERB.tries = {};
+    if (rest.sitting || Me.IsSitting) standUp();
+    Send.Action(best.id);                                               // click the herb = walk onto it and pick it up (like lootGround)
+    if (now() - HERB.said > 60000) { HERB.said = now(); note(`herb: picking up ${best.name} (${Math.round(best.d)} away, HP ${Math.round(hp)} % MP ${Math.round(mp)} %)`); }
+  } catch (e) { }
+}, 500);
 function nnFight(force) {
   if (!NNAV || Me.IsDead || isHealerRole() || !IsCharacterReady()) return;   // healers ONLY heal (user 2026-10-04)
   // the raid / raid clear / instance routines own targeting there (focus, tank first, destroyer hold): only hit back at what hits me
@@ -39346,14 +40152,18 @@ function nnFight(force) {
   const assist = !NNAV.wantCombat && NNAV.on && NNAV.atkSaved && !isLeader() && !noMelee() && !owned;
   if (!NNAV.wantCombat && !assist) return;
   if (!force && now() - NNAV.lastAtk < 1000) return;
+  if (typeof HERB !== 'undefined' && now() < HERB.holdUntil) return;  // HERBPICK-2026-12-03: walking onto a herb right next to me (max ~1.5 s)
   if (owned && (Me.IsAttacking || Me.IsCasting)) return;
   if (owned && raidOwnsTargeting({ inRaid: inRaid(), raidRunning: !!(raidSeq && raidSeq.running), tank: /^(sk|tank)$/.test(state.role || ''), dealer: false })) return;   // raidSK owns the tank's target (RAIDROLE 2026-10-09)
   const zl = (typeof zState !== 'undefined' && zState.layered) ? 250 : 600;
   const boss = state.bossName ? String(state.bossName) : '';
   const ok = (m) => m && !m.IsDead && !ignoredMob(m) && Math.abs((m.Z || meSnap().Z) - meSnap().Z) <= zl;
   let t = null;
-  if (!owned) { try { const tg = Target, tid = tg ? tg.objId : 0, m = tid ? mobById(tid) : null; if (m) { if (ok(m) && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 2000) t = m; } } catch (e) { } }   // HOSTTOUCH: Target + its lookup once (were 3 + 2)
-  if (!t && now() - lastAttackerOnMe.at < 6000) { try { const m = mobById(lastAttackerOnMe.id); if (ok(m) && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 2500) t = m; } catch (e) { } }
+  // NNWALL-2026-11-25 (Spoiler11 / Spoiler7, Devil's Isle archers on ledges: ~1 refused attack a second for 6-14 min): the selection and the last
+  // attacker were taken WITHOUT the set-aside check, and the wall branch of srvAttack re-selects the archer (wallApproach) -> the same target every
+  // tick. A set-aside target is never taken here; a set-aside selection is cancelled once so it stops sticking.
+  if (!owned) { try { const tg = Target, tid = tg ? tg.objId : 0, m = tid ? mobById(tid) : null; if (m) { if (huntBlacklisted(num(tid))) { if (NNAV.cancelId !== num(tid)) { NNAV.cancelId = num(tid); try { Send.RequestTargetCancel(0); } catch (e) { } } } else if (ok(m) && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 2000) t = m; } } catch (e) { } }   // HOSTTOUCH: Target + its lookup once (were 3 + 2)
+  if (!t && now() - lastAttackerOnMe.at < 6000 && !huntBlacklisted(num(lastAttackerOnMe.id))) { try { const m = mobById(lastAttackerOnMe.id); if (ok(m) && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 2500) t = m; } catch (e) { } }   // NNWALL: self-defence (40011) steps away from a set-aside attacker that keeps hitting
   if (owned && noMelee()) return;                                    // casters in raids/instances: their own cast loops
   if (!t && assist) {                                                // the leader's fight: a hurt monster within 600 of him
     const p = partyMember(CONFIG.leader); let bd = 1e9;
@@ -39418,7 +40228,7 @@ setInterval(() => {
       try { if (!isLeader() && !ownFol && (Options.ActiveFollow || (leadMode() && !benched()))) { NNAV.wantFollow = true; Options.ActiveFollow = false; } } catch (e) { }
       try { NNAV.pickSaved = !!Options.PickUp; if (Options.PickUp) Options.PickUp = false; } catch (e) { }
       if (!ownFight) { try { NNAV.atkSaved = !!(NNAV.atkSaved || Options.FollowAtk); if (Options.FollowAtk) Options.FollowAtk = false; } catch (e) { } }
-      note(`native navigation OFF here (${inst.on ? 'instance' : inRaid() ? 'raid' : state.mode === 'raidclear' ? 'raid clear' : state.mode === 'mission' ? 'mission' : zState.layered ? 'stacked floors' : 'dungeon'}) — script moves/follow/fight`);
+      note(`native navigation OFF here (${inst.on ? 'instance' : inRaid() ? 'raid' : state.mode === 'raidclear' ? 'raid clear' : state.mode === 'mission' ? 'mission' : zState.layered ? 'stacked floors' : RBN.seenAt && now() - RBN.seenAt < RBNEAR.holdMs ? 'raid boss near (RBNOHIT)' : 'dungeon'}) — script moves/follow/fight`);
     } else if (!g && NNAV.on) {
       NNAV.on = false;
       try { if (NNAV.pickSaved !== null) { Options.PickUp = NNAV.pickSaved; NNAV.pickSaved = null; } } catch (e) { }
@@ -39496,6 +40306,32 @@ function stopCalmDecide(s) {
 /** a monster keeps hitting me but my hits never land: how far to step away. n = how many steps so far for it, dist = its distance */
 function nohitStepDist(n, dist) { return (Number(n) >= STOPCALM.nohitFarAfter || Number(dist) > 400) ? STOPCALM.nohitFarStep : STOPCALM.nohitNearStep; }
 // STOPCALM-PURE-END
+// RUNNERNOFIGHT-PURE-BEGIN (no host calls: docs/plan/tools/test_runner_nofight.js runs this block in node)
+// RUNNERNOFIGHT-2026-12-03 (tester #17 Vykaax: "Why is my runner just out having a good time fighting in DV?" - vRunner, its own party, in Dragon
+// Valley trading blows with Drakos, chat full of "vRunner's attack went astray" / "received ... damage from Drakos"): the runner's party is ON, so
+// to the stop guard it was a hunting party (stopCalmStopped = false) and its self-defence took the hunting party's way: L2Swarm's OWN combat in a
+// 1200 square around it (defendHow 'square'), which picks EVERY monster in that square by itself and pulls the next aggressive Drako before the
+// last one dies - in Dragon Valley that never ends, and while L2Swarm's combat is on the runner tick says "fighting" (crunServeNow) and never
+// sends it home. A stale hunting mode (state.mode 'autolevel' from an old leveling) made it "the hunt's combat owns the fight" as well. The runner
+// never hunts: it fights back ONLY the monster that hits it (script attack, no combat square), the stop guard switches L2Swarm's combat off on it
+// (no new monsters), and only what the owner started on purpose (raid / instance / quest / escape / recorder / an order) keeps its fight.
+// A monster on the runner is still fought (it must survive and get its port out: townCommand / waitCombatClear FIGHTOFF are unchanged).
+/** the runner fights back the monster on it with a script attack only (never 'square' / 'tight' = L2Swarm's own combat); everyone else: as decided */
+function runnerDefendHow(runner, how) { return runner ? 'script' : how; }
+/** the stop guard's view for a runner: it never hunts (stopped) and only a fight the owner started on purpose counts as busy */
+function runnerCalmView(runner, stopped, busy, ownerBusy) { return runner ? { stopped: true, busy: !!ownerBusy } : { stopped: !!stopped, busy: !!busy }; }
+/** a runner is never "hunting" (the hunt's combat does not own its fight) unless it is in a raid / instance the owner put it in */
+function runnerHunting(runner, hunting, owned) { return runner && !owned ? false : !!hunting; }
+// RUNNERNOFIGHT-PURE-END
+/** RUNNERNOFIGHT host: I am the runner right now (runner mode ON for me, not hands off) */
+function runnerNoFightMe() { try { return typeof runnerModeMe === 'function' && runnerModeMe() && !handsOffMe(); } catch (e) { return false; } }
+/** RUNNERNOFIGHT host: a fight the owner started on purpose (the runner keeps it): raid, instance, quest, escape, the route recorder, an order */
+function runnerOwnerFight() {
+  try {
+    return !!(inRaid() || inst.on || kamaLive.on || questRun.active || DLV.on || ESC.on || state.escaping || recHold()
+      || (userOrder.name && /hunt|fight|kill|raid|mission|assist|quest|siege|epic|kama|delevel|spoil/i.test(String(userOrder.name))));
+  } catch (e) { return true; }
+}
 /** STOPCALM host: nothing of ours hunts / fights on purpose right now (the run switch OFF, my own switch, a user stop / park pause) */
 function stopCalmStopped() {
   try {
@@ -39522,7 +40358,8 @@ setInterval(() => {
     if (handsOffMe()) return;                                             // HANDSOFF-2026-10-26: never stops / retargets the combat of a hands-off character
     let tid = 0; try { tid = Target && Target.objId ? num(Target.objId) : 0; } catch (e) { }
     const fresh = now() - lastAttackerOnMe.at < 5000;
-    const d = stopCalmDecide({ stopped: stopCalmStopped(), busy: stopCalmBusy(), inCombat: !!IsInCombat, ownCombat: hiveOwnCombat(), targetId: tid, attackerId: num(lastAttackerOnMe.id), attackerFresh: fresh });
+    const rv = runnerCalmView(runnerNoFightMe(), stopCalmStopped(), stopCalmBusy(), runnerOwnerFight());   // RUNNERNOFIGHT-2026-12-03: the runner never hunts
+    const d = stopCalmDecide({ stopped: rv.stopped, busy: rv.busy, inCombat: !!IsInCombat, ownCombat: hiveOwnCombat(), targetId: tid, attackerId: num(lastAttackerOnMe.id), attackerFresh: fresh });
     if (d === 'none') return;
     stopCombatG();
     if (now() - (STOPCALM.saidAt || 0) > 60000) { STOPCALM.saidAt = now(); note(`stopped: L2Swarm combat switched off — ${d === 'retarget' ? 'only the monster on ' + (lastAttackerOnMe.for || 'me') + ' is fought' : 'no new monsters'} until Start`); }
@@ -39639,7 +40476,8 @@ setInterval(() => {
   // DEFENDWALK-2026-10-29 (Hero: the autolevel walk back out of town after an escape never fought back): on a walk that pauses for fights
   // the hunt's combat is NOT running (stopped in town) - defend here (tight square / script hit); the walk waits meanwhile
   const walkDef = walkFightWalking() && !inRaid();
-  const hunting = !walkDef && (inRaid() || state.mode === 'autolevel' || state.mode === 'raidclear');
+  const runnerMe = runnerNoFightMe();                                    // RUNNERNOFIGHT-2026-12-03: the runner never hunts (a stale 'autolevel' mode does not count)
+  const hunting = runnerHunting(runnerMe, !walkDef && (inRaid() || state.mode === 'autolevel' || state.mode === 'raidclear'), inRaid() || inst.on);
   selfDef.walk = walkDef;
   // LEGANCHOR-2026-11-22: on a route walk no hunt combat runs - the leader waiting for his team (not in a team fight: PACKSTOP) hits back himself
   const paceHit = typeof MTL !== 'undefined' && MTL && MTL.pts && !MTL.fighting;
@@ -39649,7 +40487,7 @@ setInterval(() => {
     // stopped party kept pulling for 5-10 min); a party that is ON and the monster close by keeps the old square
     // WALKFIGHT-2026-10-27: on a quest / own-combat walk fight ONLY this monster (the 1200 combat square pulled every aggressive one around: Hero, Kamael)
     const how0 = mageMember() && !hiveOwnCombat() ? 'script' : defendHow({ stopped: stopCalmStopped() || walkFightWalking(), ownCombat: hiveOwnCombat(), recHold: false, dist: Math.hypot(num(mob.X) - Me.X, num(mob.Y) - Me.Y) });   // CASTNOMELEE: a mage member never starts L2Swarm combat (it melees)
-    const how = memberDefendHow({ member: memberNoCombat() || (!isLeader() && leadMode() && hiveOwnCombat() && !inRaid() && !inst.on), ownCombat: hiveOwnCombat(), how: how0 });   // MEMBERNOCOMBAT: members never open the 1200 square
+    const how = runnerDefendHow(runnerMe && !runnerOwnerFight(), memberDefendHow({ member: memberNoCombat() || (!isLeader() && leadMode() && hiveOwnCombat() && !inRaid() && !inst.on), ownCombat: hiveOwnCombat(), how: how0 }));   // MEMBERNOCOMBAT: members never open the 1200 square; RUNNERNOFIGHT: the runner only hits the monster on it
     if (how === 'script') {
       if (IsInCombat) stopCombatG();
       if (casterOwnsAttacks()) { try { if (!Target || num(Target.objId) !== num(mob.objId)) Send.Action(mob.objId); } catch (e) { } } else srvAttack(mob.objId);
@@ -39716,7 +40554,7 @@ setInterval(() => {
   try {
     const [aw, aio] = tpool.avail(), [mw, mio] = tpool.max(), [nw] = tpool.min();
     const S = SCHED.st, sOn = setInterval === SCHED.every;
-    appendShared(TPOOL.log, `${new Date().toISOString()} [${Me.Name}] pool busy=${mw - aw} min=${nw} io busy=${mio - aio} timerLate=${late}ms sched=${sOn ? 'on' : 'OFF'} jobs=${S.jobs} skippedBusy=${S.skippedBusy} errors=${S.errors} maxTick=${S.maxTickMs}ms ${gcLine()} creatures=${SNAP.st.n}\r\n`);
+    appendDebug(TPOOL.log, /* LOGCAP-2026-12-03: the 10 s line, debug only */ `${new Date().toISOString()} [${Me.Name}] pool busy=${mw - aw} min=${nw} io busy=${mio - aio} timerLate=${late}ms sched=${sOn ? 'on' : 'OFF'} jobs=${S.jobs} skippedBusy=${S.skippedBusy} errors=${S.errors} maxTick=${S.maxTickMs}ms ${gcLine()} creatures=${SNAP.st.n}\r\n`);
     S.maxTickMs = 0;
   } catch (e) { }
 }, 10000);
@@ -39773,7 +40611,7 @@ setInterval(() => {
         `snapshot[${N.mode}] ${N.builds} builds (${N.json} json) / ${N.enums} enumerations ${N.ms} ms (${N.n} creatures), ${N.lookups} id lookups + ${N.refs} refs, host snaps ${hostSnap.st.calls} (${hostSnap.st.fails} failed);swarm.pos ${POSF.sent} targeted rounds (${POSF.targeted} sends) + ${POSF.broadcasts} broadcasts, ${Object.keys(posAcct).length} known accounts`];
       T.rows.forEach((r, i) => lines.push(`  ${String(i + 1).padStart(2)}. ${String(r.cost).padStart(6)} ms ${String(r.runs).padStart(5)}x ${r.ms ? 'every ' + r.ms + ' ms' : ''}  ${r.label}`));
       const swl = swCostLine(); if (swl) lines.push(swl);
-      appendShared(SCHED_TOP_LOG, lines.join('\r\n') + '\r\n');
+      appendDebug(SCHED_TOP_LOG, lines.join('\r\n') + '\r\n');   // LOGCAP-2026-12-03: debug only
     }
   } catch (e) { }
   try { if (typeof SW !== 'undefined') { SW.cost = {}; SW.runs = 0; SW.watchedRuns = 0; SW.bytes = 0; } } catch (e) { }
@@ -40081,11 +40919,27 @@ App.on('swarm.khrebuff', (e) => {
   })().catch(er => logError('keephunt rebuff', er));
 });
 App.on('swarm.khrebuffdone', (e) => { const d = e.data || {}; if (d.id && d.name && khRb.busy === d.id) khRb.done[d.name] = !!d.ok; });
+// REBUFFNONE-2026-11-25 (Spoiler14 died 14:16 in the Devil's Isle Musveren room: at 14:03-14:06 the board answered nothing (archers kept him in
+// combat), .giran was refused "during the battle", the safe-spot walk stuck ("lead team FAIL: 2000 left") - and the rebuff still walked the team
+// back into the room with buffs running out, then waited 30 min; with NO board batch left (-1) it never tried again): a failed safe-spot rebuff
+// with < 15 min of buffs left never walks back into the room - out of combat first, then the Giran trip; still nothing = the team holds (no new
+// pulls, fights back when hit) and tries again every minute until the buffs are on. Buffs fully gone after a failure still count as due.
+const KHNONE = { leaveBelowSec: 15 * 60, retryMs: 60000, holdMs: 90000, okRetryMs: 5 * 60000 };
+/** pure: after the safe-spot tries. o = { okAll, leftSec (-1 = no board batch), pending (a failed rebuff waits) } -> { act: 'back' | 'leave', retryMs? } */
+function khRebuffAfter(o, cfg) {
+  const c = cfg || KHNONE;
+  if (o && o.okAll) return { act: 'back' };
+  const left = Number(o && o.leftSec);
+  if (left >= c.leaveBelowSec) return { act: 'back', retryMs: c.okRetryMs, why: `the board refused, ${Math.round(left / 60)} min of buffs left - back, again in ${Math.round(c.okRetryMs / 60000)} min` };
+  return { act: 'leave', retryMs: c.retryMs, why: left > 0 ? `the board refused and only ${Math.round(left / 60)} min of buffs are left` : 'the board refused and the buffs are gone' };
+}
+/** pure: is a rebuff due? left = lowest board time left in s (-1 = none), minLeftMin, on, pending = a failed rebuff still waits */
+function khBuffDue(left, minLeftMin, on, pending) { return !!on && ((left >= 0 && left < minLeftMin * 60) || (!!pending && left < 0)); }
 /** the leader (or a solo character): rebuff the team at a safe spot when the board buffs drop below the threshold. true = done (or tried). */
 async function khSafeRebuffMaybe(solo) {
-  if (khRb.busy || !khMeHunting() || inRaid() || state.mode === 'mission' || Me.IsDead || now() - khRb.lastAt < 30 * 60000) return false;
+  if (khRb.busy || !khMeHunting() || inRaid() || state.mode === 'mission' || Me.IsDead || now() - khRb.lastAt < (khRb.pending ? KHNONE.retryMs : 30 * 60000)) return false;
   const cfg = khRebuffCfg();
-  const left = khTeamBoardLeft(), buffDue = cfg.on && left >= 0 && left < cfg.minLeftMin * 60;
+  const left = khTeamBoardLeft(), buffDue = khBuffDue(left, cfg.minLeftMin, cfg.on, khRb.pending);   // REBUFFNONE-2026-11-25
   // DPCOV-2026-10-21: Death Penalty due (members at dpTripAt without scrolls) also starts the trip; COV wanted (storeCov) = the trip goes to Giran
   let dpDue = false; try { dpDue = dpTripDue(dpTeamReports(), dpTripAtCfg(), (solo ? 0 : teamNames().length) + 1) && pautoGate('dpScrolls'); } catch (e) { }   // RESUPOPT-2026-10-27: DP scrolls switched off = no Giran trip for them
   // BAGSELL-2026-10-22 (owner: "Spoiler16 party is not selling loot" - the spoiler's bag was full at 250 kinds, nothing more could be picked up): with the
@@ -40118,7 +40972,20 @@ async function khSafeRebuffMaybe(solo) {
     okAll = !failed.length || failed.length <= Math.floor((mates.length + 1) / 3);   // most of the team got its buffs
     if (!okAll) { say(`[rebuff] the board refused here (${failed.join(', ')}) — ${tries < 2 ? 'trying another safe spot' : 'falling back to the normal rebuff rotation'}`); avoid = { x: Me.X, y: Me.Y }; }
   }
-  if (okAll) say('[rebuff] done — back to the hunting spot');
+  if (okAll) { say('[rebuff] done — back to the hunting spot'); khRb.pending = 0; }
+  // REBUFFNONE-2026-11-25: refused with little / no buff time left = never back into the room
+  const after = khRebuffAfter({ okAll, leftSec: khTeamBoardLeft(), pending: khRb.pending });
+  if (after.act === 'leave' && !Me.IsDead) {
+    khRb.pending = khRb.pending || now();
+    say(`[rebuff] ${after.why} — NOT back into the room: out of combat, then Giran`);
+    let inTown = false;
+    try { if (await waitOutOfCombat(90000, 3000)) inTown = await khGiranRebuffTrip(after.why, solo); } catch (er) { logError('rebuff none: giran', er); }
+    if (inTown) { khRb.pending = 0; return 'giran'; }
+    khRb.lastAt = now() - 30 * 60000 + after.retryMs;   // with pending: the next try in a minute
+    say(`[rebuff] still no buffs (board + Giran refused) — holding here (no new pulls), trying again in ${Math.round(after.retryMs / 1000)} s`);
+    return 'hold';
+  }
+  if (!okAll && after.retryMs) { khRb.pending = 0; khRb.lastAt = now() - 30 * 60000 + after.retryMs; note(`[rebuff] ${after.why}`, !solo); }
   // straight back to where we hunted (never a town), then the autolevel loop hunts on
   if (Math.hypot(back.x - Me.X, back.y - Me.Y) > 300 && !Me.IsDead) { setTask('rebuff done: back to the hunting spot'); try { if (solo) await walkTo(back.x, back.y, back.z, 200, 90000); else await leadTeamWalk(back.x, back.y, back.z, 250, 120000); } catch (er) { } }
   return true;
@@ -40658,6 +41525,7 @@ var ACADEMY_ACTS = ['join', 'funds', 'buy', 'graduate', 'coupon'];   // ACADCOUP
 function acadCfgPure(j) {
   const o = j && typeof j === 'object' ? j : {}, fn = o.funds || {}, en = o.end || {};
   return { on: o.on !== false, coupons: o.coupons !== false /* ACADCOUPON-2026-10-31: default ON */, classPlan: Array.isArray(o.classPlan) ? o.classPlan.map(Number) : [39, 40], buy: o.buy && typeof o.buy === 'object' ? o.buy : {},
+    slots: o.groups && Array.isArray(o.groups.slots) ? o.groups.slots.filter(s => s && typeof s === 'object') : [],   // ACADMIX-2026-11-25
     funds: { target: Number(fn.target) >= 0 ? Number(fn.target) : 2000000, need: Number(fn.need) >= 0 ? Number(fn.need) : 900000, waitMin: Number(fn.waitMin) > 0 ? Number(fn.waitMin) : 45 },
     end: { logout: en.logout !== false, newCharacter: en.newCharacter !== false, deliver: en.deliver !== false /* ACADDELIVER-2026-10-31 */ },
     buffs: (() => { const b = o.buffs || {}; return { on: b.on !== false, magnus: b.magnus !== false, cov: b.cov !== false, storeMaxPrice: Number(b.storeMaxPrice) >= 0 && b.storeMaxPrice !== '' && b.storeMaxPrice != null ? Number(b.storeMaxPrice) : 10 }; })() };   // ACADSTORE-2026-10-31
@@ -40681,6 +41549,17 @@ function acadBuyNeed(row, holds, worn, gear, level) {
   return have >= want ? { act: 'have', have } : { act: 'buy', count: want - have, have };
 }
 /** graduate step: my class + clan -> { ok, why } (the 2nd class change graduates an academy member: the server takes it out of the clan) */
+// ACADMIX-2026-11-25 (owner: academy groups of 1 tank + 1 healer + 3 nukers): a tank / healer has its own class path (academy.json groups.slots)
+/** C = acadCfgPure(...), role = my roster role -> the class path I graduate on (the slot of my role, else the academy mage's) */
+function acadRolePlan(C, role) {
+  const r = String(role || '').toLowerCase(), s = ((C && C.slots) || []).find(x => String(x.role || '').toLowerCase() === r && Array.isArray(x.classPlan) && x.classPlan.length);
+  return s ? s.classPlan.map(Number) : ((C && C.classPlan) || []).slice();
+}
+/** buy = academy.json buy, set = the step's kit, role -> the kit list: buy["<set>_<role>"] when it exists (the tank's soulshots + heavy armor), else buy[set] */
+function acadBuySet(buy, set, role) {
+  const b = buy && typeof buy === 'object' ? buy : {}, k = `${set}_${String(role || '').toLowerCase()}`;
+  return Array.isArray(b[k]) ? b[k] : Array.isArray(b[set]) ? b[set] : [];
+}
 function acadGradDecide(classId, plan, clanName) {
   const last = (plan || []).length ? Number(plan[plan.length - 1]) : null;
   if (last !== null && Number(classId) !== last) return { ok: false, why: `my class is ${classId}, the academy plan ends at ${last}: the class step must come first` };
@@ -40992,7 +41871,7 @@ function acadKitBgStop() {
   return '';
 }
 async function acadBuy(step) {
-  const C = acadCfg(), set = String(step.set || 'start'), list = Array.isArray(C.buy[set]) ? C.buy[set] : [];
+  const C = acadCfg(), set = String(step.set || 'start'), list = acadBuySet(C.buy, set, CONFIG.roster[Me.Name]);   // ACADMIX-2026-11-25: the tank's own kit
   if (!list.length) return { ok: true, result: `nothing on the "${set}" list (academy.json buy)` };
   const intr = () => step.bg ? acadKitBgStop() : planInterrupted();
   { const t0 = now(); while (ACADKITQ.busy && !step.bg && now() - t0 < 180000) await sleep(1000); }   // a later retry of this kit still runs: let it end
@@ -41124,7 +42003,7 @@ setInterval(() => {
   } catch (e) { logError('academy kit later', e); }
 }, 60000);
 async function acadGraduate() {
-  const C = acadCfg(), d = acadGradDecide(num(Me.ClassId), C.classPlan, myClanName());
+  const C = acadCfg(), d = acadGradDecide(num(Me.ClassId), acadRolePlan(C, CONFIG.roster[Me.Name]) /* ACADMIX-2026-11-25 */, myClanName());
   if (!d.ok) return { fail: d.why };
   { const t0 = now(); while (myClanName() && now() - t0 < 60000) await sleep(3000); }   // the server takes graduates out of the clan
   // ACADDELIVER-2026-10-31 (owner: "after each academy toon graduate to deliver items to collector and all adena and items. Then log out"): before
@@ -43694,7 +44573,7 @@ App.on('swarm.bossflee', (event) => {
 // away from it (they do not move) and do not fight it.
 let lastIgnoreStep = 0;
 setInterval(() => {
-  if (!leadMode() || !state.role || !IsCharacterReady() || Me.IsDead) return;
+  if (!state.role || !IsCharacterReady() || Me.IsDead) return;      // RBNOHIT-2026-12-03: also outside lead mode (a solo hunter with lead.on false took the boss)
   try {
     const t = Target;
     // (a monster in a drawn exclusion stays my target while it is hitting me: self-defence only — spot editor 2026-10-07)
@@ -43841,14 +44720,24 @@ setInterval(async () => {
     const r = tightRetreat({ hps, attackers: atk, lastAt: TIGHTST.retreatAt, nowMs: now() });
     if (!r.go) return;
     TIGHTST.busy = true; TIGHTST.retreatAt = now();
-    const plan = await escFleePlan().catch(() => null);
+    // BALLDUNGEON-2026-11-25 (academy group 3, Cruma 1st floor Catherok room: 6 of 12 deaths = "pulls back together to safe spot 'corridor between
+    // right-a and behind-a'" -> "walking: stuck" -> dead within 6-30 s, the leader not attacking while stuck): the ball pull-back now has the hold's
+    // CRUMAHOLD rules - inside a dungeon only a SHORT wall-aware way (2500), none = fight it out here; max 3 pull-backs per 3 min; a pull-back that
+    // moves us < 200 twice = no more pull-backs (walls)
+    const pb = TIGHTST.pull || (TIGHTST.pull = {}), step = holdPullBackStep(pb, now());
+    if (!step.go) { if (step.first) note(`ball: ${r.why} - ${step.max} pull-backs in 3 min already: the group kills what is on us instead`, true); return; }
+    let dun = ''; try { dun = tcInDungeon(); } catch (e) { dun = ''; }
+    const plan = await escFleePlan(dun ? { maxSafeWalk: 2500 } : undefined).catch(() => null);
+    if (dun && !holdDungeonPlanOk(plan, { x: Me.X, y: Me.Y }, 2500)) { pb.n = HOLD_PULLBACK.max; note(`ball: ${r.why} - inside ${dun} there is no short way to pull back: the group kills what is on us instead`, true); return; }
     const a = Math.random() * Math.PI * 2;
     const tx = plan ? plan.x : Math.round(Me.X + Math.cos(a) * 1200), ty = plan ? plan.y : Math.round(Me.Y + Math.sin(a) * 1200), tz = plan ? plan.z : Math.round(Me.Z);
-    note(`ball: ${r.why} - the whole group pulls back together to ${plan ? plan.label : '~1200 away'}`, true);
+    note(`ball: ${r.why} - the whole group pulls back together to ${plan ? plan.label : '~1200 away'} (${step.n}/${step.max})`, true);
     stopCombatG(); state.disengageUntil = now() + 20000;
     App.emit('swarm.together.follow', { leader: Me.Name });
     App.emit('swarm.disengage', { leader: Me.Name, x: tx, y: ty, z: tz });
+    const from = { x: Me.X, y: Me.Y };
     if (plan) await escWalkPlan(plan, false); else await walkDirect(tx, ty, tz, 250, 20000, null, false);
+    if (holdPullBackStuck(pb, Math.hypot(Me.X - from.x, Me.Y - from.y))) { state.disengageUntil = 0; note('ball: pulling back does not move us (walls) - the group kills the monsters instead', true); }
   } catch (e) { logError('tight ball retreat', e); } finally { TIGHTST.busy = false; }
 }, 3000);
 // SWARMFIGHT-2026-10-16 host side (the switch block itself sits with the Hive switches): the members hear the leader's fight phase
@@ -43978,6 +44867,7 @@ App.on('swarm.attacked', (event) => {
   if (ignoredMob(mob)) return;
   { const hp = mtAnchor();   // LEGANCHOR-2026-11-22 (was the next waypoint)   // LEASH-2026-10-14: no chasing 2.3 km off a team walk
     if (hp && Math.hypot(num(mob.X) - num(hp.x), num(mob.Y) - num(hp.y)) > MT.leash) return; }   // TOGETHER-2026-10-18: 600 (was 1500: Destroyer1 ran 1.1 km off the ToI route)
+  if (teamWalkNow() && roomChaseDecide({ visible: canSee(mob), hitMe: false, teamWalk: true }) === 'drop') return;   // ROOMCHASE-2026-12-01 (#9 Cruma 2F): a mate's attacker behind a wall from me = another room: the mate fights it, I follow the waypoints
   if (isMarkedForOther(mob)) return;                                       // ejerens quest-mob: han dræber den selv
   if (Target && Target.objId === mob.objId && (IsInCombat || Me.IsAttacking)) { if (selfDef.started && lastAttackerOnMe.for) lastAttackerOnMe.at = now(); return; }   // still helping: keep the fight alive
   if (num(assistSt.issued.id) === num(mob.objId) && now() - assistSt.issued.at < 8000) return;   // ASSIST-2026-10-15: already walking in on it (the leader's target)
@@ -44111,7 +45001,7 @@ function assistLeaderTick() {
   // LTGTDIAG-2026-10-30 (owner: "they dont attack when ever shaded has targeted the monsters, they still waits"; Tank1's members logged almost no
   // assist decisions all day): per minute why the leader did / did not announce his target -> Logs/assist_diag.log (leader rows: "LEADER <name>")
   { const W = assistSt.ldiag || (assistSt.ldiag = { at: now(), c: {} }); W.c[why] = (W.c[why] || 0) + 1;
-    if (now() - W.at > 60000) { try { appendShared(`${SWARM_ROOT}\\Logs\\assist_diag.log`, `${new Date().toISOString()}	LEADER ${Me.Name}	${JSON.stringify(W.c)}\r\n`); } catch (e) { } assistSt.ldiag = { at: now(), c: {} }; } }
+    if (now() - W.at > 60000) { try { appendDebug(`${SWARM_ROOT}\\Logs\\assist_diag.log`, /* LOGCAP-2026-12-03: debug only */ `${new Date().toISOString()}	LEADER ${Me.Name}	${JSON.stringify(W.c)}\r\n`); } catch (e) { } assistSt.ldiag = { at: now(), c: {} }; } }
   // TANKFOCUS-2026-10-30 (owner: "feel like shaded is changing targets all the time?" -> "Keep the target, taunt the adds"): a TANK leader takes every
   // monster that hits a teammate / him (help, ATTACKFIRST) and casts his Aggression at it - the MARKED target the party kills stays the monster it is
   // on while that one lives, is within 1500 of me and was marked < 45 s ago; when it dies / is gone, the add I hold is the next marked target.
@@ -44132,7 +45022,7 @@ function assistLeaderTick() {
 /** Member: act on the leader's target (force = right after his event) */
 // LTGTDIAG-2026-10-30: why a member's tick stopped BEFORE its decision (those never reached the diag line): counted with it, once a minute
 function assistEarly(k) { const W = assistSt.ediag || (assistSt.ediag = { at: now(), c: {} }); W.c[k] = (W.c[k] || 0) + 1;
-  if (now() - W.at > 60000) { try { appendShared(`${SWARM_ROOT}\\Logs\\assist_diag.log`, `${new Date().toISOString()}\tEARLY ${Me.Name}\t${JSON.stringify(W.c)}\r\n`); } catch (e) { } assistSt.ediag = { at: now(), c: {} }; } }
+  if (now() - W.at > 60000) { try { appendDebug(`${SWARM_ROOT}\\Logs\\assist_diag.log`, /* LOGCAP-2026-12-03: debug only */ `${new Date().toISOString()}\tEARLY ${Me.Name}\t${JSON.stringify(W.c)}\r\n`); } catch (e) { } assistSt.ediag = { at: now(), c: {} }; } }
 function assistMemberTick(force) {
   if (!state.role || isLeader() || !leadMode() || !IsCharacterReady() || Me.IsDead) return;
   if (assistSt.lt && now() - assistSt.lt.at < ASSIST.freshMs) assistEarly('fresh leader target');
@@ -44149,13 +45039,14 @@ function assistMemberTick(force) {
   const caster = (() => { try { return casterOwnsAttacks(); } catch (e) { return false; } })();
   const selectOnly = !caster && (noMelee() || CASTER_ROLES.test(state.role || ''));   // a caster whose L2Swarm profile fights (Hive skills OFF): select only, never melee
   { const tp = mtAnchor(); const lt = assistLeaderView(); const tm = lt && lt.id ? mobById(lt.id) : null;   // TOGETHER-2026-10-18: no assist run off the team route
-    if (tp && tm && Math.hypot(num(tm.X) - num(tp.x), num(tm.Y) - num(tp.y)) > MT.leash) { assistEarly('target off the team route point (move-together leash)'); return; } }
+    if (tp && tm && Math.hypot(num(tm.X) - num(tp.x), num(tm.Y) - num(tp.y)) > MT.leash) { assistEarly('target off the team route point (move-together leash)'); return; }
+    if (tm && !tm.IsDead && teamWalkNow() && roomChaseDecide({ visible: canSee(tm), hitMe: false, teamWalk: true }) === 'drop') { assistEarly('target behind a wall on the team walk (ROOMCHASE)'); return; } }   // ROOMCHASE-2026-12-01 (#9)
   const d = assistDecide({ on: assistOn(), healer: isHealerRole() || HEALER_ROLES.test(state.role || '') || (noMelee() && !caster), blocked: assistBlocked(), attacker,
     lt: assistLeaderView(), mates: (ltFresh && assistSt.lt.id) ? [] : assistMateAttackers(), chase: ASSIST.chase, zl: assistZl(), nextRange: ASSIST.nextRange,
     caster, selectOnly, cur, sinceIssue: cur && cur.id === iss.id ? now() - iss.at : 1e9, reissueMs: ASSIST.reissueMs, stopDead: myDead && !!Me.IsMoving });
   assistSt.lastWhy = d.why;
   if (ltFresh && assistSt.lt.id) { const W = assistSt.diag || (assistSt.diag = { at: now(), c: {} }); const k = d.act + ': ' + d.why; W.c[k] = (W.c[k] || 0) + 1;   // ASSISTDIAG-2026-10-18
-    if (now() - W.at > 60000) { try { appendShared(`${SWARM_ROOT}\\Logs\\assist_diag.log`, `${new Date().toISOString()}	${Me.Name}	${JSON.stringify(W.c)}
+    if (now() - W.at > 60000) { try { appendDebug(`${SWARM_ROOT}\\Logs\\assist_diag.log`, /* LOGCAP-2026-12-03: debug only */ `${new Date().toISOString()}	${Me.Name}	${JSON.stringify(W.c)}
 `); } catch (e) { } assistSt.diag = { at: now(), c: {} }; } }
   if (myDead && d.act !== 'keep') { assistSt.issued = { id: 0, at: 0 }; if (assistSt.holdUntil && state.followHoldUntil === assistSt.holdUntil) { state.followHoldUntil = 0; assistSt.holdUntil = 0; } }
   if (d.act === 'stop' || (myDead && (d.act === 'attack' || d.act === 'select'))) {
@@ -44398,6 +45289,9 @@ function resRulesData() {
 }
 function resRules(leader) { try { return resRulesFor(resRulesData(), leader || CONFIG.leader); } catch (e) { return resRulesFor({}, ''); } }
 /** how far a dead character waits for a res (deathWait / watchdog): the walking reach of the party's ressers */
+/** DEADWAIT2-2026-12-01: does this living teammate (d flat, dz height) still count as "a res can come"? reach = the res walk reach */
+const DEADWAIT = { areaR: 15000, dz: 800 };
+function deadWaitNear(d, dz, reach) { return d < Math.max(reach || 0, DEADWAIT.areaR) && !(dz > DEADWAIT.dz); }
 function resWaitReach() { let w = CONFIG.hive.resDist; try { w = Math.max(w, resRules().maxWalk); } catch (e) { } return w + 500; }
 
 const resDone = {};                                  // kept for older readers
@@ -45257,6 +46151,10 @@ function plLevelerFlee(o, c) {
   const gone = !o.healerAlive || (Number(o.healerDist) || 1e9) > c.healerGone;
   return gone && (Number(o.hp) || 0) < c.fleeHp;
 }
+/** PLCOVER-2026-11-25 (Inspector1 died twice alone in the Catacomb of the Witch while Healer1 sat in Giran under your Stop, 89k away: the leveler
+ *  kept "my healer covers me" = no solo limits, no flee before 30 %): the healer covers the leveler only while its state is fresh, it is alive
+ *  and within healerGone (2500). o = { healerAlive, healerDist } -> bool */
+function plCoveredDecide(o, c) { c = c || PLX; return !!(o && o.healerAlive) && (Number(o && o.healerDist) || 1e9) <= c.healerGone; }
 /** the point the healer walks to: on the line leveler -> healer, `to` away from the leveler */
 function plSpotNear(lv, me, to) {
   const dx = me.x - lv.x, dy = me.y - lv.y, d = Math.hypot(dx, dy) || 1;
@@ -45288,6 +46186,8 @@ const PL = { cfg: null, cfgAt: 0, live: {}, stopSaid: 0, startedAt: 0, resAt: 0 
 function plCfg() { if (now() - PL.cfgAt > 5000) { PL.cfgAt = now(); try { PL.cfg = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\powerlevel.json`)).replace(/^﻿/, '')); } catch (e) { PL.cfg = null; } } return PL.cfg; }
 function plMine() { try { return plPairFor(plCfg(), Me.Name); } catch (e) { return null; } }
 function plLevelerOn() { const m = plMine(); return !!(m && m.role === 'leveler'); }
+/** PLCOVER: a leveler whose healer is really with it (fresh, alive, within 2500) - only then the "no solo limits" exemptions hold */
+function plCovered() { const m = plMine(); if (!m || m.role !== 'leveler') return false; const hv = plLive(m.pair.healer); return plCoveredDecide({ healerAlive: !!(hv && hv.fresh && !hv.dead), healerDist: hv ? Math.hypot(hv.x - Me.X, hv.y - Me.Y) : 1e9 }); }
 /** the other character's live state from its swarm_state file (works across parties / brain workers) */
 function plLive(name) {
   const c = PL.live[name]; if (c && now() - c.at < 1200) return c.v;
@@ -45417,7 +46317,7 @@ const SOLO = { levelsBelow: 3, restBelow: 50, fleeBelow: 50, leaveBelow: 30, at:
 // (2026-10-09: the answer is only cached once my role is known — right after a script start state.role is still empty, soloChar() said
 // false for 30 s and Dagger1 picked a spot for his FULL level (14:56 "lvl 45: Sel Mahum ... area 5") instead of 3 below)
 function soloChar() {
-  if (plLevelerOn()) return false;                                     // POWERLEVEL-2026-11-03: a power-level leveler has NO solo limits (its healer covers it)
+  if (plLevelerOn() && plCovered()) return false;                      // POWERLEVEL-2026-11-03: a power-level leveler has NO solo limits (its healer covers it)   // PLCOVER-2026-11-25: only while the healer is really with it
   if (now() - SOLO.at > 30000) { let v = false; try { v = leadMode() && !!state.role && rosterTeam().length === 0 && soloPartyOthers() === 0; } catch (e) { v = false; } SOLO.v = v; SOLO.at = state.role ? now() : 0; }
   return SOLO.v;
 }
@@ -46354,6 +47254,23 @@ function frenzyKitItems(set) {
   });
   return out;
 }
+// FRENZYSWAP-2026-11-27 safety net (owner: "Destroyer1 still runs around with the doom set on"): not draining, but a Frenzy kit piece is worn while
+// pieces of my saved main gear lie in my bag -> those go back on (checked every 10 s; never in a drain, never dead)
+/** pure: { draining, dead, wornIds: [item ids worn], kitIds: Set, mainObjs: [obj ids], bagObjs: Set (obj ids in my bag, not worn) } -> obj ids to put on */
+function frenzyGearBack(o) { if (!o || o.draining || o.dead) return []; if (!(o.wornIds || []).some(id => o.kitIds && o.kitIds.has(Number(id)))) return []; return (o.mainObjs || []).filter(x => o.bagObjs && o.bagObjs.has(Number(x))); }
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || typeof iAmDestroyerKind !== 'function' || !iAmDestroyerKind()) return;
+    let main = null; try { main = JSON.parse(File.ReadAllText(`${SWARM_ROOT}\\Logs\\maingear_${Me.Name}.json`)); } catch (e) { return; }
+    const worn = [], bag = new Set(); Inventory.forEach(i => { if (i.IsEquiped) worn.push(num(i.Id)); else bag.add(num(i.objId)); });
+    const put = frenzyGearBack({ draining: !!state.draining, dead: !!Me.IsDead, wornIds: worn, kitIds: frenzyKitIds(), mainObjs: (main && main.objs) || [], bagObjs: bag });
+    if (!put.length) return;
+    note(`Frenzy kit still on outside a drain — my main armor / weapon back on (${put.length} piece(s))`, true);
+    put.forEach((id, k) => setTimeout(() => { try { Send.UseItem(id); } catch (e) { } }, k * 700));
+  } catch (e) { }
+}, 10000);
+/** FRENZYORDER-2026-11-27 (owner): the three low-HP skills, fired back to back in this order once the swap is done */
+const FRENZY_TRIO = ['Zealot', 'Frenzy', 'Guts'], FRENZY_TRIO_GAP_MS = 350;
 async function hpSwap() {
   const cfg = CONFIG.hpSwap;
   if (!cfg || !cfg.on) return null;
@@ -46364,12 +47281,17 @@ async function hpSwap() {
   }
   if (!high.length) return null;                       // nothing raises max HP: a swap cannot lower the %
   const before = equippedObjIds();
+  try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\maingear_${Me.Name}.json`, JSON.stringify({ objs: before, at: new Date().toISOString() })); } catch (e) { }   // FRENZYSWAP: the main gear, for the safety net
   const hp0 = Math.round(Me.HpPercent);
   for (const it of low) { Send.UseItem(it.objId); await sleep(700); }
   if (low.length) await sleep(1200);
   for (const it of high) { Send.UseItem(it.objId); await sleep(700); }
+  // FRENZYORDER-2026-11-27 (owner: "first it takes on 1 Low-HP set, then 2 High-HP set and then use Weapon with SA Blessed Body so it can use all the
+  // skills fast and in order"): the Blessed Body weapon goes on LAST (the kit's 'btb' slot), right before Zealot / Frenzy / Guts
+  const btb = frenzyKitItems('btb');
+  if (btb.length) { await sleep(500); for (const it of btb) { Send.UseItem(it.objId); await sleep(700); } }
   await sleep(1500);
-  note(`HP swap: ${hp0}% -> ${Math.round(Me.HpPercent)}% (low: ${low.map(i => i.name).join(', ') || '-'}; high: ${high.map(i => i.name).join(', ')})`, true);
+  note(`HP swap: ${hp0}% -> ${Math.round(Me.HpPercent)}% (1 low: ${low.map(i => i.name).join(', ') || '-'}; 2 high: ${high.map(i => i.name).join(', ')}; 3 Blessed Body: ${btb.map(i => i.name).join(', ') || 'none in my bag'})`, true);
   return before;
 }
 
@@ -46427,9 +47349,12 @@ async function drainAndFrenzy(reengageBoss, opts) {
     // (it heals + replaces that 12 h buff) and never inside the low-HP window
     await cast(s.rage, 1000);
     { const k = skillNamed('Battle Roar'); if (k && k.IsReady && !crHasBuffNamed('Bless the Body')) { Send.RequestMagicSkillUse(num(k.Id)); await sleep(900); } }
-    // HP swap first (user 2026-10-04): low-max-HP gear on, then high-max-HP gear on -> current HP stays, % drops
-    if (Me.HpPercent >= below && drainKitOn()) swapBack = await hpSwap();   // DRAINWAY: the gear swap only when the party's "Frenzy kit gear swap" is on
-    if (!drainDuelOn() && Me.HpPercent >= below) log(`Drain: HP ${Math.round(Me.HpPercent)}% — hitting each other is off for this party (gear swap only)`);
+    // FRENZYSWAP-2026-11-27 (owner: "Destroyer1 still runs around with the doom set on. Its important that you switch the set WHEN the frenzy lowering is
+    // happening THEN after all the skills are on you switch back to main armor and weapon and start hitting again"): the swap no longer goes on before
+    // the drain (then the 150 s wait for the tank's aggro ran in the Doom set); it goes on right before the skills, and the main gear goes back on the
+    // moment the skills are up (below)
+    const swapLate = drainKitOn();
+    if (!drainDuelOn() && Me.HpPercent >= below) log(`Drain: HP ${Math.round(Me.HpPercent)}% — hitting each other is off for this party (gear swap only, right before the skills)`);
 
     while (drainDuelOn() && Me.HpPercent >= below &&
            Me.HpPercent > CONFIG.drainFloor &&
@@ -46459,21 +47384,25 @@ async function drainAndFrenzy(reengageBoss, opts) {
 
     // RAID OPENING (user 2026-10-05 18:38): under 30 % the destroyer WAITS — no skills yet, healers keep off (drain stays on) — and fires
     // EVERY skill the second the tank takes aggro (or the moment we are attacked); after that the healers heal it up again.
-    if (opts.hold && Me.HpPercent < CONFIG.frenzyMaxHp) {
+    if (opts.hold && (Me.HpPercent < CONFIG.frenzyMaxHp || swapLate)) {   // FRENZYSWAP: the wait runs in my MAIN gear
       App.emit('swarm.dready', { hp: Math.round(Me.HpPercent) });
       note(`raid: HP ${Math.round(Me.HpPercent)}% — holding Frenzy & co. until the tank takes aggro`, true);
       const w0 = now();
       while (!raidCtl.aggroAt && !(now() - w0 > 1500 && raidTeamEngaged()) && now() - w0 < 150000 && state.mode === 'raid' && !Me.IsDead) await sleep(200);
       note(raidCtl.aggroAt ? 'raid: the tank has aggro — ALL skills now' : 'raid: we are attacked — ALL skills now', true);
     }
+    // FRENZYSWAP: NOW the swap (1 Low-HP set, 2 High-HP set, 3 Blessed Body weapon: HP % drops further), then the skills at once
+    if (swapLate && !swapBack) swapBack = await hpSwap();
     // Er vi i vinduet? Så fyr buff-kæden af med det samme. (Frenzy <= 60 %; Guts / Zealot only take below 30 % — cast() skips the rest)
     if (Me.HpPercent < CONFIG.frenzyMaxHp) {
       // owner's H5 order (2026-10-14): Zealot -> Frenzy -> Guts, Rage, Battle Roar LAST (it heals: HP back to a safe level once the limits tick)
       // CLASSROT-2026-10-26 (class guide): Zealot -> Frenzy -> Lionheart. NO Guts (Frenzy and Guts share one buff slot: Guts would replace Frenzy),
       // NO Battle Roar (it heals me out of the window); Rage went on before the drain
-      await cast(s.zealot, 1000);
-      await cast(s.frenzy, 1000);
-      if (!crHasBuffNamed('Frenzy')) { const k = skillNamed('Guts'); if (k && k.IsReady) { Send.RequestMagicSkillUse(num(k.Id)); await sleep(900); } }   // Frenzy did not land: Guts as the panic button
+      // FRENZYORDER-2026-11-27 (owner: "its important that the Titans use Zealot, Frenzy and Guts at the same time"; replaces the CLASSROT "no Guts"):
+      // the three back to back, fast, in this order (each one only when learned + ready)
+      for (const n of FRENZY_TRIO) { const k = skillNamed(n); if (k && k.IsReady) { try { Send.RequestMagicSkillUse(num(k.Id)); } catch (e) { } await sleep(FRENZY_TRIO_GAP_MS); } }
+      // FRENZYSWAP: the skills are up -> main armor + weapon back on NOW (the buffs stay), then hitting again
+      if (swapBack) { try { await equipObjIds(swapBack); note(`Frenzy: skills up — main armor and weapon back on`, true); } catch (e) { } swapBack = null; }
       { const k = skillNamed('Lionheart'); if (k && k.IsReady) { Send.RequestMagicSkillUse(num(k.Id)); await sleep(900); } }
       if (!crHasBuffNamed('Rage')) await cast(s.rage, 1000);
       state.frenzyLastCast = now();
@@ -49804,13 +50733,17 @@ function hiveToggles() { hiveSw(); return HIVESW.toggles; }
  *  OREUSE-2026-10-15 (tester: "Leader is trading spirit ore to every bot in the party"): only skills the hive really CASTS count — a healer's heals
  *  (Major Heal / Major Group Heal), cubics (cubic keeper), a summoner's own summons. Wizards' unused Summon Kat / Unicorn / Shadow, Mana
  *  Regeneration, Erase, Turn Undead, Soul Gathering, chants ... got 300 Spirit Ore each for nothing. */
-function oreSkillUsed(name, healer, summoner) { const n = String(name || ''); if (/^Summon \w+ Cubic$/.test(n)) return true; if (healer && /Heal/i.test(n)) return true; if (summoner && /^Summon /.test(n)) return true; return false; }
+// CHANTORE-2026-11-27 (owner: "Chanter1 should have spirit ores for casting COV" - Chanter1 carried 0 Spirit Ore with Chant of Victory, War Chant
+// and Earth Chant learned): a chanter's party chants are cast by the Hive (raid chants, the buffer upkeep), so they count too
+function oreSkillUsed(name, healer, summoner, chanter) { const n = String(name || ''); if (/^Summon \w+ Cubic$/.test(n)) return true; if (healer && /Heal/i.test(n)) return true; if (summoner && /^Summon /.test(n)) return true; if (chanter && /Chant/i.test(n)) return true; return false; }
+/** a Warcryer / Doomcryer (or the doomcryer role): its chants are Hive-cast party buffs */
+function oreChanter() { try { return state.role === 'doomcryer' || [52, 116].includes(num(Me.ClassId)); } catch (e) { return false; } }
 /** SUP76-2026-11-10: the 76+ consumables (supply table key, item id, name) */
 // OWNER 2026-11-10: Holy Water = grocer (no live buylist has 8874 yet: buyAt says "not sold here" if Helvetia lacks it); symbols explicitOnly (drops)
 const SUP76_ITEMS = [{ key: 'holy', id: 8874, name: "Einhasad's Holy Water", src: 'grocer' }, { key: 'bsym', id: 8875, name: 'Battle Symbol', explicitOnly: true }, { key: 'msym', id: 8876, name: 'Magic Symbol', explicitOnly: true }];
 /** SUP76: my learned active skills that eat item id (names) */
 function supItemSkills(id) { const out = []; try { SkillsList.forEach(sk => { if (num(sk.ItemConsumeId) === num(id) && sk.IsActive !== false) out.push(String(sk.Name || sk.Id)); }); } catch (e) { } return out; }
-function oreSkills() { const out = []; let healer = false, summoner = false; try { healer = !!isHealerRole(); summoner = state.role === 'summoner'; } catch (e) { } try { SkillsList.forEach(sk => { if (num(sk.ItemConsumeId) === 3031 && sk.IsActive !== false && oreSkillUsed(sk.Name, healer, summoner)) out.push(String(sk.Name || sk.Id)); }); } catch (e) { } return out; }
+function oreSkills() { const out = []; let healer = false, summoner = false; const chanter = oreChanter(); try { healer = !!isHealerRole(); summoner = state.role === 'summoner'; } catch (e) { } try { SkillsList.forEach(sk => { if (num(sk.ItemConsumeId) === 3031 && sk.IsActive !== false && oreSkillUsed(sk.Name, healer, summoner, chanter)) out.push(String(sk.Name || sk.Id)); }); } catch (e) { } return out; }
 function supplyAmounts() {
   const S = CONFIG.lead.supply;
   const builtin = { soulshots: S.shotsFighter, spiritshots: S.shotsMage, mana: S.manaPotions || 2000, healing: S.healingPotions || 30, soe: S.soe, sor: S.sor, ore: S.oreUsers || 2500, arrows: S.arrows || 5000,
@@ -49966,6 +50899,41 @@ setInterval(() => {
     setTimeout(() => { try { Send.RequestJoinParty(n); } catch (e) { logError('invite', e); } }, 1500);
   });
 }, 10000);
+// GHOSTPARTY-2026-11-27 (owner: "shadeds logs keeps spamming with everyone is in another party"): after the 08:11 L2Swarm start Tank1's window
+// listed NO party while all 7 members still listed Tank1 as their leader (a party his client lost) -> his invites (L2Swarm's own send-party
+// list + mine) got "is a member of another party" over and over, and he waited "for the team" that was in his party all along. The leader with
+// an empty party list whose teammates report "with my leader" for 60 s tells them to leave; the invites then form the party again (max every 5 min).
+const GHOSTP = { since: 0, at: 0, holdMs: 60000, everyMs: 300000 };
+/** { mySize, mates: [{ name, withLeader, fresh }], since, at, nowMs } -> { names, since } : names = the members to send out of the lost party now */
+function ghostPartyDecide(o) {
+  const names = (o.mates || []).filter(m => m.fresh && m.withLeader).map(m => m.name);
+  if (o.mySize > 0 || !names.length) return { names: [], since: 0 };
+  const since = o.since || o.nowMs;
+  if (o.nowMs - since < GHOSTP.holdMs || o.nowMs - (o.at || 0) < GHOSTP.everyMs) return { names: [], since };
+  return { names, since };
+}
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || !isLeader() || handsOffMe()) return;
+    let size = 0; try { PartyList.forEach(() => { size++; }); } catch (e) { }
+    const mates = Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === teamOf(Me.Name) && !benched(n)).map(n => { const lp = livePos[n]; return { name: n, withLeader: !!(lp && lp.withLeader), fresh: !!(lp && now() - lp.at < 8000) }; });
+    const g = ghostPartyDecide({ mySize: size, mates, since: GHOSTP.since, at: GHOSTP.at, nowMs: now() });
+    GHOSTP.since = g.since;
+    if (!g.names.length) return;
+    GHOSTP.at = now(); GHOSTP.since = 0;
+    note(`party: my client shows no party, but ${g.names.join(', ')} still list me as their leader (a party my client lost) — they leave it and I invite them again`, true);
+    App.emit('swarm.party.ghost', { from: Me.Name, names: g.names });
+  } catch (e) { logError('ghost party', e); }
+}, 10000);
+App.on('swarm.party.ghost', (event) => {
+  try {
+    const d = event.data || {}; if (!Array.isArray(d.names) || !d.names.includes(Me.Name) || teamOf(d.from) !== teamOf(Me.Name) || benched()) return;
+    if ((() => { try { return Object.keys(SOH.waits || {}).length > 0; } catch (e) { return false; } })()) return;   // a buff-station visit holds me in the buffer's party
+    note(`party: ${d.from}'s client lost our party — leaving it so ${d.from} can invite me again`, true);
+    try { Send.RequestWithDrawalParty(); } catch (e) { }
+    let n = 0; const iv = setInterval(() => { try { Send.RequestAnswerJoinParty(1); } catch (e) { } if (++n >= 20) SCHED.clear(iv); }, 1500);   // accept the re-invite (L2Swarm's list or mine)
+  } catch (e) { logError('ghost party (member)', e); }
+});
 App.on('swarm.leaderback.invite', (event) => {
   if (event.data.to !== Me.Name || teamOf(event.data.from) !== teamOf(Me.Name)) return;
   let inParty = false; try { PartyList.forEach(() => { inParty = true; }); } catch (e) { }
@@ -52503,6 +53471,10 @@ setInterval(() => {
 }, 1000);
 const raidFocus = { id: 0 };
 const minionOnMate = {};
+/** TANKSWING-2026-12-01: { otherAt (the boss hit a teammate), meHitAt (the boss hit me), agAt (my last Aggression for it), nowMs } -> true = it is
+ *  really on someone else: re-take it now */
+const TANKSWING = { otherMs: 3000, agGapMs: 5000 };
+function raidBossOnOtherNow(o) { return o.nowMs - (o.otherAt || 0) < TANKSWING.otherMs && !(o.nowMs - (o.meHitAt || 0) < TANKSWING.otherMs) && o.nowMs - (o.agAt || 0) >= TANKSWING.agGapMs; }
 const bossOnOther = { at: 0, who: '' };          // the boss hits a teammate who is not the tank                         // minion objId -> { at, prio } (0 = on a healer, 1 = on another non-tank)
 App.on('swarm.attacked', (e) => { try { if (!isLeader() || state.mode !== 'raid') return; const d = e.data; if (!d || d.name === Me.Name) return; const lp = livePos[d.name] || {}; pruneKeys(minionOnMate, 200, (h) => now() - h.at > 60000); minionOnMate[d.attacker] = { at: now(), prio: lp.healer ? 0 : 1 }; { const am = mobById(d.attacker); if (am && state.bossName && String(am.Name) === state.bossName && isRaidBossMob(am)) { bossOnOther.at = now(); bossOnOther.who = d.name; } } } catch (er) { } });
 setInterval(() => {
@@ -53159,7 +54131,7 @@ async function raidDealer(boss) {
     // re-drain only when Frenzy is READY again (reuse 216 s > its 90 s): the old timer re-drained every 108 s while Frenzy was still on
     // cooldown = HP down to 30 % for nothing, then healed back up (2026-10-11 Verfa)
     { const fz = skillNamed('Frenzy'); if (state.role === 'destroyer' && fz && fz.IsReady && now() - state.frenzyLastCast > 20000 && now() - (state.drainFailAt || 0) > 60000 && !state.draining) await drainAndFrenzy(true); }
-    if (Me.HpPercent < 30 && hiveSkillsOn()) for (const n of ['Zealot', 'Frenzy', 'Guts', 'Rage']) { if (n === 'Guts' && crHasBuffNamed('Frenzy')) continue; const k = skillNamed(n); if (k && k.IsReady) { Send.RequestMagicSkillUse(num(k.Id)); await sleep(800); } }   // CLASSROT: Zealot -> Frenzy; Guts only without Frenzy (same slot)
+    if (Me.HpPercent < 30 && hiveSkillsOn()) for (const n of FRENZY_TRIO.concat(['Rage'])) { const k = skillNamed(n); if (k && k.IsReady) { Send.RequestMagicSkillUse(num(k.Id)); await sleep(FRENZY_TRIO_GAP_MS); } }   // FRENZYORDER-2026-11-27 (owner): Zealot, Frenzy AND Guts back to back (was CLASSROT: no Guts over Frenzy)
     if (castOne) { castStats.fightMs += now() - itT0; await sleep(20); }      // CAST LOOP: next cast right away
     else { await sleep(400); castStats.fightMs += now() - itT0; }
   }
@@ -53221,7 +54193,11 @@ async function raidSK(boss) {
     const area = (loose.some(m => dMe(m) < 250) || mins.length >= (tankMinionsJob() ? 1 : 2)) ? tankReady('area') : null;
     if (area) { Send.RequestMagicSkillUse(num(area.Id)); raidEvent(`${Me.Name}: ${area.Name} (${mins.length} minions close${loose.length ? ', ' + loose.length + ' loose' : ''})`); await sleep(Math.max(num(area.HitTime), 400) + 150); }
     // TANK HOLDS AGGRO (user 2026-10-05): the boss is on someone else -> Aggression on it right now, and stay in its face
-    if (now() - bossOnOther.at < 3000) { const ag = tankReady('single'); if (ag) { Send.Action(boss.objId); await sleep(150); Send.RequestMagicSkillUse(num(ag.Id)); note(`raid: boss is on ${bossOnOther.who} — Aggression`); await sleep(Math.max(num(ag.HitTime), 300) + 100); } if (Distance(boss) > 120) { try { Send.MoveBackwardToLocation(Math.round(boss.X), Math.round(boss.Y), Math.round(boss.Z)); } catch (e) { } } }
+    // TANKSWING-2026-12-01 (tester Vykaax: "This raid leader behaviour has returned too. It is not auto attacking, it just stands and spams aggression"
+    // - Spirit of Andras hits the whole party): a boss hit on a teammate set "the boss is on someone else" even when it hit ME too (an area attack),
+    // so every loop cast Aggression + walked into it and the melee swing never landed. Now: only when it did not hit me in those 3 s, and the
+    // Aggression for it at most every 5 s
+    if (raidBossOnOtherNow({ otherAt: bossOnOther.at, meHitAt: num((HITME || {})[num(boss.objId)]), agAt: bossOnOther.agAt || 0, nowMs: now() })) { bossOnOther.agAt = now(); const ag = tankReady('single'); if (ag) { Send.Action(boss.objId); await sleep(150); Send.RequestMagicSkillUse(num(ag.Id)); note(`raid: boss is on ${bossOnOther.who} — Aggression`); await sleep(Math.max(num(ag.HitTime), 300) + 100); } if (Distance(boss) > 120) { try { Send.MoveBackwardToLocation(Math.round(boss.X), Math.round(boss.Y), Math.round(boss.Z)); } catch (e) { } } }
     // LOOSE MINION: Aggression on THAT one (by objId); out of its range (600) I walk to it first — the boss follows me, it is on me
     if (loose.length && now() - bossOnOther.at >= 3000) {
       const lm = loose[0], d = dMe(lm);

@@ -126,9 +126,13 @@ ok(src.includes('(skillPlan.cr.toggles.has(id) && !skillPlan.cr.toggleOff.has(id
 ok(src.includes('combatPlan: (() => { try { return crPublic(); }'), 'swarm_state.combatPlan for the dashboard');
 { const i = src.indexOf('async function drainAndFrenzy('), body = src.slice(i, i + 9000);
   ok(/await cast\(s\.rage, 1000\);\n    \{ const k = skillNamed\('Battle Roar'\); if \(k && k\.IsReady && !crHasBuffNamed\('Bless the Body'\)\)/.test(body), 'Destroyer: Rage (+ Battle Roar only without Bless the Body) BEFORE the drain');
-  const z = body.indexOf('await cast(s.zealot, 1000);'), f = body.indexOf('await cast(s.frenzy, 1000);', z);
-  ok(z > 0 && f > z && body.indexOf("if (!crHasBuffNamed('Frenzy')) { const k = skillNamed('Guts');", f) > f, 'Destroyer: Zealot -> Frenzy, Guts only when Frenzy did not land'); }
-ok(src.includes("for (const n of ['Zealot', 'Frenzy', 'Guts', 'Rage']) { if (n === 'Guts' && crHasBuffNamed('Frenzy')) continue;"), 'raid low-HP burst: Zealot -> Frenzy, no Guts over Frenzy');
+  // FRENZYORDER-2026-11-27 (owner: "its important that the Titans use Zealot, Frenzy and Guts at the same time ... first 1 Low-HP set, then 2 High-HP
+  // set and then Weapon with SA Blessed Body"): replaces the guide's "no Guts over Frenzy"
+  ok(src.includes("const FRENZY_TRIO = ['Zealot', 'Frenzy', 'Guts'], FRENZY_TRIO_GAP_MS = 350;") && body.includes('for (const n of FRENZY_TRIO) { const k = skillNamed(n); if (k && k.IsReady)'), 'Destroyer: Zealot -> Frenzy -> Guts back to back (owner 2026-11-27)'); }
+ok(src.includes("for (const n of FRENZY_TRIO.concat(['Rage'])) { const k = skillNamed(n);") && !src.includes("if (n === 'Guts' && crHasBuffNamed('Frenzy')) continue;"), 'raid low-HP burst: Zealot, Frenzy, Guts (+ Rage), no Guts skip');
+{ const hs = src.slice(src.indexOf('async function hpSwap() {'), src.indexOf('return before;', src.indexOf('async function hpSwap() {')));
+  const iL = hs.indexOf('for (const it of low)'), iH = hs.indexOf('for (const it of high)'), iB = hs.indexOf("frenzyKitItems('btb')");
+  ok(iL > 0 && iH > iL && iB > iH, 'HP swap order (owner 2026-11-27): 1 the Low-HP set, 2 the High-HP set, 3 the Blessed Body weapon'); }
 const idx = fs.readFileSync(path.join(ROOT, 'Dashboard', 'index.html'), 'utf8'), srv = fs.readFileSync(path.join(ROOT, 'Dashboard', 'server.js'), 'utf8');
 ok(idx.includes('<script src="/combatclass.js"></script>') && idx.includes('CombatClassPage.route(kind, arg)') && idx.includes('data-tab="combat"'), 'dashboard: #/combat page, route, Combat tab');
 ok(srv.includes("CLASSROT_HOT = { sig, mod: require('./classrot_api') }") && srv.includes('await classrotApi().handle(req, res, url,'), 'server: /api/classrot (hot-reloaded module)');

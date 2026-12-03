@@ -2,6 +2,34 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.9 (2026-12-03)
+
+- #swarmhive fixes since 1.14.8 (2026-11-25..12-03) - every line says if it is proven in game yet (please give your L2Swarm + SwarmHive version in every report)
+- Seven Signs (not proven): every character signs up with Dawn by default (no list needed, everyone: false in seven_signs.json goes back to the list), raid circuit parties now sign up too (a step at the top of every circuit round in the competition week, at most every 30 min), a member steps aside for its own leader's sign-up, a sign-up that worked is no longer counted as failed when another system message (clan login, zone message) came in during the wait, a fresh install reads the priest when the period is unknown, the 7 Signs page lists everyone not signed up this cycle with the reason
+- Catacombs and necropolises (not proven): always entered through the Gatekeeper Ziggurat, the entry hall is never counted as inside
+- Zaken (not proven): the trip goes .giran -> Giran Harbor -> Zaken Researcher (Pirate's Palace entry, free) instead of the 61k walk and swim, falls back to the old route if that teleport fails, ledges the route does not mark are now seen as drops: everyone jumps, nobody walks back up or is sent to town for the height difference
+- Paniel bridge (not proven): after a fall the route is planned again from where they landed, never back over the same spot (the first fall itself is not prevented)
+- Tower of Insolence (not proven): after the teleport the walk starts at the route point nearest the real landing, no more run round the tower
+- Gates with keys (not proven): the member with a key or Unlock opens a route door when the party's route rules allow it, and says why not when a rule is off
+- Rooms and walls (not proven): with 2+ rooms chosen in a catacomb, a monster in the next room behind a wall is reached by the dungeon's hallways and doors, not a straight walk into the wall, on a team walk a monster in another room that did not hit us is dropped
+- Clumped monsters (not proven): the leader skips a target that would bring more aggressive monsters at once than max(3, team size) and takes one at the edge of the group (only when Hive picks the targets)
+- Raid bosses while hunting (not proven): near a living raid boss the leader fights by script, never with L2Swarm's own combat box, so the boss is never taken, a boss known only by name and level is refused too, a boss that hits us is fled from
+- Raid tank (not proven): no more Aggression spam on bosses that hit everyone (boss on other only when it did not hit me, max every 5 s)
+- Raid circuit (not proven): our own kill stays on the boss page even when a not-found comes right after
+- Town ports and deaths (not proven): no waiting for a dead or far member before .giran, a dead member waits for a res while the team is still in the area (no longer gives up after a minute)
+- Party follow (PROVEN on a team walk): members stay within 200 of the leader while moving
+- Healers (not proven): a heal claim keeps the second healer away only above 50 % HP, the raid tank below 75 % gets both healers
+- Destroyers / Titans (not proven): drain and the aggro wait in main gear, then Low-HP set -> High-HP set -> Blessed Body weapon right before Zealot + Frenzy + Guts back to back, main armor and weapon back at once, a safety net puts main gear back after a drain
+- Frenzy kit (not proven): Buy-what-is-missing uses the Giran luxury shop and sealed gloves / boots with the unseal NPC
+- Runner (not proven): a runner never starts L2Swarm's combat, it only hits back what hits it and carries on with its job (no more hunting in Dragon Valley), an idle runner in Giran buys and reads Recovery scrolls against death penalty, the runner hand-over never takes Frenzy kit pieces or gear worn in the last hour
+- Trades (not proven): adena passed from members to the leader now really goes by the silent trade (adena earned during the trade no longer opens a trade window), a hands-off receiver accepts your own trade-page orders
+- Buffs (not proven): fighter or mage buffs are chosen by the class, not the role word (a Dark Elf Assassin got mage buffs), also at buffer stations and the Newbie Helper
+- Herbs (not proven): herbs within 300 are picked up by the script also where L2Swarm's pickup is off (dungeons): HP / MP herbs when not full, buff herbs always, pickup_rules.json {herbs: false} switches it off
+- Logs: diagnostic logs (assist_diag, caster_stats, positional, sched_top, threadpool) only with debugLogs: true in Scripts\data\log_rotate.json, announcements.log no longer records every combat line, the intent log no longer repeats the same line within 60 s, logs over 5 MB keep their newest 2 MB, per-character logs over 2 MB keep 1 MB, archives kept 3 days, the clean-up runs every 30 min, old hand-over order files in Logs\handover can be cleaned with handoverDays: 10 (OFF by default)
+- Teleports (not proven): a real teleport within 15k of a known landing counts as that place and is learned (no more .giran / .heine loop)
+- Dashboard: red HANDS OFF banner in the header, on the party row and on the character page, header button Log in all (party by party, 5 s apart), Antharas's Lair, Cruma Marshland and Langk Lizardman Dwellings landings on the map again
+- Academy (not proven): groups of 1 tank + 1 healer + 3 nukers with their own class, plan, role, kit and graduation
+
 ## v1.14.8 (2026-11-25)
 
 - #swarmhive fixes since 1.14.7 (2026-11-18..25) - every line says if it is proven in game yet (please give your L2Swarm + SwarmHive version in every report)

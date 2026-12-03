@@ -260,7 +260,7 @@ function f3() {
   g(/if \(charName !== CONFIG\.leader && charName !== Me\.Name\) return;\n[\s\S]{0,500}if \(charName !== Me\.Name && cmd\.startsWith\('!'\) && handsOffMe\(\)\)/, 'handleSay: only orders sent to itself run');
   g(/if \(handsOffWatch\(\)\) return;/, 'the run-switch watch lets go once');
   g(/function requestBuffTurn\(reason, priority\) \{\n  if \(reason !== '!buff' && handsOffMe\(\)\) return;/, 'no automatic rebuff turn');
-  g(/if \(handsOffMe\(\) && !\(HOV\.busy && HOV\.id === id\)\) return 'hands off \(dashboard\)';/, 'hand-overs: busy');
+  g(/if \(handsOffMe\(\) && !\(HOV\.busy && HOV\.id === id\) && !hovOwnerOrderForMe\(id\)\) return 'hands off \(dashboard\)';/, 'hand-overs: busy (only the owner\'s own trade-page order gets through, HOFFHOV-2026-11-27)');
   g(/function reportAttacked\(atkId\) \{[\s\S]{0,200}if \(handsOffMe\(\)\) return;/, 'the party is not called to it');
   ok((src.match(/if \(handsOffMe\(\)\) return;/g) || []).length >= 6, 'F3 gate: self-defence / stop-calm / help / rest / watchdog / buff loops');
   // the App event gate (top of swarm.js): run the real block on a stub App

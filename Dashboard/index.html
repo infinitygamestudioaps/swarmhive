@@ -1438,7 +1438,7 @@ function memberRow(c) {
   // LAYOUT. The warning chips (stuck / not moving / low supplies) live in .wrn, never inside the task text. Empty cells stay EMPTY (no spaces: :empty).
   const tc = window.PartyStatus ? PartyStatus.taskCell(c, { split: true }) : null;
   const taskHtml = (tc && tc.html) || `<div class="task">${statusIcon(c)} ${esc(niceTask(c.task))}${esc(tgt)}</div>`;
-  const warn = ((tc && tc.chips) || '') + low + (window.ResPanel ? ResPanel.rowButton(c) : '');   // RESURRECTION 2026-10-13: a dead member's row -> Resurrect
+  const warn = (window.RunSwitch && RunSwitch.handsOffChip ? RunSwitch.handsOffChip(c.name) : '') + ((tc && tc.chips) || '') + low +(window.ResPanel ? ResPanel.rowButton(c) : '');   // RESURRECTION 2026-10-13: a dead member's row -> Resurrect
   const bdg = (window.ClassPlans ? ClassPlans.memberBadge(c) : '') + ssMark(c.name);
   const eta = window.LevelEta ? LevelEta.shortHtml(c) : '';
   return `<div class="mem2 ${c.dead ? 'dead' : ''} ${live ? '' : 'stale'} ${probs ? 'problem' : ''} ${fighting ? 'fight' : ''}" data-char="${esc(c.name)}" title="Open ${esc(c.name)}">

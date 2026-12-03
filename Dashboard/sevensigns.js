@@ -42,7 +42,7 @@
     let s = $id(SEC); if (s) return s;
     s = document.createElement('section'); s.id = SEC; s.className = 'win s7'; s.hidden = true;
     s.innerHTML = `<div class="s7-head"><h2><img class="gi" src="/icons/icon/accessory_lbracelet_of_dawn.png" alt=""> 7 Signs</h2>
-        <span class="muted s7-intro">Who signs up with the Lords of Dawn by itself. Nobody goes to the Priest of Dawn unless its party or the character is enrolled here; "Sign up now" is your order and works for anyone.</span></div>
+        <span class="muted s7-intro">Who signs up with the Lords of Dawn by itself: <b>every character</b>, in the competition (sign-up) week (owner 2026-11-27; the enroll list only counts if seven_signs.json says "everyone": false). "Sign up now" is your order and works for anyone.</span></div>
       <div class="s7-msg" id="s7Msg" role="status" hidden></div>
       <div class="box" id="s7Period"></div>
       <div class="box" id="s7Set"></div>
@@ -126,11 +126,20 @@
       <div class="muted s7-sub">${st.checkedAt ? `Priest of Dawn read ${h(ago(st.checkedAt))}${st.by ? ' by ' + h(st.by) : ''}${cur.stale ? ' (the period is carried over the Monday change)' : ''}` : 'no Priest of Dawn read yet'} · <b>${dawn}</b> of ${all.length} characters signed up with Dawn this cycle · <b>${enr}</b> enrolled</div>
       <div class="s7-row"><button class="s7-btn gold" data-s7signall="1" ${S7.busy ? 'disabled' : ''} title="send !dawn to every party leader whose party is not fully signed up: each takes his party to the Priest of Dawn in Giran, everyone signs up with the Lords of Dawn, then they go back to what they did">☀ Sign up ALL parties now (to town + Dawn)</button></div>
       ${period === 'validation' ? '<div class="s7-warn">Seal validation period: nobody can sign up until the next change. Only characters signed up in the last competition (on the winning side) may use a Ziggurat now.</div>' : ''}
-      ${period === 'unknown' ? '<div class="s7-warn">The period is not known yet: an enrolled character reads it at the Priest of Dawn, or press Sign up now.</div>' : ''}`;
+      ${period === 'unknown' ? '<div class="s7-warn">The period is not known yet: an enrolled character reads it at the Priest of Dawn, or press Sign up now.</div>' : ''}
+      ${notSignedHtml(d.notSigned, period)}`;
     set.innerHTML = `<div class="s7-row">${sw('data-s7="stones"', d.cfg.contributeStones, d.cfg.contributeStones ? 'Hand in seal stones: on' : 'Hand in seal stones: off', 'competition period: enrolled characters that are signed up give all their seal stones to the Priest of Dawn on a town visit (points for Dawn)')}
       <span class="muted s7-sub">${d.exists ? 'Scripts/data/' + h(d.file) : 'no settings file yet: nobody is enrolled'}</span></div>`;
     pl.innerHTML = (d.parties || []).map(partyHtml).join('') || '<div class="box muted">no parties known (swarm.config.json)</div>';
     if (lg) lg.innerHTML = (d.log || []).length ? `<pre class="s7-pre">${h(d.log.slice().reverse().join('\n'))}</pre>` : '<span class="muted">nothing logged yet</span>';
+  }
+  // SSIGNUP-2026-12-03 (tester Vykaax: "the whole party does not get signed up ... locked out of cata for the week"): every character that is NOT
+  // signed up with Dawn this cycle, at the top, with the reason (the API's notSigned list; competition / unknown period only)
+  function notSignedHtml(list, period) {
+    if (!Array.isArray(list)) return '';
+    if (!list.length) return period === 'competition' ? '<div class="muted s7-sub">☀ Everyone is signed up with the Lords of Dawn this cycle.</div>' : '';
+    const rows = list.slice(0, 200).map(m => `<li><a href="#/char/${encodeURIComponent(m.name)}"><b>${h(m.name)}</b></a> <span class="muted">(party ${h(m.leader)}${m.online ? '' : ', offline'})</span> — ${h(m.why)}</li>`).join('');
+    return `<div class="s7-warn" data-s7notsigned="${list.length}"><b>Not signed up with Dawn this cycle: ${list.length}</b> — the leaders take them to the Priest of Dawn by themselves (raid circuit parties between two bosses); press "Sign up ALL parties now" to do it at once.<ul class="s7-ns">${rows}</ul></div>`;
   }
   function partyHtml(p) {
     const dawn = p.members.filter(m => m.registered === 'dawn').length, enr = p.members.filter(m => m.enrolled).length;

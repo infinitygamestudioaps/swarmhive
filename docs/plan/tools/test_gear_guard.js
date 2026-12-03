@@ -63,7 +63,9 @@ if (M.ammoFor) {
 // supply: bows get arrows (static checks on the host code)
 {
   const sw = src.slice(src.indexOf('function supplyWants('), src.indexOf('function deathPenaltyLevel('));
-  check(/myAmmo\(\)/.test(sw) && /OWNTYPE\.helvetia\.includes/.test(sw) && /S\.arrows/.test(sw), 'supplyWants: arrows / bolts of the worn bow\'s grade (only what Helvetia sells)');
+  // AMMOSHARE-2026-11-22: supplyWants now asks for EVERY arrow / bolt (the leader hands out the ones no NPC sells); the Helvetia rule moved to the BUY
+  // side: an arrow Helvetia does not sell is never bought and never starts a run (supplyTriggers, tested in test_tester_1122b N18)
+  check(/myAmmo\(\)/.test(sw) && /A\.arrows/.test(sw) && /!\(ammoIdSet\(OWNTYPE\.ammo\)\.has\(num\(b\.id\)\) && !OWNTYPE\.helvetia\.includes\(num\(b\.id\)\)\)/.test(src), 'supplyWants: arrows / bolts of the worn bow\'s grade (only what Helvetia sells is BOUGHT)');
   check(/arrows: \d+, arrowsBelow: \d+/.test(src), 'CONFIG.lead.supply.arrows / arrowsBelow');
   const ho = src.slice(src.indexOf('// 3. hand out: one trade per member'), src.indexOf('// 3b. ENCHANTING'));
   check(/myAmmo\(\)/.test(ho) && /arrowsBelow/.test(ho), 'hand-out: the leader keeps his own arrows');

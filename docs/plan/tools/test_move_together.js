@@ -27,7 +27,7 @@ vm.createContext(pc);
 vm.runInContext(SRC.slice(pa, pb) + '\n;globalThis.__M = { MT, mtCfg, mtCum, mtAt, mtProg, mtSig, mtNearest, mtFlat, mtSideStep, mtLadderNext, mtStuckTick, mtResume, mtCut, mtDecide, mtBreath, mtGateLimit, mtSwimDist, mtPullGate, mtCorners };', pc);
 const M = pc.__M;
 {
-  const c = M.mtCfg({}); ok(c.on && c.neverLeave === true && c.maxWaitMs === 60000 && c.leaveMs === 90000 && c.paceGap === 400, 'defaults (owner 2026-10-24 LEADTOGETHER, PACE400 owner 2026-11-12): ON, nobody left behind, pace gap 400 (60 s / 90 s only with mtNeverLeave off)');
+  const c = M.mtCfg({}); ok(c.on && c.neverLeave === true && c.maxWaitMs === 60000 && c.leaveMs === 90000 && c.paceGap === 200, 'defaults (owner 2026-10-24 LEADTOGETHER, CLOSEFOLLOW owner 2026-11-27): ON, nobody left behind, pace gap 200 (60 s / 90 s only with mtNeverLeave off)');
   ok(M.mtCfg({ mtNeverLeave: false }).neverLeave === false, 'mtNeverLeave false = the old 60 s / 90 s go-on rule (only when the owner switches it)');
   ok(!M.mtCfg({ moveTogether: false }).on, 'moveTogether false = off');
   const c2 = M.mtCfg({ mtMaxWaitSec: 5, mtLeaveSec: 99999 }); ok(c2.maxWaitMs === 10000 && c2.leaveMs === 1800000, 'numbers clamped (10..600 s, 20..1800 s)');
@@ -66,7 +66,10 @@ const M = pc.__M;
     const ns = D({ members: [mm({ name: 'B', reached: 2, stuck: { stage: 'around', since: 100000 - 600000 } }), mm({ name: 'C' })] });
     ok(ns.act === 'wait' && !ns.leave.length, 'default: stuck 10 min -> the leader waits, nobody is left behind');
     ok(D({ phase: 'leg', gate: 4, leaderProg: 3500, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'pace', 'default pace: 500 behind the leader -> the leader slows down (one dot)');
-    ok(D({ phase: 'leg', gate: 4, leaderProg: 3300, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'go', 'PACE400-2026-11-12 (owner): 300 behind -> the leader walks on (no stop every few steps)'); }
+    // CLOSEFOLLOW-2026-11-27 (owner: "follow closely like 100-200 range max when moving") replaces PACE400-2026-11-12 (400)
+    ok(D({ phase: 'leg', gate: 4, leaderProg: 3300, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'pace', 'CLOSEFOLLOW-2026-11-27 (owner): 300 behind -> the leader slows down (100-200 max)');
+    ok(D({ phase: 'leg', gate: 4, leaderProg: 3150, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'go', 'CLOSEFOLLOW: 150 behind -> the leader walks on');
+    ok(D({ phase: 'leg', gate: 4, leaderProg: 3180, pacing: true, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'pace' && D({ phase: 'leg', gate: 4, leaderProg: 3140, pacing: true, members: [mm({ name: 'B', reached: 3, prog: 3000 })] }).act === 'go', 'CLOSEFOLLOW: while paused the leader goes on only when everyone is within 150 (no stop / go every second)'); }
   const DO = (o) => D(Object.assign({ cfg: M.mtCfg({ mtNeverLeave: false, mtPaceGap: 600 }) }, o));   // the old rule, switched on by a party
   const mw = DO({ since: 100000 - 61000, members: [mm({ name: 'B', reached: 2, d: 900 })] });
   ok(mw.act === 'go' && mw.trail.includes('B') && /still walking/.test(mw.line), 'max wait (60 s) ran out for a member that IS walking: go on, it trails on the same points');
@@ -218,7 +221,8 @@ const line = (n, y) => Array.from({ length: n }, (_, k) => ({ x: k * 1000, y: y 
       const g = L.ctx.state.mt ? L.ctx.state.mt.i : -1;
       ['A', 'B', 'C'].forEach(n => { const m = S.wins[n].H.memberRoute; if (m.id && m.mt && m.my > m.gate) ahead++; });
       if (g !== lastGate && lastGate >= 1 && L.ctx.state.mt && L.ctx.state.mt.phase === 'leg') {   // the leader just left waypoint lastGate: everyone must have been there
-        ['A', 'B', 'C'].forEach(n => { const W = S.wins[n]; const P0 = pts[lastGate]; if (W.H.memberRoute.my < lastGate && Math.hypot(W.me.X - P0.x, W.me.Y - P0.y) > 210) early.push(`${n}@${lastGate}(my ${W.H.memberRoute.my})`); });
+        // CLOSEFOLLOW-2026-11-27 (owner: "follow closely like 100-200 range max"): right behind the leader (within 200 + a step) counts as there
+        ['A', 'B', 'C'].forEach(n => { const W = S.wins[n]; const P0 = pts[lastGate]; if (W.H.memberRoute.my < lastGate && Math.hypot(W.me.X - P0.x, W.me.Y - P0.y) > 210 && Math.hypot(W.me.X - L.me.X, W.me.Y - L.me.Y) > 260) early.push(`${n}@${lastGate}(my ${W.H.memberRoute.my})`); });
       }
       lastGate = g;
     };

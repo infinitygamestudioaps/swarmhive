@@ -212,7 +212,8 @@ async function callIn(runner, clock, world, name, code, maxMs, stepMs) {
 const inCtx = (runner, name, code) => { try { return vm.runInContext(code, ctxOf(runner, name)); } catch (e) { return 'ERR ' + e.message; } };
 // the gatekeeper menu is client NpcString ids; Scripts/data/npc_strings.json is generated from YOUR L2Swarm's base.db (SETUP) and is not in
 // the public package: then the sim reads the few strings it needs from its overlay
-const seedStrings = (overlay) => { if (fs.existsSync(path.join(ROOT, 'Scripts', 'data', 'npc_strings.json'))) return; const d = path.join(overlay, 'Scripts', 'data'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'npc_strings.json'), JSON.stringify({ 1010118: "Breka's Stronghold", 1010005: 'The Town of Gludio', 1010021: 'Giran Harbor' })); };
+const seedStrings = (overlay) => { T1.seedRoster(overlay);   // SIMROSTER-2026-11-25: the scenario party, not the live roster (see test_brain_host.js)
+  if (fs.existsSync(path.join(ROOT, 'Scripts', 'data', 'npc_strings.json'))) return; const d = path.join(overlay, 'Scripts', 'data'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'npc_strings.json'), JSON.stringify({ 1010118: "Breka's Stronghold", 1010005: 'The Town of Gludio', 1010021: 'Giran Harbor' })); };
 const readOv = (overlay, rel) => { try { return fs.readFileSync(path.join(overlay, rel), 'utf8'); } catch (e) { return null; } };
 const sayAll = (world, from, text) => world.partyChat(from, text);
 

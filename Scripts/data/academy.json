@@ -75,6 +75,25 @@
         "shots": true
       }
     ],
+    "_tank": "ACADMIX-2026-11-25: the tank's own kits (<set>_tank wins over <set> for the tank; the healer uses the mage kits): soulshots instead of spiritshots, heavy armor + one-handed sword + shield (Common Items, Giran armor / weapon merchants)",
+    "start_tank": [
+      { "id": 1835, "name": "Soulshot (No Grade)", "count": 5000, "npc": "Helvetia", "shots": true }
+    ],
+    "level18_tank": [
+      { "id": 25, "name": "Piece Bone Breastplate", "count": 1, "equip": true },
+      { "id": 32, "name": "Piece Bone Gaiters", "count": 1, "equip": true },
+      { "id": 44, "name": "Leather Helmet", "count": 1, "equip": true }
+    ],
+    "level20_tank": [
+      { "id": 12059, "name": "Common Item - Brigandine", "count": 1, "equip": true },
+      { "id": 12060, "name": "Common Item - Brigandine Gaiters", "count": 1, "equip": true },
+      { "id": 12064, "name": "Common Item - Brigandine Helmet", "count": 1, "equip": true },
+      { "id": 12061, "name": "Common Item - Brigandine Gauntlet", "count": 1, "equip": true },
+      { "id": 12062, "name": "Common Item - Brigandine Boots", "count": 1, "equip": true },
+      { "id": 12063, "name": "Common Item - Brigandine Shield", "count": 1, "equip": true },
+      { "id": 11714, "name": "Common Item - Sword of Revolution", "count": 1, "equip": true },
+      { "id": 1463, "name": "Soulshot (D-Grade)", "count": 10000, "npc": "Helvetia", "shots": true }
+    ],
     "_level20": "ACADROUTE-2026-11-01: a piece with equip is skipped when the worn piece of that slot is as good (the free shadow robe set from the guide's armor coupon); the weapon + the D spiritshots are still bought",
     "level20": [
       {
@@ -217,6 +236,14 @@
   "groups": {
     "on": true,
     "size": 5,
-    "_about": "ACADGROUP-2026-11-02 (owner: \"Yes do 4 groups\"): fixed groups of 5 by login number (mylogin82-5, mylogin87-10, ...), the lowest login leads; one academy plan per group (Dashboard/academy_logic.js academyGroups / academyGroupPlanSteps)"
+    "_about": "ACADGROUP-2026-11-02 (owner: \"Yes do 4 groups\"): fixed groups of 5 by login number (mylogin82-5, mylogin87-10, ...), the lowest login leads; one academy plan per group (Dashboard/academy_logic.js academyGroups / academyGroupPlanSteps)",
+    "_slots": "ACADMIX-2026-11-25 (owner: \"academy toons keep dying. So maybe next batch should be 1 tank, 1 healer, 3 nukers\" -> \"yes to all\"): the class of each place in a group by login order (place 1 = lowest login = the leader). Used when an account makes its NEXT character; the running generation keeps its class. Tank = Dark Fighter 31 -> Palus Knight 32 -> Shillien Knight 33, healer = Dark Mystic 38 -> Shillien Oracle 42 -> Shillien Elder 43. A mixed group skips quest 412 (mage-only path quest). Remove 'slots' = all nukers again.",
+    "slots": [
+      { "role": "tank", "race": 2, "classId": 31, "classPlan": [32, 33] },
+      { "role": "healer", "race": 2, "classId": 38, "classPlan": [42, 43] },
+      { "role": "nuker", "race": 2, "classId": 38, "classPlan": [39, 40] },
+      { "role": "nuker", "race": 2, "classId": 38, "classPlan": [39, 40] },
+      { "role": "nuker", "race": 2, "classId": 38, "classPlan": [39, 40] }
+    ]
   }
 }

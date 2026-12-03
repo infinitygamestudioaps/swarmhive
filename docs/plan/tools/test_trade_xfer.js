@@ -84,7 +84,9 @@ const G = new Function('num', fn('gdBestOffer') + '\n' + fn('gdPickOffers') + '\
   const xhRun = new Function('env', 'with (env) { ' + xh + '; return xferHost(); }');
   check(xhRun(env) === null, 'an old host without TransferItems: xferHost() = null (falls back)');
   check(typeof xhRun(Object.assign({}, env, { TransferItems: () => true })) === 'function', 'a 3.11.3+ host with TransferItems: used');
-  check(/const reach = await tradeApproach\(/.test(between('if (xferHost()) {', 'System message 142')) && /reach\.ok \? await xferGive\(/.test(gi), 'hidden trade only after tradeApproach says within reach (trade.md R2: never through a wall)');
+  // SILENTFUND-2026-12-03: the attempt moved into tryXfer (also retried by the window loop once within reach) - still only after tradeApproach says ok
+  check(/const reach = reachOk \? \{ ok: true \} : await tradeApproach\(/.test(gi) && /if \(!reach\.ok\) return null;[^\n]*\n\s*xferTried = true;\s*const xr = await xferGive\(/.test(gi)
+    && /if \(!reach\.ok\) \{ reachWhy = reach\.why;[^\n]*continue; \}\s*reachWhy = ''; \}\s*\{ const xd = await tryXfer\(true\); if \(xd\) return xd; \}/.test(gi), 'hidden trade only after tradeApproach says within reach (trade.md R2: never through a wall)');
   check(/if \(!movedAny\(\) && d\.receiverAccountId\) \{\s*try \{ r = fn\(String\(d\.receiverAccountId\), args\); how = 'account id'; \}/.test(xg), 'a refused call is tried once by account id, never a second call after something moved (no double give)');
   check(/d\.items = xr\.left; chk = d\.items;/.test(gi) && /xferAll = true; endOk = true;/.test(gi), 'what the transfer did not move goes through the trade window; all moved = done without a window');
   check(/const end = \{ giver: Me\.Name, tok, ok: endOk, xfer: xferAll, receiver: String\(d\.receiver\) \}[^\n]*if \(to\) App\.emitTo\(to, 'swarm\.trade\.end', end\); else App\.emit\('swarm\.trade\.end', end\)/.test(gi) && /if \(d\.xfer && d\.ok && d\.giver\)/.test(src) && /XFER\.doneFrom\[String\(d\.giver\)\]/.test(fn('receiveItems')), 'the receiver\'s waiting session ends when the giver moved everything hidden'); }

@@ -80,7 +80,9 @@ function partyMembers(ctx, T, cfg, states, names) {
     const res = BL.rkResolve(token || 'auto', classId, T);
     const kind = String(s.roleKind || BL.rkKindOf(token) || res.kind || '');
     const style = String(s.roleStyle || res.style || BL.rkStyleOfClass(T, classId) || '');
-    const caster = BL.ROLE_RE.caster.test(token) || ['healer', 'nuker', 'summoner'].includes(kind) || (kind === 'buffer' && style === 'caster');
+    // ASSASSINBUFF-2026-12-03: the CLASS decides fighter / mage (class_tree.json type), the role word only for an unknown class - like the bots (rkMemberCaster)
+    const clsType = classId != null && T && T.classes && T.classes[String(classId)] ? String(T.classes[String(classId)].type || '') : '';
+    const caster = clsType === 'mystic' ? true : clsType === 'fighter' ? false : (BL.ROLE_RE.caster.test(token) || ['healer', 'nuker', 'summoner'].includes(kind) || (kind === 'buffer' && style === 'caster'));
     const tank = BL.ROLE_RE.tank.test(token) || kind === 'tank';
     const cls = s.cls || (classId != null && T && T.classes[String(classId)] ? T.classes[String(classId)].name : '');
     return { name: n, classId, cls, level: s.level != null ? Number(s.level) : null, role: token, kind, style, caster, tank,

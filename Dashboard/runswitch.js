@@ -59,8 +59,8 @@
   }
   function charBlock(name) {
     const p = partyOfChar(name);
-    if (!p) return handsOffBlock(name);
-    if (handsOffOn(name)) return `<span class="runc"><span class="runct runhoq" title="${E(HOFF_EXPLAIN)}">${p.leader === name ? 'party Start / Stop' : 'Stop / Start'} hidden — Hands off is on: Hive does not run ${E(name)}${p.leader === name ? ' (use the party card for the party)' : ' (party ' + E(p.leader) + ' goes on without it)'}; switch Hands off OFF first</span></span>${handsOffBlock(name)}`;   // HOFFRACE-2026-10-27: no "■ Stop · party running" next to "Hands off: ON"
+    if (!p) return handsOffBanner(name) + handsOffBlock(name);
+    if (handsOffOn(name)) return `${handsOffBanner(name)}<span class="runc"><span class="runct runhoq" title="${E(HOFF_EXPLAIN)}">${p.leader === name ? 'party Start / Stop' : 'Stop / Start'} hidden — Hands off is on: Hive does not run ${E(name)}${p.leader === name ? ' (use the party card for the party)' : ' (party ' + E(p.leader) + ' goes on without it)'}; switch Hands off OFF first</span></span>${handsOffBlock(name)}`;   // HOFFRACE-2026-10-27: no "■ Stop · party running" next to "Hands off: ON"
     if (p.leader === name) return `<span class="runc">${partyButton(name)}<span class="runct">${p.on ? 'party running' : 'party stopped'}${(p.members || []).length > 1 ? ' (leads ' + (p.members.length) + ')' : ''}</span></span>${handsOffBlock(name)}`;
     const d = data(), own = d && d.chars ? d.chars[name] : null, held = !!(own && own.on === false);
     const btn = held
@@ -68,12 +68,32 @@
       : `<button class="runsw on" data-runsw="char" data-name="${E(name)}" data-on="0" title="Stop only ${E(name)}: it stands still, the party goes on without it">■ Stop</button>`;
     return `<span class="runc">${btn}<span class="runct">${held ? 'stopped on its own' : 'party ' + E(p.leader) + (p.on ? ' running' : ' stopped')}</span></span>${handsOffBlock(name)}`;
   }
+  // HOFFSHOW-2026-11-27 (owner: Dagger1 stood idle for 12 days under a forgotten Hands off - "Make sure that it shows HANDS OFF some where
+  // CLEAR so we can see it"): a red HANDS OFF banner in the header on every page naming each hands-off character (a link to its page), a red
+  // HANDS OFF chip on its party-card row and a red banner on its character page
+  const hoffNames = (d) => d && d.handsOff && typeof d.handsOff === 'object' ? Object.keys(d.handsOff).filter(n => d.handsOff[n]).sort() : [];
+  const hoffSince = (h) => h && h.at ? ' since ' + new Date(h.at).toLocaleString() : '';
+  function handsOffHeader(d) {
+    const ns = hoffNames(d); if (!ns.length) return '';
+    return `<span class="hoffbar" title="Hive does nothing for these characters (no hunting, runner trips, supplies, trades, party orders) until Hands off is switched OFF on the character page">✋ HANDS OFF: ${ns.map(n => `<a href="#/char/${encodeURIComponent(n)}" title="${E(n + hoffSince(d.handsOff[n]) + (d.handsOff[n].by ? ' by ' + d.handsOff[n].by : ''))}">${E(n)}</a>`).join(', ')}</span>`;
+  }
+  function handsOffChip(name) {
+    const d = data(); if (!handsOffOn(name)) return '';
+    return `<span class="chip hoffchip" title="${E('Hands off' + hoffSince(d.handsOff[name]) + ': Hive does nothing for ' + name + ' until you switch it OFF on the character page')}">✋ HANDS OFF</span>`;
+  }
+  function handsOffBanner(name) {
+    const d = data(); if (!handsOffOn(name)) return '';
+    return `<div class="hoffbig">✋ HANDS OFF${E(hoffSince(d.handsOff[name]))} — Hive does nothing for ${E(name)} (no hunting, runner trips, supplies, trades, party orders). Switch Hands off OFF below to give it back to the Hive.</div>`;
+  }
   /** header: Start all / Stop all + how many parties run */
   function paintHeader() {
     const el = document.getElementById('runAll'); if (!el) return;
     const d = data(); if (!d) { el.innerHTML = ''; return; }
     const n = (d.parties || []).length, on = (d.parties || []).filter(p => p.on).length;
-    const html = `<button class="runsw off sm" data-runsw="all" data-on="1" title="Switch every party on and start its activity">▶ Start all</button><button class="runsw on sm" data-runsw="all" data-on="0" title="Stop every party: nothing happens on its own until Start">■ Stop all</button><span class="runct">${on}/${n} ${n === 1 ? 'party' : 'parties'} running</span>`;
+    // LOGINALL-2026-11-26 (owner: "why is the bots not logging in? There is no button to log all in automatically?" -> "Yes add the button"):
+    // one button = the command centre's @login to all parties (party by party, leader first, never two logins closer than the login gap; an
+    // account L2Swarm already has open is never opened twice)
+    const html = handsOffHeader(d) + `<button class="runsw off sm" data-loginall="1" title="Log every character in that is not in the game (party by party, leader first, one at a time)">⏻ Log in all</button><button class="runsw off sm" data-runsw="all" data-on="1" title="Switch every party on and start its activity">▶ Start all</button><button class="runsw on sm" data-runsw="all" data-on="0" title="Stop every party: nothing happens on its own until Start">■ Stop all</button><span class="runct">${on}/${n} ${n === 1 ? 'party' : 'parties'} running</span>`;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -137,7 +157,29 @@
       try { document.dispatchEvent(new CustomEvent('runswitch', { detail: r.state })); } catch (e) { }
     } finally { BUSY = false; }
   }
+  /** LOGINALL-2026-11-26: who would be logged in (dry run), ask, then start the logins (they run on the server; the button does not wait) */
+  async function loginAll(btn) {
+    if (BUSY) return; BUSY = true;
+    try {
+      const dry = await call('/api/command', { method: 'POST', body: JSON.stringify({ cmd: '@login', target: 'all', dryRun: true }) });
+      if (!dry || dry.error || !Array.isArray(dry.sends)) { uiError((dry && dry.error) || 'no answer from the dashboard server', 'Log in all'); return; }
+      const off = dry.sends.filter(s => !s.online), onl = dry.sends.length - off.length;
+      if (!off.length) { uiAlert({ title: 'Everyone is in the game', body: [uiP(`All ${dry.sends.length} characters report in right now - nothing to log in.`)] }); return; }
+      const gapS = 8, mins = Math.max(1, Math.ceil(off.length * gapS / 60));
+      const ok = await uiConfirm({ title: `Log in ${off.length} character${off.length === 1 ? '' : 's'}?`,
+        body: [uiP('Not in the game right now (in this order: party by party, the leader first):'), uiList(off.map(s => s.to)),
+          uiNote(`One login at a time, at least 5 s apart (about ${mins} min in all). ${onl} already in the game are left alone - an account L2Swarm has open is never opened twice. L2Swarm must be running.`)],
+        confirmText: '⏻ Log in all', cancelText: 'Cancel' });
+      if (!ok) return;
+      btn.disabled = true; btn.textContent = '⏻ Logging in…';
+      call('/api/command', { method: 'POST', body: JSON.stringify({ cmd: '@login', target: 'all', confirm: true, by: 'dashboard Log in all' }) })
+        .then(r => { if (r && r.error) uiError(r.error, 'Log in all'); }).catch(() => { }).finally(() => { btn.disabled = false; btn.textContent = '⏻ Log in all'; });
+      uiAlert({ title: 'Logging in', body: [uiP(`${off.length} logins started, one at a time. The party cards turn live as each character comes in.`)] });
+    } finally { BUSY = false; }
+  }
   document.addEventListener('click', (e) => {   // HOLD-2026-11-04: one click, no dialog - "!hold" / "!hold off" to the whole party
+    const la = e.target.closest('[data-loginall]');
+    if (la) { e.stopPropagation(); e.preventDefault(); loginAll(la); return; }
     const hb = e.target.closest('[data-holdsw]');
     if (hb) { e.stopPropagation(); e.preventDefault(); const on = hb.dataset.on === '1', leader = hb.dataset.holdsw;
       hb.disabled = true; hb.textContent = on ? '✋ HOLD ON' : '✋ HOLD';
@@ -148,5 +190,5 @@
     e.stopPropagation(); e.preventDefault();
     toggle(b.dataset.runsw, b.dataset.name || '', b.dataset.on === '1');
   }, true);
-  window.RunSwitch = { partyButton, partyLine, charBlock, paintHeader, data };
+  window.RunSwitch = { partyButton, partyLine, charBlock, paintHeader, data, loginAll, handsOffChip, handsOffBanner };
 })();

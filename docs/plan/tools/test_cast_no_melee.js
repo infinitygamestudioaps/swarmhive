@@ -16,7 +16,7 @@ ok(/CASTNOMELEE-2026-11-15/.test(preBody), 'srvAttackPre carries the CASTNOMELEE
 ok(/function mageMember\(\) \{ try \{ return !isLeader\(\) && \/MAGE\/i\.test\(String\(Me\.ClassType\)\); \}/.test(SRC), 'mageMember = a mage-class member, never the leader');
 ok(/if \(mageMember\(\)\) \{ if \(!Target/.test(preBody), 'the gate is for mage members');
 // self-defence + help never start L2Swarm combat for a mage member (its skills are off there = melee)
-ok(/const how0 = mageMember\(\) && !hiveOwnCombat\(\) \? 'script' : defendHow\(/.test(SRC) && /const how = memberDefendHow\(\{ member: memberNoCombat\(\)/.test(SRC), 'self-defence: a mage member always takes the script way (select, cast loop; MEMBERNOCOMBAT on top)');
+ok(/const how0 = mageMember\(\) && !hiveOwnCombat\(\) \? 'script' : defendHow\(/.test(SRC) && /const how = runnerDefendHow\(runnerMe && !runnerOwnerFight\(\), memberDefendHow\(\{ member: memberNoCombat\(\)/.test(SRC) /* RUNNERNOFIGHT-2026-12-03 wraps it (runner = script only) */, 'self-defence: a mage member always takes the script way (select, cast loop; MEMBERNOCOMBAT on top)');
 ok(/else if \(\(mageMember\(\) && !hiveOwnCombat\(\)\) \|\| memberNoCombat\(\) \|\| defendHow\(\{ stopped: stopCalmStopped\(\), ownCombat: hiveOwnCombat\(\), recHold: recHold\(\), dist: 0 \}\) === 'script'\)/.test(SRC), 'help: a mage member always takes the script way (+ MEMBERNOCOMBAT 2026-11-17)');
 ok(/num\(Target\.objId\) !== num\(o\)\) Send\.Action\(o\); return false;/.test(preBody), 'the gate selects only when not selected yet and returns false (no Send.Attack)');
 const sa = SRC.indexOf('function srvAttack(id)');

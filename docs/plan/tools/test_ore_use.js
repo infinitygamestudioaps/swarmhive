@@ -6,7 +6,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 const m = src.match(/function oreSkillUsed\([^)]*\) \{[^\n]*\}/);
 ok(!!m, 'oreSkillUsed exists');
 const oreSkillUsed = m ? new Function(m[0] + '; return oreSkillUsed;')() : () => true;
-ok(src.includes('oreSkillUsed(sk.Name, healer, summoner)'), 'oreSkills filters with oreSkillUsed');
+ok(src.includes('oreSkillUsed(sk.Name, healer, summoner, chanter)'), 'oreSkills filters with oreSkillUsed');
+// CHANTORE-2026-11-27 (owner: "Chanter1 should have spirit ores for casting COV"): a Warcryer / Doomcryer's chants count; anyone else's never
+ok(oreSkillUsed('Chant of Victory', false, false, true) && oreSkillUsed('War Chant', false, false, true) && oreSkillUsed('Earth Chant', false, false, true), 'chanter: Chant of Victory / War Chant / Earth Chant');
+ok(!oreSkillUsed('Erase', false, false, true) && !oreSkillUsed('Summon Kat the Cat', false, false, true), 'chanter: only chants, nothing else');
+ok(/function oreChanter\(\) \{[^\n]*state\.role === 'doomcryer' \|\| \[52, 116\]\.includes\(num\(Me\.ClassId\)\)/.test(src), 'chanter = doomcryer role or Warcryer 52 / Doomcryer 116');
 // wizards / fighters: nothing
 ['Summon Kat the Cat', 'Summon Mew the Cat', 'Summon Boxer the Unicorn', 'Summon Shadow', 'Mana Regeneration', 'Erase', 'Turn Undead', 'Soul Gathering', 'War Chant', 'Earth Chant']
   .forEach(n => ok(!oreSkillUsed(n, false, false), `${n}: no ore for a non-healer non-summoner`));

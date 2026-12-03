@@ -122,6 +122,7 @@ const P = (n, x, extra) => Object.assign({ Name: n, X: x, Y: 2, Z: 3, IsDead: fa
         HEALER_ROLES: /bishop|healer|saint/, ROLE_RE: { tank: /^sk$|tank/ }, RES: { claims: {} }, isHealerRole: () => false, resMeBusy: () => false,
         resKit: () => ({ skill: null, mass: null, sor: 0, sorId: 0, bsor: 0, bsorId: 0 }), teamNames: () => ['Me'].concat(live.map(o => o.Name)),
         resIsDead: (dead) => !!dead, resRowDeadSince: () => 0,   // STALEDEAD (2026-11): resGather asks the dead rule
+        resDeathNote: () => { }, resLoopCount: () => 0, resFoesAt: () => 0,   // RESLOOP-2026-11-22: death-loop count + monsters at the body (tested in test_tester_1122b)
         partyRows: () => { snapCalls++; return rows; } }), ['resGather']);
       return { g: c.resGather(), cnt, snapCalls };
     };

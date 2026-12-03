@@ -175,11 +175,39 @@ function academyApplyMoves(cfg, moves) {
   (moves || []).forEach(m => { const a = (j.accounts || []).find(x => x && x.character === m.name); if (a && String(a.party || a.character) !== m.to) { changed.push(`${m.name}: party ${a.party || a.character} -> ${m.to}`); a.party = m.to; } });
   return { cfg: j, changed };
 }
+// ACADMIX-2026-11-25 (owner: "academy toons keep dying. So maybe next batch should be 1 tank, 1 healer, 3 nukers to avoid death and now have
+// healing" -> "Do all 3 and yes to all"): academy.json groups.slots = the class of each place in a group, by login order (place 1 = the lowest
+// login = the group leader). A slot { role, classId, classPlan, race } is used when the account makes its NEXT character (the running generation
+// keeps its class); no slots = every member is the academy mage (academy.json classId / classPlan / role).
+const SLOT_ROLE_RE = /^(nuker|healer|tank)$/;
+/** academy.json groups.slots -> clean list [{ role, race, classId, classPlan }] (bad entries = the academy mage) */
+function academySlots(cfg) {
+  const C = academyCfg(cfg), L = C.groups && Array.isArray(C.groups.slots) ? C.groups.slots : [];
+  return L.slice(0, 9).map(s => {
+    const o = s && typeof s === 'object' ? s : {}, role = SLOT_ROLE_RE.test(String(o.role)) ? String(o.role) : String(C.role || 'nuker');
+    const cid = Number.isInteger(Number(o.classId)) && Number(o.classId) >= 0 ? Number(o.classId) : Number(C.classId);
+    const plan = Array.isArray(o.classPlan) && o.classPlan.length && o.classPlan.every(x => Number.isInteger(Number(x))) ? o.classPlan.map(Number) : (C.classPlan || []).slice();
+    return { role, race: Number.isInteger(Number(o.race)) ? Number(o.race) : Number(C.race), classId: cid, classPlan: plan };
+  });
+}
+/** does the group have a non-nuker place (a tank / healer)? */
+function academyMixed(cfg) { return academySlots(cfg).some(s => s.role !== 'nuker'); }
+/** the class an account's next academy character gets -> { role, race, classId, classPlan, place } (place -1 = not in a group / no slots) */
+function academySlot(cfg, accounts, login) {
+  const C = academyCfg(cfg), base = { role: String(C.role || 'nuker'), race: Number(C.race), classId: Number(C.classId), classPlan: (C.classPlan || []).slice(), place: -1 };
+  const slots = academySlots(C); if (!slots.length || !C.groups.on) return base;
+  const g = academyGroupOf(accounts, login, C.groups.size); if (!g) return base;
+  const i = g.logins.findIndex(l => String(l).toLowerCase() === String(login || '').toLowerCase());
+  return slots[i] ? Object.assign({}, slots[i], { place: i }) : Object.assign(base, { place: i });
+}
 /** the group plan: the academy route, the 35-40 room = the group's own Cruma Tower floor-1 room (academy.json spots.to40Rooms[index]) */
 function academyGroupPlanSteps(cfg, gi) {
   const C = academyCfg(cfg), rooms = Array.isArray(C.spots.to40Rooms) ? C.spots.to40Rooms.filter(r => /^[a-z0-9-]{3,60}$/.test(String(r))) : [];
   const own = rooms.length ? rooms[gi % rooms.length] : null;
-  return academyPlanSteps(cfg).map(s => {
+  // ACADMIX-2026-11-25: quest 412 Path Of The Dark Wizard is a mystic-only path quest run as ONE party quest - a mixed group (tank / healer) skips
+  // it (the class change at 20 is the board's; the step failed for every group anyway, e.g. group 3: 4 rounds of 45 min)
+  const mixed = academyMixed(C);
+  return academyPlanSteps(cfg).filter(s => !(mixed && s.id === 'acq412')).map(s => {
     // ROOMS3040-2026-11-03 (owner: "in Cruma tower we have defined all rooms to hunt in"): the 30-35 step takes the group's own room too
     if ((s.id === 'aclv40' || s.id === 'aclv35') && own && s.spot && s.spot.kind === 'rooms') return Object.assign({}, s, { spot: Object.assign({}, s.spot, { roomId: own, roomIds: [own], order: 'nearest' }), note: `the group's own room ${own}` });
     return s;
@@ -286,6 +314,6 @@ function academyFundTarget(cfg, charTarget) {
   return Number(academyCfg(cfg).funds.target) || 0;
 }
 
-const API = { DEF, NAME_RE, academyCfg, academyName, academyNames, academyPlanSteps, academyPlan, loginNo, academyGroupReady, academyGroups, academyGroupOf, academyGroupMoves, academyGroupSync, academyApplyMoves, academyGroupPlanSteps, createFailInfo, xmlSetSelected, xmlSelected, xmlEnsureScript, academyDecide, academyDeleteList, academyStuckCreate, academyRetryName, academyFundTarget };
+const API = { DEF, NAME_RE, academyCfg, academyName, academyNames, academyPlanSteps, academyPlan, loginNo, academyGroupReady, academyGroups, academyGroupOf, academyGroupMoves, academyGroupSync, academyApplyMoves, academyGroupPlanSteps, academySlots, academyMixed, academySlot, createFailInfo, xmlSetSelected, xmlSelected, xmlEnsureScript, academyDecide, academyDeleteList, academyStuckCreate, academyRetryName, academyFundTarget };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (typeof window !== 'undefined') window.AcademyLogic = API;

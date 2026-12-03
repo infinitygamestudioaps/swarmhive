@@ -24,7 +24,7 @@ ok(/SAJUNK-2[^\n]*/.test(src) && src.includes("if (Number(b.enchant) > 0 || (gi 
 // POWERLEVEL-2026-11-03: the power-level healer's own trip (spot.plHeal) ignores only ITS leveling stop; leadPaused / run off still end it
 ok(/const stale = \(where\) => \{ if \(\(?autoLvl\.stop(?: && !\(spot && spot\.plHeal\)\))? \|\| leadPaused\(\) \|\| !runOnOrCollector\(\)\)/.test(src), 'STOPTRIP: the trip ends at the next step after Stop');
 ok(src.includes("if (stale('before the way in')) return false;"), 'STOPTRIP: checked before the dungeon / room way in');
-ok(src.includes("globalThis.__spotTripAt = now();") && src.includes("pstEnd('travel'); globalThis.__spotTripAt = 0;") && src.includes('(globalThis.__spotTripAt && now() - globalThis.__spotTripAt < 1800000)'), 'STOPTRIP: no automatic supply run starts during a spot trip');
+ok(src.includes("globalThis.__spotTripAt = now();") && src.includes("pstEnd('travel'); globalThis.__spotTripAt = 0;") && /const tripAgo = globalThis\.__spotTripAt \? now\(\) - globalThis\.__spotTripAt : 1e12;[\s\S]{0,300}tripAgo < 1800000 \?[\s\S]{0,900}if \(busyWhy\) return wait\(busyWhy\);/.test(src)   /* SUPWHY-2026-11-25: same 30 min hold, now with a reason */, 'STOPTRIP: no automatic supply run starts during a spot trip');
 // STOPWALK-2026-11-04 added a 4th check ('on the way to the grocer'); the three original ones must stay
 ok((src.match(/if \(supStopped\('/g) || []).length >= 3 && ['after the Giran regroup', 'before the grocer', 'before the hand-out'].every(w => src.includes(`if (supStopped('${w}')) return 'stopped';`)),'STOPTRIP: the supply run stops after the Giran regroup, before the grocer, before the hand-out');
 

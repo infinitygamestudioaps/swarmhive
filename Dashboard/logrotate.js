@@ -10,9 +10,22 @@
 //   * archives older than archiveDays and dialog page dumps older than htmlDays are deleted (KEEP_HTML pages are kept: a tool reads them).
 //   * never anything outside Logs/. Settings: Scripts/data/log_rotate.json { on, maxMb, keepMb, archiveDays, htmlDays }.
 //   GET /api/logrotate (key checked inside): { last: { at, freedMb, totalMb, cut, deleted, skipped } }
+// LOGCAP-2026-12-03 (tester Vykaax, report #15: Logs 2.69 GB / 87,089 files with 128 accounts; 20 MB intent logs holding lines from 2 months
+// ago; his collector alone 15,000+ files; owner: "I can decrease it so it's only enabled during debug"):
+//   * smaller caps: a Logs/*.log above maxMb (5) keeps its newest keepMb (2); a per-character log (CHAR_LOG: intent_<Name>.log ...) above
+//     charMaxMb (2) keeps its newest charKeepMb (1) - 128 characters x 20 MB intent logs were ~2.5 GB. Archives are kept archiveDays (3).
+//   * an old settings file that still holds the OLD defaults (20 / 5 / 14 days, no "v": 2) is read as the new defaults (OLD_DEF).
+//   * runs every everyMin (30) minutes instead of every 6 h (a 5 MB cap checked 4x a day let a busy log reach 20+ MB in between).
+//   * Logs/handover/ (the 15k files: every hand-over writes <id>.json + <id>_<giver>.json + <id>_<receiver>.json and nothing ever removed
+//     them): order files older than handoverDays (10; a parked crafter hand-in waits at most 7 days) are deleted; _active_ / _pending_ files
+//     and every order a _pending_ file still lists are kept. handoverDays 0 = off. (docs/requirements/logs.md R2)
+//   * the debug-only switch for the diagnostic logs themselves is `debugLogs` in this same settings file (read by swarm.js, LOGCAP).
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 
-const DEF = { on: true, maxMb: 20, keepMb: 5, archiveDays: 14, htmlDays: 3 };
+const DEF = { v: 2, on: true, maxMb: 5, keepMb: 2, charMaxMb: 2, charKeepMb: 1, archiveDays: 3, htmlDays: 3, everyMin: 30, handoverDays: 0, debugLogs: false };   // handoverDays 0 (off) until the owner OKs the pruning (logs.md R2)
+const OLD_DEF = { maxMb: 20, keepMb: 5, archiveDays: 14 };   // LOGCAP: the defaults every install's log_rotate.json was written with
+// per-character logs (one file per character: 128 accounts = 128 files) get the smaller charMaxMb cap
+const CHAR_LOG = [/^(intent|swarm_chat|xfer|viewsample|xmlfix)_.+\.log$/];
 // read IN FULL by code (raid_log.js history, the bank ledger, loot pages, L2Swarm's own LOG.log which L2Swarm rotates itself) - never cut
 const KEEP_LOG = [/^LOG\.log$/i, /^raid_(seen|loot|respawn|heals|dmg_raw)\.log$/, /^raidcircuit\.log$/, /^crafter_ledger.*\.log$/, /^loot_.*\.log$/,
   /^l2day_rewards\.log$/, /^enchant\.log$/, /^gear_upgrades\.log$/, /^pshop_buys\.log$/, /^purse\.log$/, /^transfer\.log$/, /^soul\.log$/];
@@ -23,11 +36,24 @@ const KEEP_HTML = [/^clan_page_/];   // docs/plan/tools/clan_ranks.js reads the 
 
 const keepLog = (n) => KEEP_LOG.some(r => r.test(n));
 const tailLog = (n) => TAIL_LOG.some(r => r.test(n));
+const charLog = (n) => CHAR_LOG.some(r => r.test(n));
+/** pure (LOGCAP): the settings file's object -> the effective settings (old-default values read as the new defaults) */
+function cfgFrom(j) {
+  j = Object.assign({}, j || {});
+  if (!(Number(j.v) >= 2)) Object.keys(OLD_DEF).forEach(k => { if (Number(j[k]) === OLD_DEF[k]) delete j[k]; });
+  const o = Object.assign({}, DEF, j);
+  ['maxMb', 'keepMb', 'charMaxMb', 'charKeepMb', 'archiveDays', 'htmlDays', 'everyMin'].forEach(k => { o[k] = Math.max(1, Number(o[k]) || DEF[k]); });
+  o.handoverDays = Math.max(0, Number(o.handoverDays) >= 0 ? Number(o.handoverDays) : DEF.handoverDays);
+  if (o.handoverDays > 0 && o.handoverDays < 8) o.handoverDays = 8;                       // a parked crafter hand-in may wait 7 days
+  if (o.keepMb >= o.maxMb) o.keepMb = Math.max(1, Math.floor(o.maxMb / 4));
+  if (o.charMaxMb > o.maxMb) o.charMaxMb = o.maxMb;
+  if (o.charKeepMb >= o.charMaxMb) o.charKeepMb = Math.max(0.5, o.charMaxMb / 2);
+  o.debugLogs = o.debugLogs === true;
+  return o;
+}
 function cfgOf(DATA) {
   let j = {}; try { j = JSON.parse(fs.readFileSync(path.join(DATA, 'log_rotate.json'), 'utf8').replace(/^﻿/, '')) || {}; } catch (e) { }
-  const o = Object.assign({}, DEF, j); ['maxMb', 'keepMb', 'archiveDays', 'htmlDays'].forEach(k => { o[k] = Math.max(k === 'htmlDays' || k === 'archiveDays' ? 1 : 1, Number(o[k]) || DEF[k]); });
-  if (o.keepMb >= o.maxMb) o.keepMb = Math.max(1, Math.floor(o.maxMb / 4));
-  return o;
+  return cfgFrom(j);
 }
 /** pure: files = [{ name, size, mtimeMs, dir: '' | 'archive' }] -> { cut: [names], delHtml: [names], delArchive: [names] } */
 function decide(files, cfg, nowMs) {
@@ -36,9 +62,23 @@ function decide(files, cfg, nowMs) {
     if (!f || !f.name) return;
     if (f.dir === 'archive') { if (/\.log\.gz$/.test(f.name) && nowMs - f.mtimeMs > cfg.archiveDays * 86400000) out.delArchive.push(f.name); return; }
     if (f.dir) return;                                                                     // never inside other folders
-    if (/\.log$/i.test(f.name)) { if (!keepLog(f.name) && f.size > cfg.maxMb * MB) out.cut.push(f.name); return; }
+    if (/\.log$/i.test(f.name)) { if (!keepLog(f.name) && f.size > (charLog(f.name) ? (cfg.charMaxMb || cfg.maxMb) : cfg.maxMb) * MB) out.cut.push(f.name); return; }
     if (/\.html?$/i.test(f.name)) { if (!KEEP_HTML.some(r => r.test(f.name)) && nowMs - f.mtimeMs > cfg.htmlDays * 86400000) out.delHtml.push(f.name); }
   });
+  return out;
+}
+/** pure (LOGCAP): Logs/handover files [{ name, mtimeMs }] + the order ids _pending_ files still list -> names to delete. Kept: _active_ /
+ *  _pending_ files, anything not a .json, anything newer than handoverDays, every file of a pending order (<id>.json, <id>_<name>.json). */
+function decideHandover(files, pendingIds, cfg, nowMs) {
+  const days = Number(cfg && cfg.handoverDays) || 0; if (days <= 0) return [];
+  const ids = (pendingIds || []).map(String).filter(Boolean);
+  return (files || []).filter(f => f && f.name && /\.json$/i.test(f.name) && !/^_(active|pending)_/i.test(f.name) && nowMs - f.mtimeMs > days * 86400000
+    && !ids.some(id => f.name === id + '.json' || f.name.indexOf(id + '_') === 0)).map(f => f.name);
+}
+/** the order ids every Logs/handover/_pending_<name>.json still lists (swarm.js crinPendWrite: { name, ids: [{ id, at }] }) */
+function pendingHandoverIds(HDIR) {
+  const out = []; let names = []; try { names = fs.readdirSync(HDIR).filter(n => /^_pending_.+\.json$/i.test(n)); } catch (e) { return out; }
+  names.forEach(n => { try { const j = JSON.parse(fs.readFileSync(path.join(HDIR, n), 'utf8').replace(/^﻿/, '')); (Array.isArray(j.ids) ? j.ids : []).forEach(p => { if (p && p.id) out.push(String(p.id)); }); } catch (e) { out.push('\u0000unreadable'); } });
   return out;
 }
 function dirSize(p) { let n = 0; try { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const q = path.join(p, e.name); try { n += e.isDirectory() ? dirSize(q) : fs.statSync(q).size; } catch (x) { } } } catch (e) { } return n; }
@@ -66,9 +106,18 @@ async function run(ctx, nowMs) {
     const files = []; const push = (dir, base) => { try { fs.readdirSync(base, { withFileTypes: true }).forEach(e => { if (e.isFile()) { try { const s = fs.statSync(path.join(base, e.name)); files.push({ name: e.name, size: s.size, mtimeMs: s.mtimeMs, dir }); } catch (x) { } } }); } catch (e) { } };
     push('', LOGS); push('archive', path.join(LOGS, 'archive'));
     const d = decide(files, cfg, now); let freed = 0;
-    for (const n of d.cut) { try { const b = await cutOne(LOGS, n, Math.floor(cfg.keepMb * 1048576), now); if (b < 0) res.skipped.push(n); else { freed += b; res.cut.push(n); } } catch (e) { res.skipped.push(n); } }
+    for (const n of d.cut) { try { const b = await cutOne(LOGS, n, Math.floor((charLog(n) ? cfg.charKeepMb : cfg.keepMb) * 1048576), now); if (b < 0) res.skipped.push(n); else { freed += b; res.cut.push(n); } } catch (e) { res.skipped.push(n); } }
     d.delHtml.forEach(n => { try { const s = fs.statSync(path.join(LOGS, n)).size; fs.unlinkSync(path.join(LOGS, n)); freed += s; res.deleted++; } catch (e) { } });
     d.delArchive.forEach(n => { try { const p = path.join(LOGS, 'archive', n), s = fs.statSync(p).size; fs.unlinkSync(p); freed += s; res.deleted++; } catch (e) { } });
+    // LOGCAP-2026-12-03: old hand-over order files (Logs/handover/<id>*.json); an unreadable _pending_ file = skip the folder this round
+    res.handoverDeleted = 0;
+    if (cfg.handoverDays > 0) {
+      const HDIR = path.join(LOGS, 'handover'), pend = pendingHandoverIds(HDIR);
+      if (!pend.includes('\u0000unreadable')) {
+        const hf = []; try { fs.readdirSync(HDIR, { withFileTypes: true }).forEach(e => { if (e.isFile()) { try { hf.push({ name: e.name, mtimeMs: fs.statSync(path.join(HDIR, e.name)).mtimeMs }); } catch (x) { } } }); } catch (e) { }
+        decideHandover(hf, pend, cfg, now).forEach(n => { try { const p = path.join(HDIR, n), s = fs.statSync(p).size; fs.unlinkSync(p); freed += s; res.deleted++; res.handoverDeleted++; } catch (e) { } });
+      }
+    }
     res.freedMb = Math.round(freed / 1048576); res.totalMb = Math.round(dirSize(LOGS) / 1048576);
     try { fs.writeFileSync(path.join(LOGS, 'log_rotate_state.json'), JSON.stringify(res, null, 1)); } catch (e) { }
   } finally { RUN.busy = false; RUN.last = res; }
@@ -76,7 +125,9 @@ async function run(ctx, nowMs) {
 }
 function start(ctx) {
   setTimeout(() => { run(ctx).catch(() => { }); }, 60000);                  // a minute after the dashboard start
-  setInterval(() => { run(ctx).catch(() => { }); }, 6 * 3600000);
+  // LOGCAP-2026-12-03: every everyMin (default 30) minutes instead of every 6 h; the setting is re-read each round
+  let last = Date.now();
+  setInterval(() => { let m = DEF.everyMin; try { m = cfgOf(ctx.DATA).everyMin; } catch (e) { } if (Date.now() - last < m * 60000) return; last = Date.now(); run(ctx).catch(() => { }); }, 5 * 60000);
 }
 async function handle(req, res, url, ctx) {
   if (url.pathname !== '/api/logrotate') return false;
@@ -84,4 +135,4 @@ async function handle(req, res, url, ctx) {
   let last = RUN.last; if (!last) { try { last = JSON.parse(fs.readFileSync(path.join(ctx.LOGS, 'log_rotate_state.json'), 'utf8')); } catch (e) { last = null; } }
   ctx.json(res, 200, { ok: true, cfg: cfgOf(ctx.DATA), last }); return true;   // server.js json(res, code, obj)
 }
-module.exports = { decide, cutOne, run, start, handle, cfgOf, keepLog, tailLog, KEEP_LOG, TAIL_LOG, KEEP_HTML, DEF };
+module.exports = { decide, decideHandover, pendingHandoverIds, cutOne, run, start, handle, cfgOf, cfgFrom, keepLog, tailLog, charLog, KEEP_LOG, TAIL_LOG, CHAR_LOG, KEEP_HTML, DEF, OLD_DEF };

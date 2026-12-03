@@ -193,7 +193,7 @@ t('STANDGROUP: the AOE team file is read for my leader, on or off', /team = !!\(
 { const i = SRC.indexOf('// UNREACHLOOP-PURE-BEGIN'), j = SRC.indexOf('// UNREACHLOOP-PURE-END');
   const W = new Function(SRC.slice(i, j) + '\nreturn huntWallAsideMs;')();
   t('WALLASIDE: behind a wall 1st time 10 s, 2nd time 2 min, then 10 min', W(1) === 10000 && W(2) === 120000 && W(3) === 600000 && W(7) === 600000);
-  t('WALLASIDE: both refusals (the hunt\'s engage + srvAttack) count it, the walk round the wall (WALLWALK) stays', /if \(!canSee\(t\)\) \{ huntWallAside\(t\.objId\); return wallRefused\('attacking', t\); \}/.test(SRC) && /wallRefused\('attacking', m\); huntWallAside\(o\); if \(roomTargetDecide/.test(SRC) && /huntBlack\[id\] = now\(\) \+ huntWallAsideMs\(huntWallN\[id\]\)/.test(SRC)); }
+  t('WALLASIDE: both refusals (the hunt\'s engage + srvAttack) count it, the walk round the wall (WALLWALK) stays', /if \(!canSee\(t\)\) \{ huntWallAside\(t\.objId\); return wallRefused\('attacking', t\); \}/.test(SRC) && /wallRefused\('attacking', m\); const tw = teamWalkNow\(\); if \(!tw\) huntWallAside\(o\); const ip = huntPolyHas\(m\), dec = roomChaseDecide\([^\n]*?else wallApproach\(o, m\);/.test(SRC)   /* ROOMCHASE-2026-12-01: the hunt's set-aside count stays outside team walks; MULTIROOM-2026-12-03: ip + the room path branch */ && /huntBlack\[id\] = now\(\) \+ huntWallAsideMs\(huntWallN\[id\]\)/.test(SRC)); }
 
 // ==== DEPLOYFIGHT (owner 2026-11-25: "Ja, ret deploy-scriptet"; the 15:16:32 deploy reloaded Spoiler11 mid-fight at 65 % HP, dead 17 s later) ====
 function psFight() {

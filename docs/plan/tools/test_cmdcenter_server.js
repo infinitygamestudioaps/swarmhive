@@ -134,7 +134,9 @@ async function t(name, fn) { try { await fn(); pass++; console.log('  ok  ' + na
   });
   await t('old callers: free text "restock" to party Crafter1', async () => {
     const r = await call('/api/command', { text: 'restock', target: 'party:Crafter1', dryRun: true });
-    assert.strictEqual(r.code, 200, r.t); assert.strictEqual(r.j.sends[0].text, '#!supply'); assert.strictEqual(r.j.sends[0].to, 'Crafter1');
+    // the live roster decides: a party of 1 (Crafter1 the crafter since 2026-11) hears it in normal chat, a real party in party chat ('#')
+    const s0 = r.j.sends[0], solo = (s0.recipients || []).length <= 1;
+    assert.strictEqual(r.code, 200, r.t); assert.strictEqual(s0.text, solo ? '!supply' : '#!supply'); assert.strictEqual(s0.via, solo ? 'say' : 'party'); assert.strictEqual(s0.to, 'Crafter1');
   });
   await t('REAL run (mock MCP): !level party Tank1 -> run_account_command #!level on Tank1', async () => {
     MCP_CALLS.length = 0;

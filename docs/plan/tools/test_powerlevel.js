@@ -27,9 +27,10 @@ t('healer far away + HP 25 % -> flees', P.plLevelerFlee({ healerAlive: true, hea
 t('healer dead but HP 80 % -> fights on', P.plLevelerFlee({ healerAlive: false, healerDist: 700, hp: 80 }) === false);
 
 // 4) the gates in the host code (no level limits for the leveler, the healer heals the leveler by direct target, never attacks)
-t('soloChar() is false for a power-level leveler (no solo caps / pull rule / solo area check)', /function soloChar\(\) \{\s*if \(plLevelerOn\(\)\) return false;/.test(SRC));
-t('the hunt target filter has no upper level cap for the leveler', /lvl > L \+ \(userSpot \? 6 : 3\) && !plLevelerOn\(\)/.test(SRC));
-t('the alone-in-a-fight escape is off while the healer is with the leveler', /if \(plLevelerOn\(\) && !plFleeNow\(\)\) \{ aloneFight\.since = 0; return; \}/.test(SRC));
+// PLCOVER-2026-11-25: the exemptions hold only while the healer is really with the leveler (plCovered: fresh, alive, within 2500; test_owner_1125b)
+t('soloChar() is false for a power-level leveler (no solo caps / pull rule / solo area check)', /function soloChar\(\) \{\s*if \(plLevelerOn\(\) && plCovered\(\)\) return false;/.test(SRC));
+t('the hunt target filter has no upper level cap for the leveler', /lvl > L \+ \(userSpot \? 6 : 3\) && !\(plLevelerOn\(\) && plCovered\(\)\)/.test(SRC));
+t('the alone-in-a-fight escape is off while the healer is with the leveler', /if \(plLevelerOn\(\) && plCovered\(\) && !plFleeNow\(\)\) \{ aloneFight\.since = 0; return; \}/.test(SRC));
 t('the pair switch starts the leveling (the party Start switch is not needed)', /if \(!runAuto\('leveling'\) && !plLevelerOn\(\)\) return;/.test(SRC));
 t('AOE pull = area skills from 2 monsters, only when switched on', /pm\.role === 'leveler' && pm\.pair\.aoe === true\) return 2;/.test(SRC));
 t('healTargets adds the leveler (another party) for its healer', /const pt = plHealTarget\(\); if \(pt && !out\.some\(t => t\.name === pt\.name\)\)/.test(SRC));

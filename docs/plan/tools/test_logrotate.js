@@ -22,7 +22,8 @@ t('state files are never touched (json state, queues)', ![].concat(d.cut, d.delH
 t('nothing inside other folders (walkpaths ...) is touched', !d.cut.includes('big.log'), d.cut);
 t('old page dumps deleted, new ones and KEEP_HTML (clan_page_) kept', d.delHtml.includes('npc_Tank1.html') && !d.delHtml.includes('npc_Bishop1.html') && !d.delHtml.some(n => /^clan_page_/.test(n)), d.delHtml);
 t('archives older than archiveDays deleted, newer kept', d.delArchive.includes('old.2026-10-01.log.gz') && !d.delArchive.includes('new.2026-11-03.log.gz'), d.delArchive);
-t('settings default: on, 20 MB -> keep 5 MB, 14 days archives, 3 days html', cfg.on === true && cfg.maxMb === 20 && cfg.keepMb === 5 && cfg.archiveDays === 14 && cfg.htmlDays === 3);
+// LOGCAP-2026-12-03 (owner: decrease the logs): defaults 20/5/14 -> 5/2/3 (+ per-character 2 -> 1); test_logcap.js checks the rest
+t('settings default: on, 5 MB -> keep 2 MB, 3 days archives, 3 days html', cfg.on === true && cfg.maxMb === 5 && cfg.keepMb === 2 && cfg.archiveDays === 3 && cfg.htmlDays === 3);
 
 // 2) cutOne on a sandbox file: keeps the newest lines, whole lines, gzip of the older part in archive/
 (async () => {

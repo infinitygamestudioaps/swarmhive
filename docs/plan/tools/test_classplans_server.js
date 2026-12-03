@@ -103,8 +103,16 @@ const post = async (b) => { const g = await call('/api/classplans'); return call
   await t('changing the plan drops the approval (same plan keeps it)', async () => {
     await post({ action: 'set', leader: 'Tank1', name: 'Necro1', plan: [11, 13, 95] });
     let g = await call('/api/classplans'); assert.ok(mem(g.j, 'Tank1', 'Necro1').approved, 'same plan keeps approval');
-    await post({ action: 'set', leader: 'Tank1', name: 'Necro1', plan: [11, 13] });
-    g = await call('/api/classplans'); assert.ok(!mem(g.j, 'Tank1', 'Necro1').approved, 'a changed plan is not approved');
+    const r2 = await post({ action: 'set', leader: 'Tank1', name: 'Necro1', plan: [11, 13] });
+    g = await call('/api/classplans');
+    if (necro1.classId === 95) {
+      // 2026-11-25: Necro1 IS a Soultaker now (live state) -> [11, 13] no longer holds his class: refused, the approved plan stays untouched
+      assert.strictEqual(r2.code, 400, 'a shorter plan without his current class is refused'); assert.ok(/not on/.test(r2.j.error), r2.j.error);
+      assert.ok(mem(g.j, 'Tank1', 'Necro1').approved, 'the refused change leaves the approved plan as it was');
+    } else assert.ok(r2.code === 200 && !mem(g.j, 'Tank1', 'Necro1').approved, 'a changed plan is not approved');
+    // the rule itself (whatever class Necro1 has): only the SAME plan keeps an approval
+    const api = fs.readFileSync(path.join(ROOT, 'Dashboard', 'classpage_api.js'), 'utf8');
+    assert.ok(/const same = old && JSON\.stringify\(\(old\.plan \|\| \[\]\)\.map\(Number\)\) === JSON\.stringify\(plan\);\s*M\[name\] = \{ plan, approved: approve \|\| !!\(same && old\.approved/.test(api), 'set: approval kept only when the plan is the same');
   });
   await t('copy to the same class: Destroyer1 -> Destroyer2 (dry run lists, approve needs confirm)', async () => {
     const d = mem(g0.j, 'Tank1', 'Destroyer1'), u = mem(g0.j, 'Tank1', 'Destroyer2');

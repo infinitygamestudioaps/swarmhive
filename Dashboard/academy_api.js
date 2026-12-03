@@ -27,13 +27,14 @@ function rosterRaw(ctx) { try { return fs.readFileSync(P(ctx).cfg, 'utf8'); } ca
 function academyAccounts(ctx) { const raw = rosterRaw(ctx); let j = null; try { j = JSON.parse(raw.replace(/^﻿/, '')); } catch (e) { return []; } return (j.accounts || []).filter(a => a && a.academyMage);   /* ACADEMYFIELD-2026-10-21: only the automatic pipeline (accounts[].academy alone = an academy invite, e.g. the Flyt characters) */ }
 
 /** swarm.config.json: one account's character (+ party when it led itself) -> the new name; keeps the file's layout as far as JSON allows */
-function rosterRename(ctx, login, oldName, newName) {
+function rosterRename(ctx, login, oldName, newName, role) {   // role: ACADMIX-2026-11-25 (the new character's slot role; none = unchanged)
   const F = P(ctx).cfg, raw = rosterRaw(ctx), bom = raw.charCodeAt(0) === 0xFEFF, j = JSON.parse(raw.replace(/^﻿/, ''));
   const a = (j.accounts || []).find(x => x && String(x.login).toLowerCase() === String(login).toLowerCase());
   if (!a) throw new Error(`login ${login} is not in swarm.config.json`);
   const H = path.join(P(ctx).settings, 'backup', 'swarm_config_history'); fs.mkdirSync(H, { recursive: true });
   fs.writeFileSync(path.join(H, 'swarm.config.' + iso().replace(/[:.]/g, '-') + '.academy.json'), raw);
   a.character = newName; if (!a.party || a.party === oldName) a.party = newName;
+  if (role && /^(nuker|healer|tank)$/.test(String(role))) a.role = String(role);   // ACADMIX-2026-11-25: written before the account opens = the script starts with it
   // ACADGROUP-2026-11-02: a group leader's next character keeps leading its group - the members follow the new name
   (j.accounts || []).forEach(x => { if (x && x !== a && String(x.party || '') === String(oldName)) x.party = newName; });
   a.note = `academy character ${newName} (${iso().slice(0, 10)}; before: ${oldName})`;
@@ -76,15 +77,24 @@ function acadSetupRole(acc, accs, C) {
   const g = AL.academyGroupOf(accs, acc && acc.login, C.groups.size);
   return { member: false, index: g ? g.index : -1 };
 }
-async function doSetup(ctx, acc, C) {
+/** ACADMIX-2026-11-25 pure: the slot this character was CREATED for (manager state D.slot, written at its create) - else the academy mage.
+ *  A character the pipeline made before the slots existed (or under another name) keeps the mage plan: never a knight plan on a Dark Wizard. */
+function setupSlot(D, name, C) {
+  const s = D && D.slot;
+  if (s && Array.isArray(s.names) && s.names.map(String).includes(String(name)) && /^(nuker|healer|tank)$/.test(String(s.role)) && Array.isArray(s.classPlan) && s.classPlan.length) return { role: String(s.role), classPlan: s.classPlan.map(Number), classId: Number(s.classId) };
+  return { role: String((C && C.role) || 'nuker'), classPlan: ((C && C.classPlan) || []).slice(), classId: Number(C && C.classId) };
+}
+const SLOT_NOTE = { tank: 'academy tank (Dark Fighter -> Palus Knight -> Shillien Knight)', healer: 'academy healer (Dark Mystic -> Shillien Oracle -> Shillien Elder)', nuker: 'academy mage (Dark Elven Mystic -> Dark Wizard -> Spellhowler)' };
+async function doSetup(ctx, acc, C, D) {
   const name = String(acc.character), by = 'academy pipeline (owner 2026-10-21)', out = [];
   if (typeof ctx.reloadCfg === 'function') try { ctx.reloadCfg(); } catch (e) { }
+  const slot = setupSlot(D, name, C);   // ACADMIX-2026-11-25
   try {   // 1) the approved class plan (the owner's pipeline order = the approval)
     // ACADCLASSPARTY-2026-11-03 (live: "class plan FAILED: no party Zarael0158" - a group member's party is its LEADER's key, so the approval failed and
     // the new generation would never change class): the class plan goes under the party the character is in
     const cpParty = String(acc.party || name);
-    const r = await require('./classpage_api').post(ctx, { action: 'set', leader: cpParty, name, plan: C.classPlan, approve: true, confirm: true, by, note: 'academy mage (Dark Elven Mystic -> Dark Wizard -> Spellhowler)' });
-    out.push('class plan ' + (r && r.ok ? 'approved' : 'FAILED: ' + (r && r.error)));
+    const r = await require('./classpage_api').post(ctx, { action: 'set', leader: cpParty, name, plan: slot.classPlan, approve: true, confirm: true, by, note: SLOT_NOTE[slot.role] || SLOT_NOTE.nuker });
+    out.push('class plan ' + (r && r.ok ? 'approved' : 'FAILED: ' + (r && r.error)) + ` (${slot.role} ${slot.classPlan.join(' -> ')})`);
   } catch (e) { out.push('class plan FAILED: ' + e.message); }
   // ACADGROUP-2026-11-02: a member of an academy group (its party = the group leader) gets no party plan / run switch / party switches of its own -
   // the group leader's plan runs it; a group leader gets the GROUP plan (its own Cruma room)
@@ -121,14 +131,16 @@ function makeCreate(ctx, acc, C, taken, del, keep) {   // del: ACADLOOP-2026-10-
   // RECREATE2-2026-11-03: keep = a re-try keeps its name (first in the list; the rest only when the server refuses it)
   let names = AL.academyNames(C, ctx.rnd || Math.random, taken, Number(C.names.tries) || 6);
   if (keep) names = [String(keep)].concat(names.filter(n => String(n).toLowerCase() !== String(keep).toLowerCase())).slice(0, Math.max(2, names.length));
-  const classes = AA.baseClasses(ctx), cls = classes.find(c => c.id === Number(C.classId)) || { race: C.race, id: C.classId, type: 'mystic' };
+  // ACADMIX-2026-11-25: the class of this account's place in its group (academy.json groups.slots; none = the academy mage)
+  const slot = AL.academySlot(C, academyAccounts(ctx), acc.login);
+  const classes = AA.baseClasses(ctx), cls = classes.find(c => c.id === Number(slot.classId)) || { race: slot.race, id: slot.classId, type: slot.role === 'tank' ? 'fighter' : 'mystic' };
   const sexes = (C.sexes || [0, 1]).filter(s => !cls.gender || (cls.gender === 'M' ? s === 0 : s === 1));
   const sex = sexes.length ? sexes[Math.floor((ctx.rnd || Math.random)() * sexes.length) % sexes.length] : 0;
   const mk = 'mkchar_' + String(acc.login).toLowerCase() + '.js';
   const rootFwd = String(ctx.ROOT).replace(/\\/g, '/');
   const stats = AA.BASE_STATS[cls.id] || AA.BASE_STATS[10];
   fs.writeFileSync(path.join(ctx.ROOT, 'Scripts', mk), AA.buildCreateScript(rootFwd, String(acc.login).toLowerCase(), { race: cls.race, sex, classId: cls.id, stats, names, resultFile: 'Logs/academy_create_' + String(acc.login).toLowerCase() + '.json', del: Array.isArray(del) ? del : [] }, names[0]));
-  return { names, mk };
+  return { names, mk, slot };
 }
 /** RECREATE-2026-11-03: pure - brain_host.json "allow" list with the graduate replaced by its account's next character (allowAll lists stay) */
 function bhAllowRename(bh, oldName, newName) {
@@ -144,12 +156,12 @@ function bhRename(ctx, oldName, newName) {   // the brain host drives only the c
   const B = path.join(P(ctx).settings, 'backup'); fs.mkdirSync(B, { recursive: true }); fs.writeFileSync(path.join(B, 'brain_host.academy_' + Date.now() + '.json'), raw);
   nj._updated = iso(); writeAtomic(F, JSON.stringify(nj, null, 2)); log(ctx, `brain_host.json: ${oldName} -> ${newName} (allow list)`);
 }
-async function reopenAs(ctx, acc, newName, mkFile) {
+async function reopenAs(ctx, acc, newName, mkFile, role) {
   const cfgPath = path.join(P(ctx).settings, acc.config || '');
   try { await mcp(ctx, 'close_account', { config_path: cfgPath }, 30000); } catch (e) { log(ctx, `${acc.login}: close_account: ${e.message} (going on)`); }
   await new Promise(r => setTimeout(r, ctx.closeWaitMs != null ? ctx.closeWaitMs : 5000));
   xmlPoint(ctx, acc.config, newName, mkFile);
-  rosterRename(ctx, acc.login, acc.character, newName);
+  rosterRename(ctx, acc.login, acc.character, newName, role);
   try { bhRename(ctx, acc.character, newName); } catch (e) { log(ctx, `brain_host.json rename ${acc.character} -> ${newName} failed: ${e.message}`); }   // RECREATE-2026-11-03
   let out = ''; try { out = await mcp(ctx, 'open_account', { config_path: cfgPath }, 30000); } catch (e) { out = 'error: ' + e.message; }
   return out;
@@ -241,7 +253,7 @@ async function tick(ctx) {
       }
       if (acted.length) continue;                                         // one account action per tick
       if (dec.act === 'setup') {
-        const r = await doSetup(ctx, acc, C); D.setupFor = String(acc.character); D.setupAt = iso(); D.setupResult = r.join('; ');
+        const r = await doSetup(ctx, acc, C, D); D.setupFor = String(acc.character); D.setupAt = iso(); D.setupResult = r.join('; ');
         D.madeNames = [...new Set((D.madeNames || []).concat([String(acc.character)]))].slice(-200);   // ACADLOOP-2026-10-31: made by the pipeline = may be deleted after graduating
         log(ctx, `${login}/${acc.character}: setup — ${D.setupResult}`); acted.push(login);
       } else if (dec.act === 'rename') {
@@ -253,9 +265,10 @@ async function tick(ctx) {
         const old = String(acc.character);
         D.history = (D.history || []).concat([{ graduated: old, at: iso() }]).slice(-200);   // ACADLOOP-2026-10-31: kept long (the delete list reads it)
         const del = AL.academyDeleteList(D, C, []);
-        const { names, mk } = makeCreate(ctx, acc, C, taken, del);
+        const { names, mk, slot } = makeCreate(ctx, acc, C, taken, del);
+        D.slot = { role: slot.role, classId: slot.classId, classPlan: slot.classPlan, place: slot.place, names: names.slice(), at: iso() };   // ACADMIX-2026-11-25
         try { fs.unlinkSync(path.join(P(ctx).logs, `academy_create_${login}.json`)); } catch (e) { }
-        const out = await reopenAs(ctx, acc, names[0], mk);
+        const out = await reopenAs(ctx, acc, names[0], mk, slot.role);
         D.made = (Number(D.made) || 1) + 1; D.setupFor = ''; D.createAt = iso(); D.retries = 0; delete D.forceRetry;   // RECREATE-2026-11-03
         log(ctx, `${login}: ${old} graduated — next academy character ${names[0]} (try names ${names.join(', ')}; character ${D.made} on this account; ${del.length ? 'marking for deletion: ' + del.join(', ') : 'nothing to delete'}; open_account: ${out.replace(/\s+/g, ' ').slice(0, 120)})`); acted.push(login);
       } else if (dec.act === 'retry') {   // ACADLOOP-2026-10-31: the slots were full (graduates still in their deletion timer): try again
@@ -264,11 +277,12 @@ async function tick(ctx) {
         // the re-try keeps its name unless the server refused it; the same name + an open account = only the create script is rewritten (L2Swarm
         // reloads an attached script by itself), no close / open, no config / brain host / class plan change
         const keepName = AL.academyRetryName(String(acc.character), cr);
-        const { names, mk } = makeCreate(ctx, acc, C, taken, del, keepName);
+        const { names, mk, slot } = makeCreate(ctx, acc, C, taken, del, keepName);
+        D.slot = { role: slot.role, classId: slot.classId, classPlan: slot.classPlan, place: slot.place, names: names.slice(), at: iso() };   // ACADMIX-2026-11-25
         try { fs.unlinkSync(path.join(P(ctx).logs, `academy_create_${login}.json`)); } catch (e) { }
         let out;
         if (keepName && names[0] === String(acc.character) && xmlHasScript(ctx, acc.config, mk)) out = 'same name, the account stays open - the create script was rewritten (L2Swarm reloads it)';
-        else out = await reopenAs(ctx, acc, names[0], mk);
+        else out = await reopenAs(ctx, acc, names[0], mk, slot.role);
         // RECREATE2-2026-11-03 (live 15:48Z: "Ashra00 leads now (was Shadra2793)" - clearing setupFor on a same-name retry made the leader 'not ready'
         // for one tick and the group sync handed the group to the next account): the setup stays when the name stays
         if (names[0] !== String(acc.character)) D.setupFor = '';
@@ -313,4 +327,4 @@ async function handle(req, res, url, ctx) {
   else { ctx.json(res, 400, { error: 'action: stop | resume | recreate' }); return true; }
   mgrSave(ctx, M); ctx.json(res, 200, status(ctx)); return true;
 }
-module.exports = { tick, status, handle, doSetup, acadSetupRole, makeCreate, reopenAs, rosterRename, bhAllowRename, xmlPoint, groupSync, leaderTakeOver, STATE };
+module.exports = { tick, status, handle, doSetup, setupSlot, acadSetupRole, makeCreate, reopenAs, rosterRename, bhAllowRename, xmlPoint, groupSync, leaderTakeOver, STATE };

@@ -34,7 +34,7 @@ function kitStatus(kit, bag, clanItems, uns) {
 }
 /** pure: the Giran shop index of shopscan_giran.json — id -> offers [{ npc, alt, route, path, price, common, est }], cheapest first. Merchants
  *  without a recorded route / marked unreachable are left out (= swarm.js giranShopIndex: in Giran we only walk recorded routes) */
-function shopIndex(scan) {
+function shopIndex(scan, market, uns) {
   const idx = {};
   ((scan && scan.shops) || []).forEach(s => {
     if (!s || s.unreachable || !s.route) return;
@@ -42,6 +42,20 @@ function shopIndex(scan) {
       (idx[i.id] = idx[i.id] || []).push({ npc: s.npc, alt: Array.isArray(s.alt) ? s.alt : [], route: s.route, path: l.path || [], price: Number(i.price) || 0, common: /^Common Item/.test(String(i.name)), est: i.est ? 1 : 0 });
     }));
   });
+  // KITLUX-2026-11-27 (owner: "Tallum set can be bought in Giran why does it say Not sold in Giran"): = swarm.js giranShopIndex LUXURY + SEALBUY:
+  // the luxury shop's exchange offers whose only cost is adena (Alexandria: Tallum Helm 1,336,000 ...) join the index, and a SEALED offer (Sealed
+  // Tallum Gloves 890,000) joins under each unsealed version with Pushkin's adena fee added (unseal_h5.json byUnsealed; an S seal = Ancient Adena = never)
+  if (market && Array.isArray(market.offers)) {
+    const scanned = new Set(); Object.keys(idx).forEach(k => idx[k].forEach(o => scanned.add(o.npc)));
+    const vars = {}; Object.keys((uns && uns.byUnsealed) || {}).forEach(u => { const r = uns.byUnsealed[u]; if (r && Number(r.sealed)) (vars[Number(r.sealed)] = vars[Number(r.sealed)] || []).push({ id: Number(u), pay: Number(r.pay) || 57, aa: Number(r.aa) || 0 }); });
+    market.offers.forEach(o => {
+      const cost = Array.isArray(o.cost) ? o.cost : [];
+      const adena = o.kind === 'exchange' ? (cost.length === 1 && Number(cost[0].id) === 57 ? Number(cost[0].count) || 0 : 0) : (!scanned.has(o.npc) ? Number(o.price) || 0 : 0);
+      if (!(adena > 0) || !Number(o.id) || Number(o.count || 1) !== 1 || Number(o.enchant) > 0) return;
+      (idx[o.id] = idx[o.id] || []).push({ npc: o.npc, alt: [], route: 'market', path: o.path || [], price: adena, common: /^Common Item/.test(String(o.name)), est: 0, market: true });
+      (vars[Number(o.id)] || []).forEach(v => { if (v.pay !== 57) return; (idx[v.id] = idx[v.id] || []).push({ npc: o.npc, alt: [], route: 'market', path: o.path || [], price: adena + v.aa, common: false, est: 0, market: true, sealed: { id: Number(o.id), name: String(o.name), buy: adena, unseal: v.aa } }); });
+    });
+  }
   Object.keys(idx).forEach(k => idx[k].sort((a, b) => a.price - b.price || a.est - b.est));
   return idx;
 }
@@ -59,7 +73,7 @@ function buyPlan(kit, slots, idx) {
     let best = null;
     (s.ids || []).forEach(x => (idx[x.id] || []).forEach(o => { if (o.common) return; if (!best || o.price < best.o.price) best = { x, o }; }));
     if (best) Object.assign(row, { status: 'buy', id: Number(best.x.id), name: best.x.name, grade: best.x.grade, price: best.o.price, npc: best.o.npc, route: best.o.route, path: best.o.path, est: !!best.o.est,
-      why: `${best.o.npc} (Giran, recorded route "${best.o.route}")` });
+      why: best.o.market ? `${best.o.npc} (Giran luxury shop${best.o.sealed ? `: ${best.o.sealed.name} ${best.o.sealed.buy} + Pushkin unseals it ${best.o.sealed.unseal}` : ''})` : `${best.o.npc} (Giran, recorded route "${best.o.route}")` });   // KITLUX-2026-11-27
     else {
       const c = (s.ids || [])[0] || {};
       Object.assign(row, { status: row.clanId ? 'clan' : 'notsold', id: Number(c.id) || 0, name: c.name || s.label, grade: c.grade || '', price: Number(c.price) || 0,
@@ -89,7 +103,7 @@ function info(ctx, name, wantBuy) {
   const st = kitStatus(kit, bag, clanItems, ctx.readJson(path.join(ctx.DATA, 'unseal_h5.json'), null));
   let buy;
   if (wantBuy) {
-    const scan = ctx.readJson(path.join(ctx.DATA, 'shopscan_giran.json'), null), rows = buyPlan(kit, st.slots, shopIndex(scan));
+    const scan = ctx.readJson(path.join(ctx.DATA, 'shopscan_giran.json'), null), rows = buyPlan(kit, st.slots, shopIndex(scan, ctx.readJson(path.join(ctx.DATA, 'giran_market.json'), null), ctx.readJson(path.join(ctx.DATA, 'unseal_h5.json'), null)));   // KITLUX
     const adenaRow = bag.find(i => Number(i.id) === 57), adena = adenaRow ? Number(adenaRow.count) || 0 : (me.adena != null ? Number(me.adena) || 0 : null);
     const lead = states.find(s => s.name === party) || me, mates = states.filter(s => (team[s.name] || s.leader || s.name) === party);
     const ci = me.clanInfo || (cs && cs.clanInfo) || null, clanLeader = ci && ci.leader ? String(ci.leader) : '';

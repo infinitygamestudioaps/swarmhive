@@ -77,9 +77,32 @@ function ssSanitize(input, prev) {
 }
 function enrolledVia(cfg, name, party) {
   const lc = (s) => String(s || '').toLowerCase();
+  if (cfg.everyone !== false) return 'everyone';   // DAWNALL-2026-11-27 (owner): every character signs up unless the file says "everyone": false
   if ((cfg.chars || []).some(x => lc(x) === lc(name))) return 'char';
   if (party && (cfg.parties || []).some(x => lc(x) === lc(party))) return 'party';
   return '';
+}
+
+// SSIGNUP-2026-12-03 (tester Vykaax: "the whole party does not get signed up ... locked out of cata for the week"): the page names EVERY character
+// that is not signed up with Dawn this cycle and why, at the top (was: only a 7S – chip per row inside each party, easy to miss for 13 parties).
+// P = info().parties, cur = the period -> [{ name, leader, online, why }] (competition / unknown period only; validation: nobody can sign up)
+function notSignedList(P, cur) {
+  const per = (cur && cur.period) || 'unknown';
+  if (per !== 'competition' && per !== 'unknown') return [];
+  const out = [];
+  (P || []).forEach(p => (p.members || []).forEach(m => {
+    if (m.registered === 'dawn') return;
+    let why;
+    if (m.registered === 'dusk') why = 'registered with Dusk this cycle';
+    else if (m.classId != null && SSL.BASE_CLASS_IDS.includes(Number(m.classId))) why = 'no 1st class transfer yet (cannot join)';
+    else if (m.status === 'fee') why = 'the priest asked for a fee (not paid)';
+    else if (m.status === 'failed' || m.status === 'notown') why = `last try failed (${m.tries || 0}/3)${m.tries >= 3 ? ' — tries again 6 h later, or press Sign up' : ''}`;
+    else if (m.skipped && m.skipAt) why = 'skipped: ' + m.skipped;
+    else if (!m.online) why = 'offline — signs up when it is online with its party';
+    else why = per === 'unknown' ? 'period not read yet' : 'no try yet this cycle';
+    out.push({ name: m.name, leader: p.leader, online: !!m.online, why });
+  }));
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------- read
@@ -115,10 +138,10 @@ function info(ctx, tNow) {
     return { catacomb: c, necropolis: n, same: c.reason === n.reason, consent };
   };
   const P = parties(ctx).map(({ leader, names }) => { const mem = names.map(n => member(n, leader)), gate = gateOf(leader, mem); mem.forEach(m => { delete m._rec; delete m._classId; });
-    return { leader, enrolled: (cfg.parties || []).some(x => String(x).toLowerCase() === String(leader).toLowerCase()), members: mem, gate }; });
+    return { leader, enrolled: cfg.everyone !== false || (cfg.parties || []).some(x => String(x).toLowerCase() === String(leader).toLowerCase()), members: mem, gate }; });
   return { file: path.basename(cfgFile(ctx)), exists: !!R.exists, rev: R.rev, broken: R.broken || null,
-    cfg: { parties: Array.isArray(cfg.parties) ? cfg.parties : [], chars: Array.isArray(cfg.chars) ? cfg.chars : [], contributeStones: cfg.contributeStones === undefined ? true : !!cfg.contributeStones },
-    state, cur: Object.assign({}, cur, { nextChange: new Date(cur.nextChange).toISOString() }), parties: P, log: logTail(path.join(ctx.LOGS, 'dawn.log'), 40) };
+    cfg: { everyone: cfg.everyone !== false, parties: Array.isArray(cfg.parties) ? cfg.parties : [], chars: Array.isArray(cfg.chars) ? cfg.chars : [], contributeStones: cfg.contributeStones === undefined ? true : !!cfg.contributeStones },
+    state, cur: Object.assign({}, cur, { nextChange: new Date(cur.nextChange).toISOString() }), parties: P, notSigned: notSignedList(P, cur), log: logTail(path.join(ctx.LOGS, 'dawn.log'), 40) };   // SSIGNUP-2026-12-03
 }
 
 // ------------------------------------------------------------------------------------------- write
@@ -167,4 +190,4 @@ async function handle(req, res, url, ctx) {
   try { const r = post(ctx, b) || bad(500, 'no result'); const code = r.code || 200; delete r.code; ctx.json(res, code, r); } catch (e) { ctx.json(res, 500, { error: e.message }); }
   return true;
 }
-module.exports = { handle, info, post, readCfg, cfgFile, ssSanitize, enrolledVia, ssgNow, sideOf };
+module.exports = { handle, info, post, readCfg, cfgFile, ssSanitize, enrolledVia, ssgNow, sideOf, notSignedList };

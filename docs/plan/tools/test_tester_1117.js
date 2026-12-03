@@ -43,7 +43,7 @@ const cnst = (name) => { const i = SRC.indexOf('const ' + name + ' = '); if (i <
   t('MEMBERNOCOMBAT: startCombatG refuses for memberNoCombat()', /if \((typeof memberNoCombat === 'function' && )?memberNoCombat\(\)\) return;/.test(sc));
   const mnc = fn('memberNoCombat');
   t('MEMBERNOCOMBAT: raids / instances / missions / solo / Swarm-skills members keep their own combat', /isLeader\(\) \|\| !leadMode\(\) \|\| hiveOwnCombat\(\)/.test(mnc) && /soloChar\(\)/.test(mnc) && /inRaid\(\) \|\| inst\.on/.test(mnc) && /raid\|raidclear\|mission\|prep/.test(mnc));
-  t('MEMBERNOCOMBAT: self-defence + help use the member rule; help squares are tight for members', /const how = memberDefendHow\(\{ member: memberNoCombat\(\)/.test(SRC) && /\|\| memberNoCombat\(\) \|\| defendHow\(\{ stopped: stopCalmStopped\(\), ownCombat: hiveOwnCombat\(\), recHold: recHold\(\), dist: 0 \}\) === 'script'/.test(SRC) && /if \(hiveOwnCombat\(\) && \(stopCalmStopped\(\) \|\| !isLeader\(\)\)\) combatSquare\(STOPCALM\.tightSquare/.test(SRC)); }
+  t('MEMBERNOCOMBAT: self-defence + help use the member rule; help squares are tight for members', /const how = runnerDefendHow\(runnerMe && !runnerOwnerFight\(\), memberDefendHow\(\{ member: memberNoCombat\(\)/.test(SRC) /* RUNNERNOFIGHT-2026-12-03 wraps it */ && /\|\| memberNoCombat\(\) \|\| defendHow\(\{ stopped: stopCalmStopped\(\), ownCombat: hiveOwnCombat\(\), recHold: recHold\(\), dist: 0 \}\) === 'script'/.test(SRC) && /if \(hiveOwnCombat\(\) && \(stopCalmStopped\(\) \|\| !isLeader\(\)\)\) combatSquare\(STOPCALM\.tightSquare/.test(SRC)); }
 
 // #14 ROUTESKILLS + CASTNOMELEE in engage(): fights on the way
 { const en = fn('engage');

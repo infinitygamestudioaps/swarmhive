@@ -31,7 +31,10 @@ const cfg = M.ssoNorm({ parties: ['Tank1', ' ', null], chars: ['Dagger1', 'heale
 check(cfg.parties.length === 1 && cfg.chars.length === 2 && cfg.contributeStones === false, 'names trimmed, blanks dropped, switch kept');
 check(M.ssoEnrolled(cfg, 'Bishop1', 'Tank1') && M.ssoEnrolled(cfg, 'Tank1', 'Tank1'), 'party Tank1 enrolled -> every member (and the leader) enrolled');
 check(M.ssoEnrolled(cfg, 'Dagger1', 'Dagger1') && M.ssoEnrolled(cfg, 'Healer6', 'Destroyer3'), 'single characters enrolled (any case), whatever their party');
-check(!M.ssoEnrolled(cfg, 'Nuker7', 'Tank3') && !M.ssoEnrolled(none, 'Bishop1', 'Tank1') && !M.ssoEnrolled(cfg, '', 'Tank1'), 'not listed / no file / no name = not enrolled');
+// DAWNALL-2026-11-27 (owner: "It should just default that all toons sign up during the sign up week"): the list only counts with "everyone": false
+const listOnly = M.ssoNorm({ parties: ['Tank1'], chars: ['Dagger1'], everyone: false });
+check(M.ssoEnrolled(cfg, 'Nuker7', 'Tank3') && M.ssoEnrolled(none, 'Bishop1', 'Tank1') && !M.ssoEnrolled(cfg, '', 'Tank1'), 'DAWNALL: everyone enrolled by default (not listed / no file); no name = not enrolled');
+check(!M.ssoEnrolled(listOnly, 'Nuker7', 'Tank3') && M.ssoEnrolled(listOnly, 'Bishop1', 'Tank1') && M.ssoEnrolled(listOnly, 'Dagger1', 'X'), 'DAWNALL: "everyone": false = only the listed parties / characters');
 check(M.ssoStones(cfg, true) === false && M.ssoStones(M.ssoNorm({ contributeStones: true }), false) === true && M.ssoStones(none, true) === true && M.ssoStones(none, false) === false, 'seal stones: the file wins, else CONFIG');
 const B = (o) => M.ssoBusyWhy(Object.assign({ quest: false, order: '', owner: '', level: 99, orderLevel: 4 }, o));
 check(B({}) === '', 'nothing runs -> free');
@@ -72,7 +75,7 @@ check(/if \(ssMeIn && ssStonesOn\(\) && !ssNeeds\(Me\.Name\)/.test(tick) && /if 
 const sts = fnBody('async function ssTeamSignup(why, force, opt) {', 3600);
 check(!!sts && /const manual = why === '!dawn' && !opt\.auto/.test(sts) && /if \(!manual && \(opt\.gate \? .*questRun\.active.* : !!ssBusyWhy\(\)\)\) return false;/.test(sts), 'ssTeamSignup: automatic calls step aside (the gate trip only for a quest)');
 check(/if \(!manual && !\[Me\.Name\]\.concat\(ssSolo\(\) \? \[\] : teamNames\(\)\)\.some\(ssEnrolled\)\) return false;/.test(sts), 'ssTeamSignup: nobody enrolled -> nothing');
-check(/&& \(manual \|\| ssEnrolled\(Me\.Name\)\)\) \{ await dawnPeriod\(true\)/.test(sts) && /need = ssoPick\(mates\.filter\(needs\), ssEnrolled, manual, only\)/.test(sts) && /App\.emit\('swarm\.dawn', \{ order, manual \}\)/.test(sts), 'ssTeamSignup: period read / who goes / the emit carry the enrollment');
+check(/&& \(manual \|\| ssEnrolled\(Me\.Name\)\)\) \{ await dawnPeriod\(true\)/.test(sts) && /need = ssoPick\(mates\.filter\(needs\), ssEnrolled, manual, only\)/.test(sts) && /App\.emit\('swarm\.dawn', \{ order, manual, step: !!\(opt\.gate \|\| opt\.step\) \}\)/.test(sts), 'ssTeamSignup: period read / who goes / the emit carry the enrollment (+ SSIGNUP-2026-12-03 step: the leader\'s own gate / circuit step)');
 check(!src.includes("if (why !== '!dawn' && ((typeof questRun"), 'ssTeamSignup: the old USERORDER2 head is replaced (no second check)');
 const ans = fnBody("App.on('swarm.dawn'", 1400);
 check(/if \(!e\.data\.manual && !ssEnrolled\(Me\.Name\)\) return;/.test(ans) && /ssSkipNote\(/.test(ans) && /questRun\.active/.test(ans) && ans.indexOf('ssSkipNote') < ans.indexOf('await sleep((e.data.order'), 'members: automatic = enrolled only; a quest / order -> skip + tell the leader (before walking)');
@@ -127,10 +130,12 @@ check(!I.exists && I.cfg.parties.length === 0 && I.cur.period === 'competition' 
 check(m('Tank1').registered === 'dawn' && m('Bishop1').registered === '' && m('Bishop1').status === 'failed' && m('Bishop1').tries === 2 && m('Dagger1').registered === '' && m('Dagger1').status === '', 'info: registration of THIS cycle only (an old sign-up does not count)');
 check(m('Tank1').stones.blue === 3 && m('Tank1').stones.red === 2 && m('Tank1').stones.total === 5 && m('Bishop1').stones === null && m('Tank1').online && !m('Bishop1').online, 'info: seal stones from the reported bag; unknown bag = null');
 check(I.log.join() === 'l1,l2', 'info: dawn.log tail');
-let r = A.post(ctx, { cfg: { parties: ['Tank1'], chars: ['Dagger1'], contributeStones: true }, rev: I.rev });
+// DAWNALL-2026-11-27: no "everyone": false = every character enrolled ('everyone'); the party / character list counts only with "everyone": false
+check(m('Bishop1').enrolled && m('Bishop1').via === 'everyone' && m('Dagger1').via === 'everyone', 'info: DAWNALL - no file = everyone enrolled (via everyone)');
+let r = A.post(ctx, { cfg: { everyone: false, parties: ['Tank1'], chars: ['Dagger1'], contributeStones: true }, rev: I.rev });
 check(r && r.ok && fs.existsSync(SF), 'post: first save writes the file');
 I = A.info(ctx, T('2026-10-12T19:00:00Z'));
-check(I.parties.find(p => p.leader === 'Tank1').enrolled && m('Bishop1').enrolled && m('Bishop1').via === 'party' && m('Dagger1').via === 'char', 'info: enrolled via party / via character');
+check(I.parties.find(p => p.leader === 'Tank1').enrolled && m('Bishop1').enrolled && m('Bishop1').via === 'party' && m('Dagger1').via === 'char', 'info: enrolled via party / via character ("everyone": false)');
 r = A.post(ctx, { cfg: { parties: [], chars: [] }, rev: 'stale-rev' });
 check(r && r.code === 409 && r.conflict, 'post: a stale rev -> 409 (nothing overwritten)');
 r = A.post(ctx, { cfg: { parties: [], chars: ['Bishop1'] }, rev: I.rev });

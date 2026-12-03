@@ -546,7 +546,7 @@ function planFilesFresh() {
 
 /** Raid bosses + what our bots have seen (Logs/raid_seen.log: iso \t id \t name \t outcome) + board status (Logs/raid_status.json). */
 /** Death time + respawn window + state (dead / maybe up / should be up / alive) from raid_status.json (preferred) or raid_seen.log. */
-function deathInfo(b, bs, s) {
+function deathInfo(b, bs, s, all) {
   const out = { deathAt: null, deathHow: null, aliveAt: null, earliest: null, latest: null, rstate: 'unknown' };
   if (bs) {
     if (bs.alive && (bs.aliveSince || bs.at)) { out.aliveAt = bs.aliveSince || bs.at; out.rstate = 'alive'; }
@@ -554,6 +554,13 @@ function deathInfo(b, bs, s) {
     if (!bs.alive && d) { out.deathAt = d; out.deathHow = bs.killedAt ? 'killed' : 'found dead'; }
   }
   if (!out.deathAt && !out.aliveAt && s && s.outcome === 'dead') { out.deathAt = s.at; out.deathHow = 'killed'; }
+  // RAIDKILLSEEN-2026-12-01 (tester Vykaax: Demon Kuri "killed 9:48:11 PM", "not-found 9:48:48 PM", then "unknown - never seen dead"): without a
+  // raid_status entry only the LAST raid_seen line counted, and a not-found right after our kill hid the kill. Now the latest kill line wins,
+  // else the latest not-found (= found dead)
+  if (!out.deathAt && !out.aliveAt && Array.isArray(all) && all.length) {
+    const k = all.filter(x => x && x.outcome === 'dead').pop(), f = all.filter(x => x && /not-found/.test(String(x.outcome || ''))).pop();
+    if (k) { out.deathAt = k.at; out.deathHow = 'killed'; } else if (f) { out.deathAt = f.at; out.deathHow = 'found dead'; }
+  }
   if (out.deathAt) {
     const t = Date.parse(out.deathAt);
     out.earliest = new Date(t + (b.respawnMinH || 0) * 3600e3).toISOString();
@@ -610,7 +617,7 @@ function raids() {
       z: b.z, curseLevel: b.curseLevel || b.level, minionLevelMin: b.minionLevelMin || null, routeMaxMobLevel: b.routeMaxMobLevel || null,
       reachable: b.reachable !== false, recLevel: b.recommendedPartyLevel || null,
       excluded: !!excl[String(b.id)], excludedAt: excl[String(b.id)] ? excl[String(b.id)].at : null,
-      ...deathInfo(b, bs, s),
+      ...deathInfo(b, bs, s, seenAll[String(b.id)]),
     };
   });
 }
@@ -1592,10 +1599,15 @@ function gkStartList() {
 }
 // --- Zone editor data (user 2026-10-07: "define hunting zones with points, exclusion zones, how to get there, and see where every teleport
 // lands") -----------------------------------------------------------------------------------------------------------------------
-const gkKey = (s) => String(s || '').toLowerCase().replace(/&#\d+;/g, '').replace(/\bthe\b|\btown of\b|\bvillage\b|\btownship\b|\(|\)/g, '').replace(/[^a-z0-9>]/g, '');
+// ANTHLAND-2026-12-01 (Vykaax: "we are missing Antharas Lair teleport point from Hunters ... there should be a gatekeeper landing point there"):
+// the live menu says "Antharas's Lair", the datapack "Antharas Lair" -> the old key ("antharasslair" vs "antharaslair") never matched and the map
+// had no landing. Same rules as swarm.js gkNorm / nav_atlas gkNorm: possessive 's dropped, plural s of a 4+ letter word ignored (both sides),
+// which also brings back "Cruma Marshland" (datapack "Cruma Marshlands") and "Langk Lizardman Dwellings" (datapack "...Dwelling").
+const gkKey = (s) => String(s || '').toLowerCase().replace(/&#\d+;/g, '').replace(/[’']s\b/g, '').replace(/\b(\w{4,}?)s\b/g, '$1')
+  .replace(/\bthe\b|\btown of\b|\bvillage\b|\btownship\b|\(|\)/g, '').replace(/[^a-z0-9>]/g, '');
 // GCLANDING 2026-10-22 (Vykaax: "Giant's Cave teleport location is missing"): the live Aden menu says "Entrance to The Giant's Cave", the datapack
 // only has "The Giants Cave Upper Layer" (castle / clan hall links) -> same landing until the bots learned the real one (gk_landing_live.json)
-const GK_DEST_ALIAS = { entrancetogiantscave: 'giantscaveupperlayer' };
+const GK_DEST_ALIAS = { [gkKey("Entrance to The Giant's Cave")]: gkKey('The Giants Cave Upper Layer') };
 let LANDINGS = null;
 function landings() {
   if (LANDINGS && Date.now() - LANDINGS.at < 600000) return LANDINGS.v;

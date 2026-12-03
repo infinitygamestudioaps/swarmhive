@@ -177,10 +177,32 @@ async function run(clock, world, ms, stepMs) {
   for (let t = 0; t < ms; t += step) { if (CUR) await CUR.idle(20000); await clock.advance(step); world.step(step); world.combatStep(step); await realTurn(1); }
 }
 function mkTmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'brain_host_')); }
+// SIMROSTER-2026-11-25: the sim read the LIVE roster (only Logs is isolated). Since 2026-11 Crafter1 is the clan crafter (own party, crafter.json
+// townRole: never leaves town), Spoiler1 plays in Destroyer3's party and Healer1 leads her own -> '!status' was answered by 1/3 and nobody fought.
+// The scenario's party is pinned in the overlay (reads see the overlay first): Crafter1 leads Spoiler1 + Healer1, no crafter / town role.
+function seedRoster(overlay, names) {
+  const N = names || ['Crafter1', 'Spoiler1', 'Healer1'], role = { Crafter1: 'destroyer', Spoiler1: 'spoiler', Healer1: 'healer' };
+  const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'swarm.config.json'), 'utf8').replace(/^﻿/, ''));
+  cfg.accounts = (cfg.accounts || []).map(a => { const o = {}; Object.keys(a).forEach(k => { if (!/pass/i.test(k)) o[k] = a[k]; }); return o; });   // no secrets in the temp copy
+  cfg.accounts.forEach(a => { if (N.includes(a.character)) Object.assign(a, { party: N[0], role: role[a.character] || 'default', enabled: true }); });
+  fs.writeFileSync(path.join(overlay, 'swarm.config.json'), JSON.stringify(cfg, null, 1));
+  const cf = path.join(ROOT, 'Scripts', 'data', 'crafter.json'), cj = fs.existsSync(cf) ? JSON.parse(fs.readFileSync(cf, 'utf8')) : {};
+  ['crafter', 'bank', 'runner'].forEach(k => { if (N.includes(cj[k])) cj[k] = ''; });
+  cj.townRole = (cj.townRole || []).filter(n => !N.includes(n));
+  fs.mkdirSync(path.join(overlay, 'Scripts', 'data'), { recursive: true }); fs.writeFileSync(path.join(overlay, 'Scripts', 'data', 'crafter.json'), JSON.stringify(cj, null, 1));
+  // the owner's live Hands off list and crafter rules (Crafter1) are not the scenario either; the run switch of the scenario party is ON
+  const D = (f) => path.join(ROOT, 'Scripts', 'data', f), W = (f, j) => fs.writeFileSync(path.join(overlay, 'Scripts', 'data', f), JSON.stringify(j, null, 1));
+  const rs = fs.existsSync(D('run_state.json')) ? JSON.parse(fs.readFileSync(D('run_state.json'), 'utf8')) : {};
+  rs.handsOff = Object.assign({}, rs.handsOff); N.forEach(n => delete rs.handsOff[n]); rs.parties = Object.assign({}, rs.parties); delete rs.parties[N[0]]; W('run_state.json', rs);
+  const cr = fs.existsSync(D('crafter_rules.json')) ? JSON.parse(fs.readFileSync(D('crafter_rules.json'), 'utf8')) : {};
+  cr.crafters = Object.assign({}, cr.crafters); N.forEach(n => delete cr.crafters[n]); W('crafter_rules.json', cr);
+  const sr = fs.existsSync(D('stash_rules.json')) ? JSON.parse(fs.readFileSync(D('stash_rules.json'), 'utf8')) : {};
+  if (sr.collector) sr.collector = Object.assign({}, sr.collector, { on: false }); W('stash_rules.json', sr);   // no clan collector (stays in town) in the scenario
+}
 
 // ================================================================== scenario
 async function scenario() {
-  const tmp = mkTmp(), overlay = path.join(tmp, 'overlay'); fs.mkdirSync(overlay);
+  const tmp = mkTmp(), overlay = path.join(tmp, 'overlay'); fs.mkdirSync(overlay); seedRoster(overlay);
   const port = 19094 + Math.floor(Math.random() * 400);
   const clock = new Clock({ virtual: true, start: Date.now() });
   const names = ['Crafter1', 'Spoiler1', 'Healer1'];
@@ -361,7 +383,7 @@ function memMain() {
   fs.writeFileSync(path.join(ROOT, 'docs', 'plan', 'new_engine', 'sim_memory.json'), JSON.stringify({ at: new Date().toISOString(), node: process.version, rows }, null, 1));
 }
 
-module.exports = { HOSTLIKE, hostFn, World, Clock, makeDate, Runner, run, realTurn, mkTmp, GIRAN, ROOT, BH, AGENT2, setCur: (r) => { CUR = r; } };
+module.exports = { HOSTLIKE, hostFn, World, Clock, makeDate, Runner, run, realTurn, mkTmp, seedRoster, GIRAN, ROOT, BH, AGENT2, setCur: (r) => { CUR = r; } };
 if (require.main !== module) { /* imported by test_brain_host2.js */ }
 else if (process.argv.includes('--mem-child')) { const i = process.argv.indexOf('--mem-child'); memChild(Number(process.argv[i + 1]), process.argv[i + 2] === '1', process.argv[i + 3] === '1').catch(e => { console.log('ERR', e); process.exit(1); }); }
 else if (process.argv.includes('--mem')) memMain();

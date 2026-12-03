@@ -101,7 +101,7 @@ const rename = (login, newName) => { API.rosterRename(ctx, login, cfgNow().accou
     && AL.academyDecide({ login: 'mylogin82', character: 'O1', academyMage: true }, null, null, { setupFor: 'N1' }, Cx).act === 'setup');
   t('source: the manager runs the group sync every tick before the setups', /try \{ const g = await groupSync\(ctx, M, C\);[\s\S]{0,200}const accs = academyAccounts\(ctx\);/.test(fs.readFileSync(path.join(R, 'Dashboard/academy_api.js'), 'utf8')));
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
-  t("ACADCLASSPARTY: a group member gets its approved class plan under its leader party", fs.readFileSync(path.join(R, "Dashboard", "academy_api.js"), "utf8").includes("leader: cpParty, name, plan: C.classPlan, approve: true"));
+  t("ACADCLASSPARTY: a group member gets its approved class plan under its leader party", fs.readFileSync(path.join(R, "Dashboard", "academy_api.js"), "utf8").includes("leader: cpParty, name, plan: slot.classPlan, approve: true"));   // ACADMIX-2026-11-25: the plan of the character's slot (the mage plan without slots)
   // GROUPGRAD-2026-11-04 (owner: "all toons reach lvl 40 before going back to town ... the level 1 toon must wait for the 4 toons"): a graduate
   // gets its next character only when its whole group graduated (or already started the new generation)
   { const G5 = ['mylogin87', 'mylogin88', 'mylogin89', 'mylogin90', 'mylogin91'], g = new Set(['mylogin87']), m = { mylogin87: 1, mylogin88: 1, mylogin89: 1, mylogin90: 1, mylogin91: 1 };

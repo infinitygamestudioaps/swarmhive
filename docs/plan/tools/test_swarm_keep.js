@@ -20,7 +20,7 @@ t('source: stopCombatG asks swarmKeepDecide first', /function stopCombatG\(why\)
 t('source: soloScriptFight is off with hands off', /try \{ if \(handsOffMe\(\)\) return false; \} catch \(e\) \{ \}\s*\/\/ SWARMKEEP-2026-11-03/.test(SRC));
 t('source: the native-nav guard keeps the player\'s combat with hands off / Fight with L2Swarm', SRC.includes('return !hiveSkillsOn() || handsOffMe() || sfOwnsCombat();'));
 t('source: escapeFight refuses an automatic escape there', SRC.includes("if (!T.test && !T.order && swarmEscapeBlocked({ handsOff: handsOffMe(), sfNow: swarmFightNow() }))"));
-t('source: the solo cap / pull rule skip a user room', SRC.includes('if (solo && !userRoom) {') && SRC.includes('&& !plLevelerOn() && !userRoom)'));
+t('source: the solo cap / pull rule skip a user room', SRC.includes('if (solo && !userRoom) {') && SRC.includes('&& !(plLevelerOn() && plCovered()) /* PLCOVER */ && !userRoom)'));   // PLCOVER-2026-11-25
 const G = new Function(line(SRV, 'function agentGuardHandsOff(names, runState)') + '\nreturn agentGuardHandsOff;')();
 t('HOFFGUARD: AGENTGUARD never re-attaches a hands-off character (a stopped script stays stopped)', JSON.stringify(G(['vRunner', 'Bob'], { handsOff: { vRunner: { on: true } } })) === '["Bob"]' && SRV.includes('names = agentGuardHandsOff(names, readJson('));
 t('HOFFGUARD: the script supervisor leaves a hands-off character alone', SRV.includes("if (x.handsOff) return { act: 'none' };") && SRV.includes('handsOff: !!(supHoff[c.name] && supHoff[c.name].on)'));

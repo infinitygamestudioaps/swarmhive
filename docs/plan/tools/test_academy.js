@@ -22,7 +22,8 @@ const check = (ok, what) => { n++; console.log((ok ? 'ok   ' : 'FAIL ') + what);
 const blk = (b, e) => { const i = src.indexOf(b), j = src.indexOf(e, i + 1); if (i < 0 || j < i) { console.error(b + ' block not found'); process.exit(1); } return src.slice(i, j); };
 const AL = require(path.join(DASH, 'academy_logic.js'));
 const PL = require(path.join(DASH, 'planlogic.js'));
-const CFG = JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', 'academy.json'), 'utf8'));
+// ACADMIX-2026-11-25: this test covers the all-mage pipeline - the live groups.slots (tank / healer places) are taken out here; test_acadmix.js covers them
+const CFG = (() => { const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', 'academy.json'), 'utf8')); if (j.groups) { j.groups = Object.assign({}, j.groups); delete j.groups.slots; } return j; })();
 const CFGOFF = Object.assign({}, CFG, { end: Object.assign({}, CFG.end, { deleteGraduate: false }) });   // ACADLOOP-2026-10-31: the old stop path
 const seq = (vals) => { let i = 0; return () => vals[i++ % vals.length]; };
 

@@ -140,7 +140,7 @@ function HookCharacter($name) {
     # over RDP: the console session 1 shows a lock screen all the time while session 2 is active): its lock screen, or the session disconnected.
     $why = NoScreenReason
     if ($why) { Log "hook ${name}: $why - the game client cannot start (no Direct3D screen); waiting, the character stays out of game"; return $false }
-    if ($NoUi) {
+    if ($NoUi -or $script:McpHook) {   # MCPHOOK-2026-11-27: also when L2Swarm's window has no Hook button (3.12.7 layout)
         WaitTypingPause $name
         $before = @(Get-Process l2 -ErrorAction SilentlyContinue | ForEach-Object Id)
         try { $r = Mcp 'manage_hook' @{ action = 'start'; account_name = $cfg }; Log "hook ${name}: manage_hook start -> $(($r | ConvertFrom-Json).result.content[0].text)" }
@@ -167,6 +167,17 @@ function HookCharacter($name) {
     if (-not $items) {   # the item name may be a data object: look at its text children
         $items = FindAll ([Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType.ProgrammaticName -match 'ListItem|DataItem' } | Where-Object {
             ($_.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match "\b$([regex]::Escape($name))\b" }) }
+    }
+    if (-not @($items).Count) {
+        # LISTVIEW-2026-11-27 (owner: "i clicked 'ingame' but it does not work" - Dagger1 + Char1 "account not found" every 6 min since the
+        # 08:11 L2Swarm start; the UI dump showed the Accounts panel in its CARD view: btnToggleViewMode 'Switch to list view', no row at all for
+        # UI Automation): switch the panel to its list view once, then look again
+        $vm = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'btnToggleViewMode')))
+        if ($vm -and $vm.Current.Name -match 'list view') {
+            try { $vm.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 1500; Log "hook ${name}: the account panel was in card view - switched it to the list view" } catch { Log "hook ${name}: could not switch the account panel to the list view: $_" }
+            $items = FindAll ([Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType.ProgrammaticName -match 'ListItem|DataItem|TreeItem' } | Where-Object {
+                $_.Current.Name -match [regex]::Escape($name) -or ($_.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match "\b$([regex]::Escape($name))\b" }) }
+        }
     }
     if (-not @($items).Count) {
         # 2026-10-12 (59 accounts, Tank1 "not found" for an hour): the list is VIRTUALIZED - rows out of view do not exist for UI Automation.
@@ -196,7 +207,9 @@ function HookCharacter($name) {
     if (-not $sel) { Log "hook ${name}: could not select $name in the account list - not pressing Hook"; return $false }
     # the selected account's panel loads now: wait up to 15 s for its Hook button
     $btn = $null; for ($w = 0; $w -lt 15 -and -not $btn; $w++) { Start-Sleep 1; $btn = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, $hookCond) }
-    if (-not $btn) { Log "hook ${name}: selected, but no btnHook appeared within 15 s (run with -Probe)"; return $false }
+    # MCPHOOK-2026-11-27 (owner: "i clicked 'ingame' but it does not work"): L2Swarm 3.12.7's account panel has no btnHook any more (UI dump
+    # 09:4x: the selected account shows Character / Combat / Automation tabs, no Hook button) -> the same hook through MCP manage_hook
+    if (-not $btn) { Log "hook ${name}: selected, but L2Swarm shows no Hook button (3.12.7 layout) - hooking through MCP manage_hook instead"; $script:McpHook = $true; return (HookCharacter $name) }
     if (-not $btn.Current.IsEnabled) { Log "hook ${name}: the Hook button is disabled - another hooked client is still running"; return $false }
     # 2) press the Hook button (x:Name btnHook -> AutomationId)
     $before = @(Get-Process l2 -ErrorAction SilentlyContinue | ForEach-Object Id)
