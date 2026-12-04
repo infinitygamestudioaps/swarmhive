@@ -31,9 +31,9 @@ const toWorldX = (gx) => (gx << 4) + WORLD_X0 + 8, toWorldY = (gy) => (gy << 4) 
 // ---------- regions decoded into typed arrays: first[cell] -> index into H/N, cnt[cell] = layers (0 = none) ----------
 const RC = new Map();
 function decode(rx, ry) {
-  const f = path.join(GEO_DIR, rx + '_' + ry + '.l2j');
-  if (!fs.existsSync(f)) return null;
-  const buf = fs.readFileSync(f);
+  // L2SG-2026-12-04: .l2j, else L2Swarm 3.14's .l2sg converted to the .l2j layout (geodata_io.js)
+  const buf = require('./geodata_io').regionBuffer(GEO_DIR, rx, ry);
+  if (!buf) return null;
   const first = new Int32Array(4194304), cnt = new Uint8Array(4194304);
   let cap = 4194304 + 65536, H = new Int16Array(cap), N = new Uint8Array(cap), used = 0;
   const grow = (need) => { if (used + need <= cap) return; cap = Math.max(cap * 2, used + need); const h2 = new Int16Array(cap); h2.set(H); H = h2; const n2 = new Uint8Array(cap); n2.set(N); N = n2; };

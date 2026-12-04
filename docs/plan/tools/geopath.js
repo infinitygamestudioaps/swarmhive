@@ -16,6 +16,7 @@
 //       require('./geopath').findPath({x,y,z}, {x,y,z}, opts) -> { ok, points: [{x,y,z}], cells, ms, reason }
 const fs = require('fs');
 const path = require('path');
+const GEOIO = require('./geodata_io');             // L2SG-2026-12-04: reads Geodata/*.l2j or L2Swarm 3.14's Geodata/*.l2sg
 const WATER = require('./water_zones');            // SWIMMING (2026-10-13): water zones = no geodata checks for a swimmer (see water_zones.js)
 const GEO_DIR = process.env.GEO_DIR || path.join(__dirname, '..', '..', '..', 'Geodata');
 const WORLD_X0 = -294912, WORLD_Y0 = -262144;     // world coords of geo (0,0) = region 11_10's corner
@@ -27,9 +28,9 @@ function region(rx, ry) {
   const key = rx + '_' + ry;
   if (regions.has(key)) return regions.get(key);
   let r = null;
-  const f = path.join(GEO_DIR, key + '.l2j');
-  if (fs.existsSync(f)) {
-    const buf = fs.readFileSync(f);
+  // L2SG-2026-12-04: .l2j, else L2Swarm 3.14's .l2sg converted to the .l2j layout (geodata_io.js); null = no geodata for that region
+  const buf = GEOIO.regionBuffer(GEO_DIR, rx, ry);
+  if (buf) {
     const type = new Uint8Array(65536), off = new Int32Array(65536);
     let p = 0;
     for (let b = 0; b < 65536; b++) {

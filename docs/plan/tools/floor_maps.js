@@ -10,6 +10,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const GP = require('./geopath');
+const GEOIO = require('./geodata_io');          // L2SG-2026-12-04: geodata folder format for the log line
 const ROOT = path.join(__dirname, '..', '..', '..');
 const OUT = path.join(ROOT, 'Dashboard', 'icons', 'floormaps');   // served by the existing /icons/ route (no server restart needed)
 const PAD = 900, MAXCELLS = 2600;                // world margin around the rooms; a floor wider than 2600 cells (41.6k) is clipped
@@ -106,8 +107,16 @@ function main() {
     });
     if (gaps) n += drawGaps(d, idx);
   });
+  // L2SG-2026-12-04: nothing drawn and nothing from before = no readable geodata (e.g. a format we cannot read): never save an EMPTY index,
+  // or the dashboard (server.js DUNMAPBG) thinks the maps exist and never draws them again
+  if (!Object.keys(idx).length) { console.log(`0 floor maps: no geodata cells read in Geodata (${GEOIO.folderFormat(path.join(ROOT, 'Geodata'))}) - index NOT written, the dashboard tries again at its next start`); return; }
   fs.writeFileSync(idxFile, JSON.stringify(idx, null, 1));
   console.log(`${n} floor maps written to ${OUT}`);
 }
+/** true when the floor map index is missing, unreadable or lists no dungeon (L2SG-2026-12-04: such an index = draw again) */
+function floorIndexEmpty(file) {
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); return !j || typeof j !== 'object' || !Object.keys(j).some(k => j[k] && typeof j[k] === 'object' && Object.keys(j[k]).length); }
+  catch (e) { return true; }
+}
 if (require.main === module) main();
-module.exports = { drawFloor, png };
+module.exports = { drawFloor, png, floorIndexEmpty };

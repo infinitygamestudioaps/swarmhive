@@ -3835,7 +3835,11 @@ http.createServer(async (req, res) => {
   if (ORDERQ_LIVE.on) setTimeout(() => {
     try {
       const idx = path.join(__dirname, 'icons', 'floormaps', 'index.json'), tool = path.join(PLAN, 'tools', 'floor_maps.js');
-      if (fs.existsSync(idx) || !fs.existsSync(tool) || !fs.existsSync(path.join(ROOT, 'Geodata'))) return;
+      // L2SG-2026-12-04 (Vykaax, fresh L2Swarm 3.14.0: "AL is showing the mountain instead of the internal caves, Cruma only shows the marsh"):
+      // the first draw found no readable geodata (3.14 ships .l2sg, geopath read only .l2j), skipped every floor and saved an EMPTY index, and an
+      // existing index was never drawn again. Now an index without one dungeon in it counts as missing (floor_maps.js floorIndexEmpty).
+      if (!fs.existsSync(tool) || !fs.existsSync(path.join(ROOT, 'Geodata'))) return;
+      if (fs.existsSync(idx) && !require(tool).floorIndexEmpty(idx)) return;
       const fd = fs.openSync(path.join(ROOT, 'Logs', 'floor_maps.log'), 'a');
       const p = require('child_process').spawn(process.execPath, [tool, '--gaps'], { cwd: ROOT, stdio: ['ignore', fd, fd], windowsHide: true });
       try { require('os').setPriority(p.pid, require('os').constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) { }

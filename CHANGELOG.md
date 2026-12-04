@@ -2,6 +2,11 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.11 (2026-12-04)
+
+- Maps / walls: L2Swarm 3.14.0 ships its geodata as .l2sg files instead of .l2j. SwarmHive now reads both, so the floor maps work again (Antharas Lair caves, Cruma floors instead of the mountain / marsh) and spot editor legs no longer all show wall?. A floor-map index saved empty by 1.14.10 on 3.14.0 is drawn again by itself. Checked on all 203 regions: the 3.14 geodata is the same as the old one cell for cell, and the floor maps drawn from it are identical.
+- Known on 3.14.0: + Add account cannot encrypt the password on this L2Swarm build - add the account in L2Swarm itself, then add it on the Accounts page as an existing config.
+
 ## v1.14.10 (2026-12-03)
 
 - #swarmhive fixes on top of 1.14.9 (2026-12-03)
