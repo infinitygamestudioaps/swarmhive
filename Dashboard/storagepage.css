@@ -36,14 +36,14 @@
 .stg-cwhtools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 .stg-cwhtools input[type=search] { flex: 1 1 180px; min-width: 0; min-height: 36px; box-sizing: border-box; }
 .stg-cwhtools button { min-height: 36px; }
-.stg-cwhlist { max-height: 55vh; overflow-y: auto; border: 1px solid rgba(255, 255, 255, .08); border-radius: 4px; }
+.stg-cwhlist { max-height: 55vh; overflow-y: auto; border: 1px solid rgba(255, 255, 255, .08); border-radius: var(--r-s); }
 .stg-cwhrow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 8px; border-bottom: 1px dashed rgba(255, 255, 255, .06); cursor: pointer; font-size: 13px; }
 .stg-cwhrow.on { background: rgba(227, 194, 122, .10); }
 .stg-cwhrow input { width: 20px; height: 20px; flex: none; }
 .stg-cwhrow .gi { width: 24px; height: 24px; flex: none; }
 .stg-cwhrow .nm { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .stg-cwhrow .ct { color: var(--muted); white-space: nowrap; }
-.stg-cwhrow .tag { font-size: 11px; padding: 1px 5px; border-radius: 3px; background: rgba(255, 255, 255, .08); white-space: nowrap; }
+.stg-cwhrow .tag { font-size: max(11px, var(--fs-floor, 0px)); padding: 1px 5px; border-radius: var(--r-s); background: rgba(255, 255, 255, .08); white-space: nowrap; }
 .stg-cwhrow .tag.warn { background: rgba(214, 140, 60, .25); }
 .stg-cwhbtns { align-items: center; }
 .stg-cwhbtns > .muted { flex: 1 1 100%; }
@@ -65,7 +65,7 @@
 /* CWHGROUPS: the grade tag sits right after the name (another rule made nested spans block) */
 .stg-cwhrow .nm .tag { display: inline-block; vertical-align: 1px; }
 /* WHAUTO-2026-10-16: clan warehouse defaults (always sell / always crystallize) */
-.stg-wa { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 8px 0; border: 1px solid rgba(227, 194, 122, .25); border-radius: 8px; background: rgba(227, 194, 122, .05); font-size: 13px; }
+.stg-wa { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin: 8px 0; border: 1px solid rgba(227, 194, 122, .25); border-radius: var(--r-m); background: rgba(227, 194, 122, .05); font-size: 13px; }
 .stg-warow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .stg-warow input[type=number] { width: 5.5em; }
 .stg-cwhdef { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }

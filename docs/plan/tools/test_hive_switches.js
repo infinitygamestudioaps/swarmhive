@@ -144,7 +144,9 @@ has(/if \(state\.role !== 'summoner'[^\n]*\n\s+if \(!hiveSkillsOn\(\)\) return;/
 has(/if \(state\.role !== 'crafter'[^\n]*\n\s+if \(!hiveSkillsOn\(\)\) return;/, 'crafter: golem summon');
 has(/if \(k && k\.IsReady && hiveSkillsOn\(\)\) Send\.RequestMagicSkillUse\(plan\.lock\.id\); else Send\.Attack/, 'pull cycle: a plain hit instead of the lock skill');
 has(/if \(hiveSkillsOn\(\)\) for \(const sk of plan\.attacks\)/, 'instance melee: no skill after the hit');
-has(/if \(Me\.HpPercent < 30 && hiveSkillsOn\(\)\) for \(const n of \['Zealot', 'Frenzy'/, 'raid dealer: no Frenzy / Zealot / Rage / Guts');
+// FRENZYORDER-2026-11-27 (owner): the names moved into FRENZY_TRIO (Zealot, Frenzy, Guts back to back) + Rage; the gate is unchanged
+has(/const FRENZY_TRIO = \['Zealot', 'Frenzy', 'Guts'\]/, 'FRENZY_TRIO = Zealot, Frenzy, Guts (FRENZYORDER)');
+has(/if \(Me\.HpPercent < 30 && hiveSkillsOn\(\)\) for \(const n of FRENZY_TRIO\.concat\(\['Rage'\]\)\)/, 'raid dealer: no Frenzy / Zealot / Rage / Guts');
 has(/if \(skillNamed\('Frenzy'\) && hiveSkillsOn\(\)\) \{/, 'raid destroyer: no drain before the pull (ready at once)');
 has(/const da = hiveSkillsOn\(\) \? readySkill\(\['Deflect Arrow'\]\) : null;/, 'raid tank: no Deflect Arrow');
 has(/if \(st && due && hiveSkillsOn\(\) && st\.IsReady/, 'raid saint: no Stigma');
@@ -203,7 +205,11 @@ has(/selfAllowed: \(\(\) => \{ try \{ return hiveSkillsOn\(\) && rkSelfBuffsAllo
 gate('function hiveOwnCombat()', /!hiveSkillsOn\(\) && !recHold\(\) && deadlockFixed\(\)/, 'L2Swarm combat for skills-OFF characters only where the StartCombat deadlock is fixed (3.8.11+)');
 gate('function memberScriptFight(mob)', /if \(hiveOwnCombat\(\)\) return false;/, 'member help / self-defence: L2Swarm combat (the player\'s Combat Skills) instead of script hits');
 has(/UISAFE\.memberScriptFight && !isLeader\(\) && !hiveOwnCombat\(\)\)\) \{ try \{ startCombatG\(\); \}/, 'members switch L2Swarm combat back on after the fight-check (skills OFF)');
-has(/soloScriptFight\(\) && !hiveOwnCombat\(\)/, 'solo character with skills OFF: L2Swarm combat');
+// SFDUNGEON-2026-12-10 (combat.md R7/R8): the decision moved into the pure sfNativeStart(o); the call passes soloScriptFight() / hiveOwnCombat()
+has(/sfNativeStart\(\{ guard: noNativeNav\(\),[^\n]{0,160}?soloScript: soloScriptFight\(\), hiveOwn: hiveOwnCombat\(\) \}\) === 'script'/, 'the native-nav start passes soloScriptFight() + hiveOwnCombat() to sfNativeStart');
+{ const SF = blk('// SFDUNGEON-PURE-BEGIN', '// SFDUNGEON-PURE-END'); const F = new Function(SF + '\nreturn sfNativeStart;')();
+  check(F({ soloScript: true, hiveOwn: true }) === 'combat' && F({ soloScript: true, hiveOwn: false }) === 'script' && F({ soloScript: false, hiveOwn: false }) === 'combat' && F({ guard: true, soloScript: true, hiveOwn: true }) === 'script',
+    'solo character with skills OFF: L2Swarm combat (sfNativeStart: solo + Hive owns no combat = combat; solo + skills ON = script fight; the no-native guard still = script)'); }
 has(/if \(hiveOwnCombat\(\)\) \{[\s\S]{0,600}?try \{ if \(!IsInCombat\) startCombatG\(\); \} catch \(e\) \{ \}\s+(\}\s+)?\/\/ HIVESW-2026-10-15: skills OFF = L2Swarm combat casts the player's Combat Skills on the focus/, 'raid dealer: L2Swarm combat on the focus with skills OFF');
 { // memberScriptFight decision on stubs
   const body = fnBody('function hiveOwnCombat()') + fnBody('function memberScriptFight(mob)');

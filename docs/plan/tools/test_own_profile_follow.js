@@ -29,7 +29,7 @@ ok(fr(Object.assign({}, base, { dist: 1000, own: true, busy: true })) === false,
 // 3) the wiring: followOk, the 3 s check, the native-nav guard, the assist tick
 ok(/if \(NNAV && !isLeader\(\) && noNativeNav\(\) && !ownFollowNow\(\)\) \{ NNAV\.wantFollow = true; return false; \}/.test(fnSrc('followOk')), 'followOk: the guard no longer refuses follow for an own profile');
 ok(src.includes('followResumeOk({ noNativeNav: !!(NNAV && noNativeNav() && !ownFollowNow()), own: ownFollowNow(),'), '3 s check passes own + ignores the guard for an own profile');
-const gi = src.indexOf('const ownFol = ownFollowNow();'), guard = src.slice(gi, src.indexOf("logError('native-nav guard', e)", gi));
+const gi = (() => { const a = src.indexOf('const ownFol = ownFollowNow();'); return a > 0 ? a : src.indexOf('const ownFol = ownFollowNow() || sfMem;'); })(), guard = src.slice(gi, src.indexOf("logError('native-nav guard', e)", gi));
 ok(gi > 0, 'guard computes ownFol');
 ok(guard.includes('if (!isLeader() && !ownFol && (Options.ActiveFollow || (leadMode() && !benched()))) { NNAV.wantFollow = true; Options.ActiveFollow = false; }'), 'guard start: Follow After not unticked for an own profile');
 ok(guard.includes('if (!isLeader() && !ownFol && Options.ActiveFollow) { NNAV.wantFollow = true; Options.ActiveFollow = false; }'), 'guard hold: Follow After not unticked every 250 ms for an own profile');

@@ -4,7 +4,7 @@
 .sen .box { margin-top: 10px; min-width: 0; }
 .sen-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .sen-head h2 { margin: 0; display: flex; align-items: center; gap: 6px; }
-.sen-msg { margin-top: 8px; padding: 6px 8px; border: 1px solid #5f7f3f; background: rgba(40, 80, 30, .35); border-radius: 3px; font-size: var(--fs-cap); }
+.sen-msg { margin-top: 8px; padding: 6px 8px; border: 1px solid #5f7f3f; background: rgba(40, 80, 30, .35); border-radius: var(--r-s); font-size: var(--fs-cap); }
 .sen-msg.bad { border-color: var(--bad); background: rgba(110, 30, 20, .4); }
 .sen-hint { color: var(--muted); font-size: var(--fs-cap); margin: 6px 0; }
 .sen .bad { color: var(--bad); }
@@ -38,7 +38,7 @@
 .sen-filter { width: 100%; max-width: 320px; min-height: 34px; box-sizing: border-box; margin: 4px 0; }
 
 /* character list */
-.sen-party { border: 1px solid var(--line); border-radius: 3px; padding: 4px 8px; margin-top: 8px; background: rgba(0, 0, 0, .22); min-width: 0; }
+.sen-party { border: 1px solid var(--line); border-radius: var(--r-s); padding: 4px 8px; margin-top: 8px; background: rgba(0, 0, 0, .22); min-width: 0; }
 .sen-party .ph b { color: var(--gold); font-size: var(--fs-cap); }
 .sen-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who au" "st st" "tp tp"; gap: 2px 8px; padding: 6px 0; border-top: 1px solid var(--line); align-items: center; }
 .sen-row .who { grid-area: who; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; color: var(--ink); text-decoration: none; min-height: 32px; }
@@ -57,14 +57,14 @@
 .sen-tools { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; font-size: var(--fs-cap); }
 .sen-tools select, .sen-tools button { min-height: 34px; }
 .sen-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 8px; margin-top: 8px; }
-.sen-sk { border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px; background: rgba(0, 0, 0, .25); min-width: 0; }
+.sen-sk { border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 8px; background: rgba(0, 0, 0, .25); min-width: 0; }
 .sen-sk .hd { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 8px; align-items: start; }
 .sen-sk .hd .nm { min-width: 0; font-size: var(--fs-cap); } .sen-sk .hd .nm .muted { font-size: var(--fs-mini); }
 .sen-rsel { grid-column: 1 / -1; width: 100%; min-height: 34px; }
-.sen-kind { font-size: var(--fs-mini); color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; }
+.sen-kind { font-size: var(--fs-mini); color: var(--muted); border: 1px solid var(--line); border-radius: var(--r-m); padding: 0 5px; }
 .sen-have { color: #9fe39f; }
 .sen-routes { display: flex; flex-wrap: wrap; gap: 3px; margin: 5px 0 2px; }
-.sen-route { font-size: var(--fs-mini); padding: 2px 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); cursor: help; }
+.sen-route { font-size: var(--fs-mini); padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--r-m); color: var(--muted); cursor: help; }
 .sen-route.best { border-color: #8f7424; color: #ffe08a; } .sen-route.best::before { content: '★ '; }
 .sen-route.on { background: rgba(120, 90, 20, .45); color: #fff; border-color: #c9a640; }
 .sen-why { font-size: var(--fs-mini); color: var(--muted); margin: 2px 0; }
@@ -89,7 +89,7 @@
 .sen-mini { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-mini); }
 .sen-cbox .sen-ok { color: var(--ok); font-weight: 700; } .sen-cbox .sen-wait { color: var(--warn, #e0a040); }
 /* MANUAL-ONLY 2026-10-12 (user rule: enchanting is never automatic): badge + the per-skill "Enchant +N once" buttons */
-.sen-manual { display: inline-block; padding: 3px 8px; border-radius: 10px; border: 1px solid var(--line2); color: var(--muted); font: 700 var(--fs-cap) Tahoma, Verdana, sans-serif; }
+.sen-manual { display: inline-block; padding: 3px 8px; border-radius: var(--r-m); border: 1px solid var(--line2); color: var(--muted); font: 700 var(--fs-cap) Tahoma, Verdana, sans-serif; }
 .sen-act { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .sen-act button { min-height: 36px; }
 .sen-act button[disabled] { opacity: .5; cursor: not-allowed; }

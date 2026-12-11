@@ -105,7 +105,7 @@ t('STANDGROUP: the AOE team file is read for my leader, on or off', /team = !!\(
   t('AUTODEATH: one death is counted once (loop + watcher)', /if \(now\(\) - \(DEATHCNT\.countedAt \|\| 0\) < 60000\) return;[^\n]*\n\s*DEATHCNT\.countedAt = now\(\);/.test(f));
   t('AUTODEATH: the autolevel loop uses the same count (no second copy of the rule)', /note\('autolevel: dead', !solo\);\s*autoDeathCount\(solo\);/.test(SRC) && (SRC.match(/spotDeathsTooMany\(D\[k\]/g) || []).length === 1);
   t('AUTODEATH: a chosen spot keeps DEATHSTOP (3 / 1 h, banner); a solo character keeps the 24 h solo area rule', /deathStopWrite\(DEATHSTOP\.hold/.test(f) && /if \(soloNow\) \{ soloDeathLearn\(\);/.test(f));
-  t('AUTODEATH: a solo character at a hive-picked ZONE spot also gets the 2 / 30 min -> 24 h rule (Nuker19: Fields of Massacre is no field area)', /if \(soloNow\) \{ soloDeathLearn\(\); if \(!\(sp && !sp\.manual\)\) \{[^\n]*return; \} \}/.test(f) && f.indexOf('soloDeathLearn()') < f.indexOf('autoSpotDeathsTooMany(D[k]'));
+  t('AUTODEATH: a solo character at a hive-picked ZONE spot also gets the 2 / 30 min -> 24 h rule (Nuker19: Fields of Massacre is no field area)', /if \(soloNow\) \{ soloDeathLearn\(\); if \((?:!\(sp && !sp\.manual\)|!sp)\) \{[^\n]*return; \} \}/.test(f) /* DEATHLOOP-2026-12-11: chosen spots go on too (test_deathloop.js) */ && f.indexOf('soloDeathLearn()') < f.indexOf('autoSpotDeathsTooMany(D[k]'));
   // DEATHSPOT (owner 2026-11-25: "Aquiline keeps dying?" - 12:49 + 12:57 in escapes, not counted: the escape had cleared autoLvl.spot)
   const pick = new Function(SRC.slice(SRC.indexOf('// DPCOV-PURE-BEGIN'), SRC.indexOf('// DPCOV-PURE-END')) + '\nreturn deathSpotPick;')();
   t('DEATHSPOT: no current spot (cleared by an escape) = the spot hunted < 10 min ago; older or none = no spot', pick(null, { name: 'A' }, 1000, 1000 + 60000).name === 'A' && pick(null, { name: 'A' }, 1000, 1000 + 11 * 60000) === null && pick({ name: 'B' }, { name: 'A' }, 1000, 2000).name === 'B');
@@ -193,7 +193,7 @@ t('STANDGROUP: the AOE team file is read for my leader, on or off', /team = !!\(
 { const i = SRC.indexOf('// UNREACHLOOP-PURE-BEGIN'), j = SRC.indexOf('// UNREACHLOOP-PURE-END');
   const W = new Function(SRC.slice(i, j) + '\nreturn huntWallAsideMs;')();
   t('WALLASIDE: behind a wall 1st time 10 s, 2nd time 2 min, then 10 min', W(1) === 10000 && W(2) === 120000 && W(3) === 600000 && W(7) === 600000);
-  t('WALLASIDE: both refusals (the hunt\'s engage + srvAttack) count it, the walk round the wall (WALLWALK) stays', /if \(!canSee\(t\)\) \{ huntWallAside\(t\.objId\); return wallRefused\('attacking', t\); \}/.test(SRC) && /wallRefused\('attacking', m\); const tw = teamWalkNow\(\); if \(!tw\) huntWallAside\(o\); const ip = huntPolyHas\(m\), dec = roomChaseDecide\([^\n]*?else wallApproach\(o, m\);/.test(SRC)   /* ROOMCHASE-2026-12-01: the hunt's set-aside count stays outside team walks; MULTIROOM-2026-12-03: ip + the room path branch */ && /huntBlack\[id\] = now\(\) \+ huntWallAsideMs\(huntWallN\[id\]\)/.test(SRC)); }
+  t('WALLASIDE: both refusals (the hunt\'s engage + srvAttack) count it, the walk round the wall (WALLWALK) stays', /if \(!canSee\(t\)\) \{ huntWallAside\(t\.objId\); return wallRefused\('attacking', t\); \}/.test(SRC) && /wallRefused\('attacking', m\); const tw = teamWalkNow\(\); if \(!tw(?: && !hillWalk\(m\))?\) huntWallAside\(o\);(?: \/\*[^\n]*?\*\/)? const ip = huntPolyHas\(m\), dec = roomChaseDecide\([^\n]*?else wallApproach\(o, m\);/.test(SRC)   /* ROOMCHASE-2026-12-01: the hunt's set-aside count stays outside team walks; MULTIROOM-2026-12-03: ip + the room path branch */ && /huntBlack\[id\] = now\(\) \+ huntWallAsideMs\(huntWallN\[id\]\)/.test(SRC)); }
 
 // ==== DEPLOYFIGHT (owner 2026-11-25: "Ja, ret deploy-scriptet"; the 15:16:32 deploy reloaded Spoiler11 mid-fight at 65 % HP, dead 17 s later) ====
 function psFight() {
@@ -258,7 +258,8 @@ function psOrder() {
   t('WHSTOP: a !stop while waiting for the first turn ends it too, the record closed', /!stopWhy\(\)\) \{ setTask\(`clan warehouse sale: waiting for/.test(inner) && /if \(stopWhy\(\)\) \{ if \(gen !== false\) releaseControl\(ctlName\); whsRunWrite\(\{ active: false/.test(inner));
   t('WHSTOP: the .giran tries stop on a !stop', /if \(stopWhy\(\)\) \{ why = stopWhy\(\); return; \}/.test(inner));
   const fr = psFight();
-  t('DEPLOYFIGHT: the real rule - Spoiler11 at 65 % in a fight blocks; full HP, out of combat, dead or at 70 % do not', fr === 'Spoiler11=fighting at 65 % HP;Full=;Town=;Dead=;Edge=', fr);
+  // QUIETDEPLOY-2026-12-10 (safety.md S6) made the rule stricter: ANY fight blocks (full HP and 70 % too); out of combat and dead still do not
+  t('DEPLOYFIGHT (+ S6 QUIETDEPLOY): Spoiler11 at 65 % blocks, and so does any other fight (100 %, 70 %); out of combat or dead do not', fr === 'Spoiler11=fighting at 65 % HP;Full=fighting at 100 % HP;Town=;Dead=;Edge=fighting at 70 % HP', fr);
   const ps = psOrder();
   t('LOGINPARTY: the real PowerShell order (startup run) = party blocks, leader first', ps === 'Destroyer3.xml,Destroyer4.xml,Spoiler6.xml,Healer6.xml,Lone.xml,Other.xml', ps);
   console.log(`\n${pass} passed, ${fails} failed`);

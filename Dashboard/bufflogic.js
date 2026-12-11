@@ -227,6 +227,8 @@ function rkBefore(names, seen, ab) { const out = {}; (names || []).forEach(n => 
  *  Returns 'ok' | 'partial' | 'fail' | 'wait'. MR.P 2026-10-10 (a WC cast Chant of Fire on an Improved Magic member until out of MP): a member
  *  whose buffs did NOT change (missing still / the old timer) gets that buff skipped for skipMs (fails[skillId@member], pend.missed = who) —
  *  logged once by the host, never cast again in a loop; nobody got it = the skill itself rests (fails[key], the old failMax rule). */
+/** BUFFLATE-2026-12-10: how long a missed buff rests on member n. c.reach[n] === false = out of reach / dead at the cast -> c.missShortMs (30 s) */
+function rkMissRestMs(c, n) { return c && c.reach && c.reach[n] === false ? (c.missShortMs || 30000) : c.skipMs; }
 function rkBufferVerify(pend, seen, t, fails, cfg) {
   const c = Object.assign({}, ROLEKIND.buff, cfg || {});
   if (!pend) return 'ok';
@@ -237,7 +239,9 @@ function rkBufferVerify(pend, seen, t, fails, cfg) {
   if (names.length && got.length === names.length) { delete fails[pend.key]; return 'ok'; }
   if (t - pend.at < 8000) return 'wait';
   pend.missed = names.filter(n => !got.includes(n));
-  if (pend.skillId) pend.missed.forEach(n => { fails[pend.skillId + '@' + n] = { n: 0, until: t + c.skipMs, why: 'did not land' }; });
+  // BUFFLATE-2026-12-10 (WORKPLAN P1.4; Grigory 2026-12-04 19:13 "buffers delay 5-10 min sometimes"): a member that was only out of reach / dead at
+  // the cast rests 30 s, not the 10 min a real refusal (blocked by another buff / slots full) rests
+  if (pend.skillId) pend.missed.forEach(n => { fails[pend.skillId + '@' + n] = { n: 0, until: t + rkMissRestMs(c, n), why: c.reach && c.reach[n] === false ? 'out of reach' : 'did not land' }; });
   if (got.length) { delete fails[pend.key]; return 'partial'; }
   const f = fails[pend.key] = fails[pend.key] || { n: 0, until: 0 };
   f.n++; if (f.n >= c.failMax) { f.until = t + c.failBlockMs; f.n = 0; }
@@ -309,6 +313,11 @@ function rkSummonPick(list, have, prefer) {
   });
   return pref || best;
 }
+// SUMMONPICK-PURE-BEGIN (2026-12-11, Grigory #29: the chosen servitor also replaces another one that is out)
+/** want = my chosen servitor (name part), petName = the servitor out now, prefName = the skill rkSummonPick found for want -> unsummon it? */
+function summonSwapDue(want, petName, prefName) { const w = String(want || '').trim().toLowerCase(), p = String(petName || '').trim().toLowerCase(), s = String(prefName || '').toLowerCase();
+  if (!w || !p || !s || !s.includes(w)) return false; const core = s.replace(/^summon\s+/, ''); return !(p.includes(w) || core.includes(p) || p.includes(core)); }
+// SUMMONPICK-PURE-END
 /** every servitor summon I know (also the ones I cannot afford now): for the consumable need */
 function rkSummonSkills(list) { return (list || []).map(rkSkill).filter(s => s.id && s.active && !s.toggle && /^Summon /i.test(s.name) && !RK_SUMMON_NOT.test(s.name) && (!s.target || s.target === 'SELF' || s.target === 'NONE')); }
 /** the consumable my best summon needs: { id, perSummon, want, below } | null (want = enough for summon.resummons summons + the upkeep margin) */

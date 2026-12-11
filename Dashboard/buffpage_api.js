@@ -125,6 +125,7 @@ function info(ctx) {
       return Object.assign({}, m, { buffer, skills, known, entry, approved: !!(entry && entry.approved), status: buffer ? eff.status : '', why: eff.why, warnings: eff.warnings || [],
         plan: eff.plan, runs: buffer ? runs : '', suggestion: BL.bpSuggest(skills, GR), remove: BL.bpRemoveList(entry), noBuffs: !!(entry && entry.noBuffs), noSongs: !!(entry && entry.noSongs), attackSkills: entry && typeof entry.attackSkills === 'boolean' ? entry.attackSkills : null, attackDefault: !/^(doomcryer|warcryer|buffer)$/.test(String(m.role || '')),   // SKILLSANE-2026-10-16 (swarm.js SKSANE.casterBuffer)
         slots: m.report && m.report.slots ? m.report.slots : null, skipped: (m.report && m.report.skipped) || [],
+        summons: ((m.report && m.report.summons) || []).filter(x => x && x.name).map(x => ({ id: Number(x.id) || 0, name: String(x.name).slice(0, 60) })).slice(0, 12), summon: entry && typeof entry.summon === 'string' ? entry.summon : '',   // SUMMONPICK-2026-12-11
         self: ((m.report && m.report.self) || []).filter(x => x && x.name).map(x => ({ id: Number(x.id) || 0, name: String(x.name).slice(0, 60), always: SELF_ALWAYS.test(String(x.name)) })), selfOff: (entry && Array.isArray(entry.selfOff)) ? entry.selfOff.slice() : [] });   // SELFOFF-2026-10-23
     });
     // the interleaved song / dance cycle of this party (kind = the majority of the character's rotation skills)
@@ -262,6 +263,14 @@ function post(ctx, b) {
     const list = (Array.isArray(b.remove) ? b.remove : []).map(x => String(x || '').trim().slice(0, 60)).filter(Boolean).slice(0, 40);
     return write(ctx, b, 'remove', (data) => { const C = chars(data); C[name] = C[name] || {}; if (list.length) C[name].remove = list; else delete C[name].remove; if (!Object.keys(C[name]).length) delete C[name];
       return { name, remove: list, log: `${leader}/${name} never keep: ${list.join(', ') || '(none)'}` }; });
+  }
+  if (a === 'summon') {   // SUMMONPICK-2026-12-11 (Grigory #29): a summoner's chosen servitor (name part, e.g. 'Kat the Cat'); null / '' = the best one it knows
+    const name = names[0]; if (!name) return bad(400, 'name missing');
+    const m = memberCtx(ctx, leader, name); if (m.err) return m.err;
+    const v = b.summon === null || b.summon === undefined ? '' : String(b.summon).trim().replace(/^Summon\s+/i, '');
+    if (v && !/^[A-Za-z][A-Za-z' -]{1,39}$/.test(v)) return bad(400, 'summon: a servitor name such as Kat the Cat, or empty');
+    return write(ctx, b, 'summon', (data) => { const C = chars(data); C[name] = C[name] || {}; if (v) C[name].summon = v; else delete C[name].summon; if (!Object.keys(C[name]).length) delete C[name];
+      return { name, summon: v || null, log: `${leader}/${name} servitor: ${v || 'the best one it knows'}` }; });
   }
   if (a === 'selfoff') {   // SELFOFF-2026-10-23 (public tester: "Forgotten Scrolls skills are cast on reuse; make them selectable in the buff window. Exception: Counter Critical")
     const name = names[0]; if (!name) return bad(400, 'name missing');

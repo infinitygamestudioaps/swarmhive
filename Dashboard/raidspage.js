@@ -802,7 +802,7 @@
     if (!d || d.error) { el.innerHTML = '<span class="muted">Raid healing needs the dashboard server restarted (' + esc((d && d.error) || 'no answer') + ').</span>'; return; }
     RH.d = d; const L = window.RaidHealLogic; if (!L) { el.textContent = 'reload the page'; return; }
     const e = d.bosses[String(b.id)] || null, R = L.rhResolve(e), lv = R.level;
-    const btn = (k, t, sub) => `<button type="button" class="${lv === k ? 'on' : ''}" data-rhlevel="${k}" style="flex:1;min-width:96px;padding:10px 6px${lv === k ? ';outline:2px solid #e3c27a' : ''}"><b>${t}</b><br><span class="muted" style="font-size:12px">${sub}</span></button>`;
+    const btn = (k, t, sub) => `<button type="button" class="${lv === k ? 'on' : ''}" data-rhlevel="${k}" style="flex:1;min-width:96px;padding:10px 6px${lv === k ? ';outline:2px solid #e3c27a' : ''}"><b>${t}</b><br><span class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">${sub}</span></button>`;
     const num = (k, lab) => { const lim = d.custom[k]; return `<label style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin:4px 0"><span>${lab}</span><input type="number" inputmode="numeric" min="${lim[0]}" max="${lim[1]}" data-rhnum="${k}" value="${R[k]}" style="width:80px"></label>`; };
     el.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">${btn('normal', 'Normal', 'like every boss')}${btn('heavy', 'Heavy', 'hard hitter')}${btn('extreme', 'Extreme', 'hits like a truck')}</div>
       <div style="margin:8px 0">${esc(L.rhSentence(R))}</div>

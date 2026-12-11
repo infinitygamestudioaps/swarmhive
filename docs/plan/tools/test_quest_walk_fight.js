@@ -127,7 +127,8 @@ const TN = new Function(block('TOWNNEAR-PURE') + '\nreturn { TOWNNEAR, tgCentreP
     ok(/const wk = walkFightWalking\(\); try \{ if \(!wk\) Send\.StopMove\(\); \}/.test(src), 'E: the end of a self-defence fight does not stop the resumed walk');
     const ri = src.slice(src.indexOf('async function rgWalkInside('), src.indexOf('async function rgWalkInside(') + 2500);
     ok(/if \(!tgOnStreets\(TD, \{ x: Me\.X, y: Me\.Y, z: Me\.Z \}\) \|\| !tgOnStreets\(TD, \{ x, y, z:/.test(ri), 'E: walkToInner uses a town street graph only when both ends are on it');
-    const tw = src.slice(src.indexOf('async function townWalkToNpc('), src.indexOf('async function townWalkToNpc(') + 2500);
+    // HIVENAV-2026-12-10 (towns.md R6) put Hive's town path in front of this block (it moved past the old 2500-char window): the whole function now
+    const twi = src.indexOf('async function townWalkToNpc('), tw = src.slice(twi, src.indexOf('\n}\n', twi) + 3);
     ok(/!tgOnStreets\(TD, \{ x: Me\.X, y: Me\.Y, z: Me\.Z \}\)[^\n]*\n\s*try \{ if \(await walkToInner\(f\.x, f\.y, f\.z/.test(tw), 'E: an NPC walk from off the streets uses the wall-aware path finder (alone)');
     ok(/walkFightOn\(forceDirect\) \{[\s\S]{0,200}questRun\.active[\s\S]{0,120}soloChar\(\) && state\.mode === 'autolevel' && hiveOwnCombat\(\)/.test(src), 'E: context = quest walks + solo own-combat (Hive off) autolevel walks');
     ok(src.includes("if (forceDirect === 'route') return false;"), 'E: user route hops never pause');

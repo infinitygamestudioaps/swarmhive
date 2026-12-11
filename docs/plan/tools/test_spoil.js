@@ -65,5 +65,19 @@ eq(X.spoilAnswer({ kind: 'spoil' }, 139, 'X has resisted your Power Break.'), nu
 eq(X.spoilAnswer({ kind: 'spoil', res: 'none' }, 612), 'landed', 'a late #612 after no answer lands');
 eq(X.spoilNoAnswerWhy({ targetDead: true }), 'died', 'no answer: target died');
 
+// SWEEPHOLD-2026-12-10 (WORKPLAN P1.2; Grigory 12-03 20:58, Vykaax 12-07 21:38: "does not spoil / sweep in time, moves to the next mob")
+{ const i = src.indexOf('// SWEEPHOLD-PURE-BEGIN'), j = src.indexOf('// SWEEPHOLD-PURE-END');
+  ok(i > 0 && j > i, 'SWEEPHOLD-PURE block present');
+  const H = new Function(src.slice(i, j) + '\nreturn sweepHoldNow;')();
+  ok(H([{ d: 300, tries: 0, age: 1500 }]), 'SWEEPHOLD: a spoiled corpse 300 away, just killed: the spoiler stays to sweep it');
+  ok(!H([{ d: 1500, tries: 0, age: 1500 }]), 'SWEEPHOLD: a corpse out of reach does not hold');
+  ok(!H([{ d: 300, tries: 3, age: 1500 }]), 'SWEEPHOLD: 3 failed Sweepers = no more holding');
+  ok(!H([{ d: 300, tries: 0, age: 13000 }]), 'SWEEPHOLD: never more than 12 s after the kill');
+  ok(!H([]), 'SWEEPHOLD: nothing to sweep = no hold');
+  ok(/function spoilBusy\(\) \{ return state\.role === 'spoiler' && \(now\(\) < spoilState\.busyUntil \|\| sweepPending\(\)\); \}/.test(src), 'SWEEPHOLD: spoilBusy (the assist gate) includes a pending sweep');
+  ok(/if \(spoilBusy\(\)\) return 'my Spoil \/ Sweeper cast';/.test(src), 'SWEEPHOLD: assistBlocked still asks spoilBusy');
+  ok(/let faWas = false; try \{ if \(!handsOffMe\(\) && Options\.FollowAtk\) \{ faWas = true; Options\.FollowAtk = false; \} \} catch \(e\) \{ \}/.test(src)
+    && /\} finally \{ try \{ if \(faWas && !Me\.IsDead\) Options\.FollowAtk = true; \} catch \(e\) \{ \} \}/.test(src), 'SWEEPHOLD: Follow Attack pauses for the Sweeper cast and comes back after it (not with hands off)'); }
+
 console.log(`${fail ? 'FAILED' : 'OK'}: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

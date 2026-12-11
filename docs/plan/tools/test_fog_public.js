@@ -65,7 +65,11 @@ const real = rd(path.join(DATA, 'geo_blocked.json')).points || [];
 
 // ---- c) the package ships geo_blocked.json as an example --------------------------------------------------------------------------------
 console.log('-- c) release: geo_blocked.json is a seed');
-const rb = fs.readFileSync(path.join(__dirname, 'release_build.js'), 'utf8');
+// PKGSKIP-2026-12-11: the public package has no release_build.js (owner tool, TOOLS_EXCLUDE) -> its 4 checks are skipped there;
+// update.ps1 ships as <root>/update.ps1 (byte-identical to release/package/update.ps1) -> that check runs on it
+const RBPATH = path.join(__dirname, 'release_build.js');
+if (fs.existsSync(RBPATH)) {
+const rb = fs.readFileSync(RBPATH, 'utf8');
 check(/DATA_SEEDS\.push\('geo_blocked\.json'\)/.test(rb), 'release_build.js: geo_blocked.json in DATA_SEEDS (shipped as geo_blocked.example.json, never over the tester\'s file)');
 const RBF = (() => { const a = rb.indexOf('function geoRealEpisodes(p) {'), s = rb.indexOf('const geoShipPoint = ', a), b = rb.indexOf('\n', s); return rb.slice(a, b); })();
 const R = new Function(RBF + '\nreturn { geoShipPoint };')();
@@ -74,7 +78,9 @@ const R = new Function(RBF + '\nreturn { geoShipPoint };')();
   const fp = real.find(p => Math.abs(p.x - 179272) < 50 && Math.abs(p.y + 116968) < 50);
   check(!fp || R.geoShipPoint(fp) === false, 'the false FoG point is not shipped'); }
 check(/case 'geo_blocked\.json':/.test(rb) && /hit names removed/.test(rb), 'seedTransform: geo_blocked.json filtered (character names out of the hits)');
-{ const up = fs.readFileSync(path.join(ROOT, 'release', 'package', 'update.ps1'), 'utf8');
+} else console.log('skip release_build.js checks (4): the public package has no release_build.js (owner tool)');
+{ const UPF = [path.join(ROOT, 'release', 'package', 'update.ps1'), path.join(ROOT, 'update.ps1')].find(f => fs.existsSync(f)) || path.join(ROOT, 'release', 'package', 'update.ps1');
+  const up = fs.readFileSync(UPF, 'utf8');
   check(/\.example\.json/.test(up) && /created .* from the example/.test(up), 'update.ps1 creates a missing data file from its example and keeps the tester\'s own file'); }
 
 console.log(`\n${n - fails}/${n} checks OK`);

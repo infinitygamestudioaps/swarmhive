@@ -14,7 +14,7 @@
 .aa-form input:not([type=checkbox]):not([type=radio]), .aa-form select, .aa-form textarea { width: 100%; }
 .aa-form textarea { font-family: Consolas, 'Courier New', monospace; resize: vertical; min-height: 110px; }
 .aa input[type=radio] { appearance: auto; -webkit-appearance: radio; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; border: 0; border-image: none; accent-color: #b8955a; }
-.aa-set { border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px 8px; margin: 0; display: grid; gap: 6px; min-width: 0; }
+.aa-set { border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 8px 8px; margin: 0; display: grid; gap: 6px; min-width: 0; }
 .aa-set legend { color: var(--muted); font-size: var(--fs-cap); padding: 0 4px; }
 .aa-newchar { margin-top: 2px; }
 .aa-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -27,7 +27,7 @@
 .aa-result { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .aa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .aa-r { overflow-wrap: anywhere; }
-.aa-b { display: inline-block; font-size: var(--fs-mini); padding: 0 6px; border-radius: 3px; border: 1px solid; line-height: 16px; }
+.aa-b { display: inline-block; font-size: var(--fs-mini); padding: 0 6px; border-radius: var(--r-s); border: 1px solid; line-height: 16px; }
 .aa-ok { color: #9fd38a; border-color: #4f7a42; }
 .aa-warn { color: var(--gold); border-color: #7a6a42; }
 .aa-bad { color: #e88a7a; border-color: #7a4a42; }

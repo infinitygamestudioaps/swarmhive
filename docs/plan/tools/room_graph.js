@@ -144,11 +144,26 @@ function resample(pts) {
   }
   return out;
 }
+/** DEVILROOMS-2026-12-10: the z of every waypoint = the geodata floor under it that continues the walk (the layer nearest the previous point's
+ *  floor). resample() interpolates z in a straight line, and a stitched walk over a slope / past a floor above got heights between two layers
+ *  (Devil's Isle -3819 between -3728 and -3880): geopath.lineClear then read the wrong layer and called the leg a wall. x / y are unchanged. */
+function groundZ(pts) {
+  let prev = pts.length ? pts[0].z : 0;
+  return pts.map((p, i) => {
+    const ls = geo.layers(geo.toGeoX(p.x), geo.toGeoY(p.y)); if (!ls || !ls.length) { prev = p.z; return p; }
+    const ref = i ? prev : p.z;
+    let best = ls[0].h, bd = Infinity; ls.forEach(l => { if (l.nswe === 0) return; const dd = Math.abs(l.h - ref); if (dd < bd) { bd = dd; best = l.h; } });
+    if (bd > 400) { prev = p.z; return p; }
+    prev = best; return { x: p.x, y: p.y, z: best };
+  });
+}
 function stairsOf(d, a, b, pts) {
   pts = resample(pts);
   let ia = 0, ib = pts.length - 1;
   for (let i = 0; i < pts.length; i++) if (inBandStrict(d, a, pts[i].z)) ia = i;
-  for (let i = ia; i < pts.length; i++) if (inBandStrict(d, b, pts[i].z)) { ib = i; break; }
+  // MITHRILDEEP-2026-12-10: the landing comes AFTER the start (a point in the 60-unit overlap of both bands was start and landing at once:
+  // Mithril middle -> lower "at = land = (173352,-179896,-1184)")
+  for (let i = ia + 1; i < pts.length; i++) if (inBandStrict(d, b, pts[i].z)) { ib = i; break; }
   const path = []; pts.slice(ia + 1, ib).forEach(p => path.push(p.x, p.y, p.z));
   const P = (p) => ({ x: p.x, y: p.y, z: p.z });
   return { at: P(pts[ia]), land: P(pts[ib]), path, len: Math.round(pts.slice(ia + 1, ib + 1).reduce((s2, p, k) => s2 + Math.hypot(p.x - pts[ia + k].x, p.y - pts[ia + k].y), 0)) };
@@ -247,10 +262,13 @@ function floorGraph(d, F, fi, extraPts, spawns) {
   {
     const have = new Map(); V.forEach(v => Object.keys(v.cells).forEach(n => { n = +n; (have.get(n) || have.set(n, []).get(n)).push(v.cells[n]); }));
     const tmp8 = new Int32Array(16);
+    // DEVILROOMS-2026-12-10: the cells of every corridor in ONE pass over the grid (was one full-grid scan per corridor: Devil's Isle lower
+    // caves = 14228 corridor pieces x 2.25 M cells, the build never finished)
+    const cellsOfNode = new Map(); for (let i = 0; i < G.n; i++) { const n = lab[i]; if (n >= R) { let L = cellsOfNode.get(n); if (!L) cellsOfNode.set(n, L = []); L.push(i); } }
     for (let n = 0; n < nNodes; n++) {
       if (n < R) continue;                                                    // rooms: their centre + doors are enough
       const c = corr[n - R]; if (!c || !c.cells) continue;
-      const cells = []; for (let i = 0; i < G.n; i++) if (lab[i] === n) cells.push(i);
+      const cells = cellsOfNode.get(n) || [];
       if (!cells.length) continue;
       const seeds = (have.get(n) || []).slice();
       if (!seeds.length) { let bi = cells[0]; cells.forEach(i => { if (CLR[i] > CLR[bi]) bi = i; }); addV('m' + n + '_0', bi, n, 'mid', null); seeds.push(bi); }
@@ -322,6 +340,47 @@ function floorGraph(d, F, fi, extraPts, spawns) {
 }
 
 /** join the parts of one floor's graph (union-find over its edges) to the part with the most rooms by geopath walks */
+// FLOODSTITCH (MITHRILDEEP-2026-12-11, hunting.md): a part that still holds a ROOM after the stitch rounds was tried only against the biggest
+// part and only with the strict wall-clearance walker (geopath.findPath). Mithril Mines' mithril-2-straight-i / mithril-2-right-b lie up a
+// ramp next to the crystal landing (7,009 units), which is in another part; the strict walker finds no way, the geodata flood does. Here such
+// a part is tried against the landings / entries / floor links / rooms of EVERY other part with the flood walker (geopath_fast.findPathFlood,
+// walking only, no drops) and joined only when the walk exists BOTH ways and is at most max(6000, 6 x the straight distance).
+const FLOOD_KINDS = new Set(['room', 'land', 'entry', 'link']);
+let GFAST = null;
+function floodStitch(g, par, root, d, fi) {
+  const comps = new Map(); g.v.forEach((v, i) => { const r = root(i); (comps.get(r) || comps.set(r, []).get(r)).push(i); });
+  if (comps.size < 2) return 0;
+  const lone = [...comps.values()].filter(L => L.some(i => g.v[i][5] === 'room'));
+  if (lone.length < 2) return 0;
+  try { GFAST = GFAST || require('./geopath_fast'); } catch (e) { return 0; }
+  let added = 0;
+  const big = [...comps.values()].sort((a, b) => b.length - a.length)[0];
+  for (const C of lone) {
+    if (root(C[0]) === root(big[0])) continue;
+    const pairs = [];
+    C.filter(i => FLOOD_KINDS.has(g.v[i][5])).forEach(i => g.v.forEach((b, j) => {
+      if (!FLOOD_KINDS.has(b[5]) || root(j) === root(i)) return;
+      const a = g.v[i]; pairs.push({ i, j, dd: Math.hypot(a[1] - b[1], a[2] - b[2]) + Math.abs(a[3] - b[3]) });
+    }));
+    pairs.sort((p, q) => p.dd - q.dd);
+    for (const p of pairs.slice(0, 6)) {
+      if (p.dd > 9000) break;
+      if (root(p.i) === root(p.j)) continue;
+      const A = g.v[p.i], B = g.v[p.j], a = { x: A[1], y: A[2], z: A[3] }, b = { x: B[1], y: B[2], z: B[3] };
+      const lim = Math.max(6000, p.dd * 6), o = { drops: false, floodPad: 6000, floodCap: 3000000 };
+      const q = GFAST.findPathFlood(a, b, o);
+      if (!q.ok || !(q.points || []).length || q.lengthUnits > lim) continue;
+      const back = GFAST.findPathFlood(b, a, o);
+      if (!back.ok || back.lengthUnits > lim) continue;
+      const pts = []; groundZ(resample([a].concat(q.points))).slice(1, -1).forEach(pt => pts.push(pt.x, pt.y, pt.z));
+      g.e.push([p.i, p.j, q.lengthUnits, Math.round(q.lengthUnits * 1.6), pts, -1]);
+      par[root(p.i)] = root(p.j); added++;
+      console.log(`  floodstitch ${d.key} f${fi + 1}: ${A[0]} <-> ${B[0]} (${Math.round(q.lengthUnits)} units)`);
+      break;
+    }
+  }
+  return added;
+}
 function stitchFloor(d, F, fi) {
   const g = F.graph; if (!g || g.v.length < 2) return 0;
   const par = g.v.map((_, i) => i), root = (x) => { while (par[x] !== x) x = par[x] = par[par[x]]; return x; };
@@ -356,13 +415,14 @@ function stitchFloor(d, F, fi) {
       }
       if (!best) continue;
       const A = g.v[best.i], B = g.v[best.j];
-      const pts = []; resample([{ x: A[1], y: A[2], z: A[3] }].concat(r.points)).slice(1, -1).forEach(p => pts.push(p.x, p.y, p.z));
+      const pts = []; groundZ(resample([{ x: A[1], y: A[2], z: A[3] }].concat(r.points))).slice(1, -1).forEach(p => pts.push(p.x, p.y, p.z));
       g.e.push([best.i, best.j, r.lengthUnits, Math.round(r.lengthUnits * 1.6), pts, -1]);
       par[root(best.i)] = root(best.j); added++; did = true;
     }
     if (!did) break;
     if (process.env.RG_PROGRESS) console.log(`  stitch ${d.key} f${fi + 1} round ${round + 1}: ${comps.size} parts, ${added} joined, ${walks} walks`);
   }
+  added += floodStitch(g, par, root, d, fi);
   if (added) { g.stats = Object.assign(g.stats || {}, { stitched: added }); }
   // --stitch-rooms-only: the islands left out are dropped from the graph (vertices, their edges, corridor nodes nobody uses any more)
   if (STITCH_ROOMS_ONLY) {
@@ -402,11 +462,43 @@ function walkLinks(d) {
     { const rev = []; for (let q = st.path.length - 3; q >= 0; q -= 3) rev.push(st.path[q], st.path[q + 1], st.path[q + 2]); out.push({ from: k, to: src, at: st.land, land: st.at, path: rev, len: st.len || r.lengthUnits, kind: 'walk', verified: 'geodata', evidence: 'the way back: ' + `geopath from ${F.name} to ${d.floors[src].name}` }); }
   });
   // floors next to each other (by height) with no way between them yet: do the geodata connect them (stairs / ramps / tunnels)?
-  const rep = (F) => P3(F.entryPoint && F.entryPoint.at) || P3(F.enter && F.enter.landing) || (() => { const r = (F.rooms || []).find(x => x.center && x.poly); return r ? P3(r.center) : null; })();
+  // MITHRILDEEP-2026-12-10: an entry point OUTSIDE the floor's own height band is no point of that floor (Mithril Mines: the lower tunnels and the
+  // deepest hall carried a copy of the middle floor's landing -> every adjacent-floor search ran from that one point to itself: "geopath 0 units",
+  // 15 rooms unreachable although the geodata walks all the way down the spiral). Such a floor is treated as having no entry point.
+  const fiOf = (F) => d.floors.indexOf(F);
+  const inOwn = (F, p) => !!p && inBandStrict(d, fiOf(F), p.z);
+  const ownEntry = (F) => { const p = P3(F.entryPoint && F.entryPoint.at) || P3(F.enter && F.enter.landing); return inOwn(F, p) ? p : null; };
+  const rep = (F) => ownEntry(F) || (() => { const r = (F.rooms || []).find(x => x.center && x.poly); return r ? P3(r.center) : null; })();
   const order = d.floors.map((F, i) => i).filter(i => d.floors[i].z && (d.floors[i].enter || {}).how !== 'ziggurat').sort((a, b) => d.floors[a].z[0] - d.floors[b].z[0]);
   const linked = (a, b) => out.some(l => (l.from === a && l.to === b) || (l.from === b && l.to === a)) || (d.floors[a].links || []).some(l => l.to === b && l.kind !== 'walk') || (d.floors[b].links || []).some(l => l.to === a && l.kind !== 'walk');
+  const hasRep = (F) => !!ownEntry(F);
   for (let q = 0; q + 1 < order.length; q++) {
     const a = order[q], b = order[q + 1]; if (linked(a, b)) continue;
+    // DEVILROOMS-2026-12-10: two floors with no entry point / landing (cave floors from cave_dungeon.js): "the first room of each" was an empty
+    // corner room 15,000 away (Devil's Isle: no walk found, the upper caves unreachable). Instead: the closest room pairs between the two floors,
+    // each walked with geopath; every way found whose landing is > 3000 from the ones kept is a link (a floor may have several ramps: Devil's
+    // Isle 1-26 -> 2-14 and 1-45 -> 2-16)
+    if (!hasRep(d.floors[a]) && !hasRep(d.floors[b])) {
+      const RA = (d.floors[a].rooms || []).filter(r => r.center && r.poly && !r.mergedInto), RB = (d.floors[b].rooms || []).filter(r => r.center && r.poly && !r.mergedInto);
+      const cand = [];
+      RB.forEach(rb => { let best = null; RA.forEach(ra => { const dd = Math.hypot(ra.center[0] - rb.center[0], ra.center[1] - rb.center[1]) + Math.abs(ra.center[2] - rb.center[2]); if (!best || dd < best.dd) best = { ra, rb, dd }; }); if (best) cand.push(best); });
+      cand.sort((x, y) => x.dd - y.dd);
+      const kept = [];
+      for (const c of cand.slice(0, 8)) {
+        if (c.dd > 9000 || kept.length >= 3) break;
+        const pa = P3(c.ra.center), pb = P3(c.rb.center);
+        const r = geo.findPath(pa, pb, { pad: 4000, maxNodes: 2e6, maxMs: 20000, maxLeg: LEG });
+        if (!r.ok || r.lengthUnits > Math.max(6000, c.dd * 4)) continue;
+        const st = stairsOf(d, a, b, [pa].concat(r.points));
+        if (kept.some(k => Math.hypot(k.land.x - st.land.x, k.land.y - st.land.y) < 3000)) continue;
+        kept.push(st);
+        const rev = []; for (let i = st.path.length - 3; i >= 0; i -= 3) rev.push(st.path[i], st.path[i + 1], st.path[i + 2]);
+        const ev = `geopath ${Math.round(r.lengthUnits)} units between ${d.floors[a].name} room ${c.ra.id} and ${d.floors[b].name} room ${c.rb.id} (closest rooms of adjacent floors)`;
+        out.push({ from: a, to: b, at: st.at, land: st.land, path: st.path, len: st.len || r.lengthUnits, kind: 'walk', verified: 'geodata', evidence: ev });
+        out.push({ from: b, to: a, at: st.land, land: st.at, path: rev, len: st.len || r.lengthUnits, kind: 'walk', verified: 'geodata', evidence: ev });
+      }
+      if (kept.length) continue;
+    }
     const pa = rep(d.floors[a]), pb = rep(d.floors[b]); if (!pa || !pb) continue;
     const r = geo.findPath(pa, pb, { pad: 8000, maxNodes: 4e6, maxMs: 45000, maxLeg: LEG });
     if (!r.ok) { out.push({ from: a, to: b, at: pa, land: pb, len: null, kind: 'walk', verified: false, evidence: `no walk between ${d.floors[a].name} and ${d.floors[b].name} in the geodata (${r.reason})` }); continue; }

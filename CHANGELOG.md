@@ -2,6 +2,86 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.12 (2026-12-11)
+
+- #swarmhive fixes since 1.14.11 (2026-12-04..12-11), thanks to Vykaax, Grigory and LuckyStrikz - a death now counts as a bug, the causes you reported come first
+- Safety & deaths: Every death is written down with its cause
+- Safety & deaths: A solo bot is no longer revived and sent back to the same deadly spot forever (from Vykaax's logs)
+- Safety & deaths: The runner comes home alive (reported by Vykaax and Grigory)
+- Safety & deaths: A runner that dies twice in an hour stops and waits (reported by Vykaax and Grigory)
+- Safety & deaths: Nobody stands still while being hit (reported by Vykaax)
+- Safety & deaths: The party helps a member who is attacked, also on the way (reported by Grigory)
+- Safety & deaths: Forge of the Gods: no more walking through lava (reported by Vykaax)
+- Safety & deaths: No more "step out of reach" into the FoG lava (reported by Vykaax)
+- Safety & deaths: FoG groups no longer loop "walking to a safe spot" (reported by Vykaax)
+- Safety & deaths: Updates and restarts wait until nobody is fighting
+- Runner, bank & distributors: The runner never dies on its way home (from Vykaax's logs)
+- Runner, bank & distributors: Stealth the whole trip, plus mana for it
+- Runner, bank & distributors: The runner hands its load in even when a delivery failed (reported by LuckyStrikz)
+- Runner, bank & distributors: The collector never gets stuck on one full distributor (reported by Vykaax)
+- Runner, bank & distributors: The collector stores its bag again (reported by Vykaax)
+- Runner, bank & distributors: The bank empties itself when it has to refuse a hand-over (reported by Vykaax)
+- Runner, bank & distributors: The runner waits for party members who are on their way (reported by Grigory and Vykaax)
+- Runner, bank & distributors: Parties with a runner no longer go to town for supplies (reported by Vykaax)
+- Trades: The runner uses the hidden trade again (reported by Vykaax)
+- Trades: No trade window is left half open (reported by Vykaax)
+- Combat & skills: Party members join the leader's monster at once again
+- Combat & skills: Warlords and Dreadnoughts use Provoke (reported by Grigory)
+- Combat & skills: One debuff of a kind on a target, from one caster (reported by Vykaax and Grigory)
+- Combat & skills: Fallen Arrow and Abyssal Blaze are switched off (reported by Vykaax)
+- Combat & skills: AoE never pulls monsters that are not fighting you (reported by Vykaax)
+- Combat & skills: "Use Swarm Combat" stays on in dungeons (reported by Vykaax)
+- Combat & skills: Mages stop running in to melee (reported by Grigory)
+- Combat & skills: Buffers are no longer 5â€“10 minutes late (reported by Grigory)
+- Combat & skills: Healers walk round a wall to reach a hurt teammate
+- Combat & skills: "Use Swarm Combat" really leaves the targets to L2Swarm (reported by Vykaax)
+- Spoil: The spoiler sweeps before it moves on (reported by Grigory and Vykaax)
+- Spoil: Follow Attack pauses for the Sweeper cast
+- Spoil: More monsters get spoiled with "Hive picks my skills" (reported by Vykaax and Grigory)
+- Spoil: Sweeper Festival is used much more (reported by Vykaax and Grigory)
+- Spoil: AOE parties stay stacked on one spot
+- Hunting, dungeons & navigation: A solo bot that won't fight now tells you why (reported by Vykaax)
+- Hunting, dungeons & navigation: Far rooms in Forge of the Gods work (reported by Vykaax and Grigory)
+- Hunting, dungeons & navigation: 18 more dungeons can reach every room from their entrance
+- Hunting, dungeons & navigation: Mithril Mines: every room can be reached
+- Hunting, dungeons & navigation: Devil's Isle: in through the north tunnel, every room reachable (reported by Vykaax)
+- Hunting, dungeons & navigation: Devil's Isle cave maps in the spot picker (reported by Vykaax)
+- Hunting, dungeons & navigation: "Can't reach room" shows on the party card
+- Hunting, dungeons & navigation: New setting: "Also use the room next to my picks" (reported by Grigory)
+- Hunting, dungeons & navigation: Several chosen areas: 60 seconds instead of 150 (reported by Grigory and Vykaax)
+- Hunting, dungeons & navigation: Stakato Nest is listed under Dungeons (reported by Vykaax)
+- Hunting, dungeons & navigation: No targeting through walls
+- Hunting, dungeons & navigation: NPC talks need line of sight
+- Towns & supplies: Town walks use Hive's navigation
+- Towns & supplies: Giran: direct path, fewer "could not walk route" errors (reported by Grigory)
+- Towns & supplies: Every town walk takes the same path rules
+- Towns & supplies: "NO SHOTS" only when the bag really has none (reported by Grigory)
+- Towns & supplies: No more town, back, town again for supplies (reported by Vykaax)
+- Dashboard: Party status you can trust
+- Dashboard: "Stopped" is easy to see (reported by Grigory)
+- Dashboard: Gear-up result on the party card (reported by Grigory)
+- Dashboard: Calmer party card with a "Why idle?" line
+- Dashboard: Phone-friendly
+- Dashboard: Menu in groups, with clearer page names
+- Dashboard: "? About this page" help
+- Dashboard: Plain text everywhere
+- Dashboard: One look across all pages
+- Dashboard: Remove an account from Hive (requested in #swarmhive)
+- Dashboard: Seven Signs switch shows the real setting (reported by Vykaax)
+- Dashboard: Restart Dashboard leaves no console windows (reported by Vykaax)
+- Combat: Mages never melee in "Fight with L2Swarm" mode (reported by Grigory)
+- Combat: Choose which servitor a summoner uses - Buffs page "Servitor..." (asked by Grigory)
+- Spoil: A spoiler now says why it does not spoil (reported by Vykaax)
+- Runner: Meets the party at the Cruma Tower door when it is above level 55 - one member comes out (reported by Vykaax)
+- Hunting: Set the lowest monster level for leveling - party settings, Combat (asked by Grigory)
+- Hunting: Members stop walking to a monster that died
+- Quests: Subclass for every race + the Noblesse quest chain (!noble) (asked by LuckyStrikz)
+- Supplies: Chant of Victory / Magnus' Chant for the whole party were already there - party settings, Supplies (asked by Grigory)
+- Known: members select a monster behind a wall or an uncrossable hill only once they see it (they start running at once)
+- a hill they can walk straight over is selected at once
+- Coming: Dimensional Rift as a daily task (approved)
+- Coming: the fortress daily dungeon - for clans that own a fortress (LuckyStrikz)
+
 ## v1.14.11 (2026-12-04)
 
 - Maps / walls: L2Swarm 3.14.0 ships its geodata as .l2sg files instead of .l2j. SwarmHive now reads both, so the floor maps work again (Antharas Lair caves, Cruma floors instead of the mountain / marsh) and spot editor legs no longer all show wall?. A floor-map index saved empty by 1.14.10 on 3.14.0 is drawn again by itself. Checked on all 203 regions: the 3.14 geodata is the same as the old one cell for cell, and the floor maps drawn from it are identical.

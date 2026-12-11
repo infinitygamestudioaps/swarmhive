@@ -18,9 +18,12 @@
    ===================================================================================== */
 :root {
   --ui: '/icons/L2UI_CT1/';
-  --bg: #07090a; --ink: #d9cfb6; --muted: #8e8879; --gold: #e3c27a; --line: #3b382f; --line2: #575141;
+  --bg: #07090a; --ink: #d9cfb6; --muted: #a39d8c; --gold: #e3c27a; --line: #3b382f; --line2: #575141;
   --ok: #86cf6e; --warn: #e9b949; --bad: #ec6a55; --run: #7fb6e8;
   --win: rgba(14, 22, 24, .92); --box: rgba(0, 0, 0, .32);
+  /* ONESKIN-2026-12-10 (pages.md D5, F16): the ONE shape set of every page and module (docs/plan/tools/skin_tokens.js maps the modules to it):
+     small = chips, buttons, fields, rows; medium = boxes, cards, dialogs. --muted raised to #a39d8c (>= 4.5:1 on every surface, F26). */
+  --r-s: 3px; --r-m: 6px;
   color-scheme: dark;
 }
 
@@ -40,6 +43,13 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--bg); }
+/* ONESKIN-2026-12-10 (pages.md DESIGN2026 D5, critique F26/F27): placeholders in the muted token (>= 4.5:1, was 3.9:1), and with the system's
+   "reduce motion" on, every pulse / marquee / slide in every page and module stops (0.01 ms, so animationend / transitionend still fire) */
+::placeholder { color: var(--muted); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
 body {
   margin: 0; color: var(--ink); font: var(--fs-body)/1.45 Tahoma, Verdana, 'Segoe UI', system-ui, sans-serif;
   background: radial-gradient(ellipse at 50% -10%, #1d2a2c 0%, #0b1012 45%, var(--bg) 100%) fixed;
@@ -61,7 +71,7 @@ h1 { font-size: var(--fs-page); } h2 { font-size: var(--fs-title); } h3 { font-s
 }
 .win > .whead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: -4px 0 10px; padding-bottom: 8px;
   border-bottom: 1px solid var(--line2); box-shadow: 0 1px 0 rgba(0, 0, 0, .6); }
-.box { border: 1px solid var(--line); background: var(--box); border-radius: 3px; padding: 8px 10px; min-width: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .5); }
+.box { border: 1px solid var(--line); background: var(--box); border-radius: var(--r-s); padding: 8px 10px; min-width: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .5); }
 .box > h3 { padding-bottom: 5px; border-bottom: 1px solid var(--line); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
 
 /* ---- buttons / fields ---- */
@@ -97,11 +107,11 @@ label.chk { display: inline-flex; align-items: center; gap: 5px; cursor: pointer
 .gauge > i { position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%;
   background: var(--fl) left / 4px 100% no-repeat, var(--fr) right / 4px 100% no-repeat, var(--fc) 0 0 / 4px 100% repeat-x; }
 .gauge > span { position: absolute; inset: 0; text-align: center; font-size: var(--fs-mini); line-height: var(--h); color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; white-space: nowrap; overflow: hidden; }
-.fit { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: var(--fs-mini); font-weight: 700; white-space: nowrap; }
+.fit { display: inline-block; padding: 0 5px; border-radius: var(--r-s); font-size: var(--fs-mini); font-weight: 700; white-space: nowrap; }
 .fit.good { background: #1f5c2a; color: #c9f5c9; } .fit.hard { background: #6b3a12; color: #ffd8a8; } .fit.low { background: #4a4a4a; color: #ddd; } .fit.ok { background: #2a3f5c; color: #cfe2ff; } .fit.next { background: #8a6d12; color: #fff3c4; }
 tr.nextpick td { background: rgba(200, 160, 40, .12); }
 .rlink { color: var(--gold); cursor: pointer; text-decoration: underline dotted; }
-.rlive { border: 1px solid #6b5a2a; border-radius: 6px; padding: 8px; margin-bottom: 10px; background: rgba(0, 0, 0, .25); }
+.rlive { border: 1px solid #6b5a2a; border-radius: var(--r-m); padding: 8px; margin-bottom: 10px; background: rgba(0, 0, 0, .25); }
 .rlive .rg { display: grid; grid-template-columns: minmax(80px, 1.2fr) 2fr 2fr; gap: 3px 8px; align-items: center; font-size: var(--fs-cap); }
 .rlive .rlev { display: block; font: var(--fs-mini)/1.35 Consolas, monospace; color: var(--muted); max-height: 160px; overflow: auto; margin-top: 6px; width: 100%; }
 .rlive .rlev > div { display: block; white-space: normal; overflow-wrap: anywhere; } .rlive .rlev .t { color: #8a8a8a; margin-right: 6px; }
@@ -112,9 +122,9 @@ tr.nextpick td { background: rgba(200, 160, 40, .12); }
 .rl2-boss { margin: 4px 0 8px; } .rl2-boss .bn { margin-bottom: 3px; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .rl2 .agg { color: var(--rm-agg); font-weight: 600; } .rl2 .cast { color: #ff8a8a; font-style: italic; } .rl2 .crit { color: #ffd34d; font-weight: 700; }
 .rl2-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; } @media (max-width: 700px) { .rl2-grid { grid-template-columns: minmax(0, 1fr); } }
-.rl2-map { min-width: 0; } .rmap2 { width: 100%; height: auto; aspect-ratio: 1; display: block; border: 1px solid #5a4a22; border-radius: 4px; }
+.rl2-map { min-width: 0; } .rmap2 { width: 100%; height: auto; aspect-ratio: 1; display: block; border: 1px solid #5a4a22; border-radius: var(--r-s); }
 .rmap2 .bg { fill: #141414; } .rmap2 .dim { fill: rgba(0,0,0,.35); } .rmap2 .ml { fill: #ffd2a0; }
-#liveBanner:empty { display: none; } .livebanner { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0; padding: 7px 12px; border: 1px solid #b8402e; border-radius: 6px; background: linear-gradient(90deg, rgba(150,30,20,.55), rgba(60,20,10,.4)); color: #ffe2c8; text-decoration: none; font-size: var(--fs-body); }
+#liveBanner:empty { display: none; } .livebanner { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 6px 0; padding: 7px 12px; border: 1px solid #b8402e; border-radius: var(--r-m); background: linear-gradient(90deg, rgba(150,30,20,.55), rgba(60,20,10,.4)); color: #ffe2c8; text-decoration: none; font-size: var(--fs-body); }
 .livebanner b { color: #fff; } .livebanner .go { margin-left: auto; font-weight: 700; color: #ffd34d; } .livebanner .pulse { width: 10px; height: 10px; border-radius: 50%; background: #ff4d3a; box-shadow: 0 0 0 0 rgba(255,77,58,.7); animation: lbp 1.4s infinite; }
 @keyframes lbp { 70% { box-shadow: 0 0 0 10px rgba(255,77,58,0); } 100% { box-shadow: 0 0 0 0 rgba(255,77,58,0); } } @media (prefers-reduced-motion: reduce) { .livebanner .pulse { animation: none; } } .rmap2 .ring { fill: none; stroke: #333; stroke-dasharray: 30 40; stroke-width: 6; }
 .rmap2 g.u { transition: transform .95s linear; } .rmap2 text { fill: #e6e6e6; text-anchor: middle; paint-order: stroke; stroke: #000; stroke-width: 18px; stroke-linejoin: round; }
@@ -130,25 +140,25 @@ tr.nextpick td { background: rgba(200, 160, 40, .12); }
 .kmap .otrail { fill: none; stroke: #ffd34d; stroke-opacity: .45; stroke-dasharray: 60 60; } .kmap .anc { fill: rgba(255,211,77,.07); stroke: #ffd34d; stroke-dasharray: 50 40; }
 .kmap .dm { fill: #555; stroke: #000; } .kmap .mob { fill: var(--rm-min); stroke: #000; } .kmap g.u { transition: transform .95s linear; }
 .kmrow { cursor: pointer; } button.force { border-color: #b8402e; color: #ffc9b8; } .kmrow.sel td { background: rgba(255, 211, 77, .12); } .kmrow.done td { opacity: .6; }
-.kmdet { border: 1px solid #5a4a22; border-radius: 6px; padding: 8px; margin-top: 10px; background: rgba(0, 0, 0, .2); }
+.kmdet { border: 1px solid #5a4a22; border-radius: var(--r-m); padding: 8px; margin-top: 10px; background: rgba(0, 0, 0, .2); }
 .kmdet .kmfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 12px; margin: 6px 0; font-size: var(--fs-cap); }
 .kmmap-wrap { max-height: 70vh; overflow: hidden; }
 .kmteam td { vertical-align: middle; font-size: var(--fs-body); } .kmteam td.gcell { min-width: 110px; } .kmteam .rdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; border: 1px solid #000; }
-.kmteam tr.warn td:first-child { box-shadow: inset 3px 0 0 #ffa020; } .kmteam tr.crit td:first-child { box-shadow: inset 3px 0 0 #ff2a2a; } .kmteam tr.crit { background: rgba(255, 42, 42, .08); }
+.kmteam tr.warn td:first-child { box-shadow: inset 0 0 0 1px #ffa020; } .kmteam tr.crit td:first-child { box-shadow: inset 0 0 0 1px #ff2a2a; } .kmteam tr.crit { background: rgba(255, 42, 42, .08); }
 .kmteam tr.dead { opacity: .55; } .kmteam td.far { color: #ff6b5a; font-weight: 700; } .kmteam .agg { font-size: var(--fs-cap); }
 .kmdone { border-color: #555; } .kmdone.bad { border-color: #7a3020; } .kmdone.ok { border-color: #2e6b2e; } .kmdone > div { margin: 3px 0; } .kmdone summary { cursor: pointer; color: var(--gold); margin-top: 6px; }
 .rl2 h2 .pulse { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ff4d3a; animation: lbp 1.4s infinite; vertical-align: middle; }
 .rl2-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--fs-mini); color: var(--muted); margin-top: 4px; } .rl2-leg i.lg { display: inline-block; width: 16px; height: 0; border-top: 3px solid var(--rm-agg); vertical-align: middle; margin-right: 4px; } .rl2-leg i.lg.atk { border-top: 2px dashed var(--rm-atk); } .rl2-leg i.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--rm-min); vertical-align: middle; margin-right: 4px; } .rl2-leg i.dot.oth { background: var(--rm-oth); }
 .rl2-side { min-width: 0; font-size: var(--fs-cap); } .rl2-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) minmax(0, 1fr); gap: 6px; align-items: center; padding: 2px 0; } .rl2-row .nm, .rl2-row .tx { min-width: 0; overflow-wrap: anywhere; } .rl2-row.focus .nm { color: #ffd34d; font-weight: 700; } .rl2-dead { margin-top: 4px; font-size: var(--fs-mini); }
-.rl2-team { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; } .rl2-mem { border: 1px solid #3a3320; border-radius: 5px; padding: 5px 7px; font-size: var(--fs-cap); min-width: 0; background: rgba(0,0,0,.2); } .rl2-mem.dead { opacity: .55; }
+.rl2-team { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; } .rl2-mem { border: 1px solid #3a3320; border-radius: var(--r-m); padding: 5px 7px; font-size: var(--fs-cap); min-width: 0; background: rgba(0,0,0,.2); } .rl2-mem.dead { opacity: .55; }
 .rl2-mem .top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .rl2-mem .top .nm { flex: 1 1 auto; min-width: 0; font-weight: 600; } .rl2-mem .bars { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 3px 0; } .rl2-mem .do { min-height: 1.3em; overflow-wrap: anywhere; }
-.rl2 .chip { font: 600 var(--fs-mini) Consolas, monospace; padding: 1px 6px; border-radius: 9px; white-space: nowrap; } .rl2 .chip.ok { background: #183a24; color: #7be0a0; } .rl2 .chip.bad { background: #4a1714; color: #ff9a8a; } .rl2 .chip.unk { background: #2a2a2a; color: #aaa; } .rl2 .dmg { font: 600 var(--fs-mini) Consolas, monospace; color: #ffcf9a; }
-.rl2-dmg { display: grid; gap: 3px; font-size: var(--fs-cap); } .rl2-dt { display: grid; grid-template-columns: 80px minmax(40px, 1fr) auto auto; gap: 6px; align-items: center; } .rl2-dt .bar { height: 8px; background: #2a2418; border-radius: 4px; overflow: hidden; } .rl2-dt .bar i { display: block; height: 100%; background: linear-gradient(90deg, #b8862e, #ffcf6a); } .rl2-dt .v { font-variant-numeric: tabular-nums; white-space: nowrap; } .rl2-dt .tk { font-size: var(--fs-mini); white-space: nowrap; }
+.rl2 .chip { font: 600 var(--fs-mini) Consolas, monospace; padding: 1px 6px; border-radius: var(--r-m); white-space: nowrap; } .rl2 .chip.ok { background: #183a24; color: #7be0a0; } .rl2 .chip.bad { background: #4a1714; color: #ff9a8a; } .rl2 .chip.unk { background: #2a2a2a; color: #aaa; } .rl2 .dmg { font: 600 var(--fs-mini) Consolas, monospace; color: #ffcf9a; }
+.rl2-dmg { display: grid; gap: 3px; font-size: var(--fs-cap); } .rl2-dt { display: grid; grid-template-columns: 80px minmax(40px, 1fr) auto auto; gap: 6px; align-items: center; } .rl2-dt .bar { height: 8px; background: #2a2418; border-radius: var(--r-s); overflow: hidden; } .rl2-dt .bar i { display: block; height: 100%; background: linear-gradient(90deg, #b8862e, #ffcf6a); } .rl2-dt .v { font-variant-numeric: tabular-nums; white-space: nowrap; } .rl2-dt .tk { font-size: var(--fs-mini); white-space: nowrap; }
 .rl2-logs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; } @media (max-width: 700px) { .rl2-logs { grid-template-columns: minmax(0, 1fr); } } .rl2 .rlev .dl b { color: #ffcf9a; } .rl2 .rlev .dt b { color: #ff8a8a; }
 .rlwrap { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; } .rlwrap .rg { flex: 1 1 260px; min-width: 0; }
 .hstrip { display: grid; gap: 4px; margin-bottom: 10px; }
 .hsrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 8px; align-items: center; height: 40px; padding: 0 8px;
-  border: 1px solid #6b5a2a; border-radius: 6px; background: rgba(40, 30, 5, .35); font-size: var(--fs-cap); overflow: hidden; }
+  border: 1px solid #6b5a2a; border-radius: var(--r-m); background: rgba(40, 30, 5, .35); font-size: var(--fs-cap); overflow: hidden; }
 .hsrow .hsp { color: #f3d58a; white-space: nowrap; }
 .hsrow .hsb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hsrow .hsd { display: inline-flex; gap: 3px; } .hsrow .hsd i { width: 8px; height: 8px; border-radius: 50%; background: #3a3220; }
@@ -156,22 +166,22 @@ tr.nextpick td { background: rgba(200, 160, 40, .12); }
 .hsrow .hsph { color: var(--muted); white-space: nowrap; min-width: 56px; }
 .hsrow .hsgo { white-space: nowrap; } .hsrow button { min-height: 30px; }
 @media (max-width: 520px) { .hsrow { grid-template-columns: auto minmax(0, 1fr) auto auto auto; gap: 6px; padding: 0 6px; } .hsrow .hsd { display: none; } .hsrow .hsph { min-width: 0; } .hsrow button { padding: 0 8px; } }
-.hunt { border: 1px solid #6b5a2a; border-radius: 6px; padding: 8px; margin-bottom: 10px; background: rgba(40, 30, 5, .35); }
+.hunt { border: 1px solid #6b5a2a; border-radius: var(--r-m); padding: 8px; margin-bottom: 10px; background: rgba(40, 30, 5, .35); }
 .hunt.off { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 8px; font-size: var(--fs-cap); }
 .hsteps { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0 2px; font-size: var(--fs-cap); }
-.hstep { padding: 2px 7px; border-radius: 10px; background: #2a2a2a; color: #888; } .hstep.past { color: #9be59b; background: #1c2e1c; } .hstep.cur { background: #8a6d12; color: #fff; font-weight: 700; }
+.hstep { padding: 2px 7px; border-radius: var(--r-m); background: #2a2a2a; color: #888; } .hstep.past { color: #9be59b; background: #1c2e1c; } .hstep.cur { background: #8a6d12; color: #fff; font-weight: 700; }
 .hsep { color: #555; } .hraw { font: var(--fs-mini) Consolas, monospace; color: var(--muted); margin-bottom: 6px; } .hq { margin-top: 6px; font-size: var(--fs-cap); } .hhist { margin: 2px 0 0 8px; }
-.rmap { flex: none; max-width: 100%; height: auto; border-radius: 4px; }
+.rmap { flex: none; max-width: 100%; height: auto; border-radius: var(--r-s); }
 .lootkill { border-bottom: 1px solid #333; padding: 5px 0; font-size: var(--fs-cap); } .lootch { margin: 2px 0 0 8px; }
 .rrgrid { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); } @media (min-width: 900px) { .rrgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.rrbox { border: 1px solid #4a3f22; border-radius: 6px; padding: 6px 8px; background: rgba(0, 0, 0, .25); min-width: 0; font-size: var(--fs-cap); }
+.rrbox { border: 1px solid #4a3f22; border-radius: var(--r-m); padding: 6px 8px; background: rgba(0, 0, 0, .25); min-width: 0; font-size: var(--fs-cap); }
 .rrbox h3 { margin: 0 0 4px; font-size: var(--fs-body); color: var(--gold); }
 .dtogs { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; } .dtogs button { font-size: var(--fs-cap); padding: 4px 8px; min-height: 32px; }
 .dtogs button .st { font-weight: bold; } .dtogs button.on .st { color: var(--ok); } .dtogs button:not(.on) .st { color: var(--bad); }
 .rrbox table.l2 td, .rrbox table.l2 th { padding: 3px 5px; }
 .rrlist { max-height: 260px; overflow-y: auto; }
 .rrrow { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #2a2a2a; padding: 2px 0; } .rrrow > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-details.rrcard { border: 1px solid #4a3f22; border-radius: 6px; margin: 6px 0; background: rgba(0, 0, 0, .25); font-size: var(--fs-cap); }
+details.rrcard { border: 1px solid #4a3f22; border-radius: var(--r-m); margin: 6px 0; background: rgba(0, 0, 0, .25); font-size: var(--fs-cap); }
 details.rrcard > summary { cursor: pointer; padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; list-style: none; }
 details.rrcard > summary::-webkit-details-marker { display: none; }
 .rrbody { padding: 0 8px 8px; display: grid; gap: 4px; } .rrbody > div { overflow-wrap: anywhere; }
@@ -201,7 +211,7 @@ table.l2 tbody tr:hover td { background: url('/icons/L2UI_CT1/ListCtrl_DF_Highli
 .st-alive { color: var(--ok); font-weight: 700; } .st-dead { color: var(--bad); } .st-maybe { color: var(--warn); font-weight: 700; } .st-unknown { color: var(--muted); }
 
 /* ---- icons ---- */
-.gi { width: 20px; height: 20px; vertical-align: middle; border-radius: 2px; }
+.gi { width: 20px; height: 20px; vertical-align: middle; border-radius: var(--r-s); }
 .gi.sm { width: 16px; height: 16px; } .gi.role { width: 28px; height: 28px; border: 1px solid var(--line2); }
 .gi.off { filter: grayscale(1) opacity(.5); }
 .ic { width: 32px; height: 32px; vertical-align: middle; background: #000; border: 1px solid var(--line2); }
@@ -211,7 +221,7 @@ table.l2 tbody tr:hover td { background: url('/icons/L2UI_CT1/ListCtrl_DF_Highli
 .icwrap.debuff .ic { outline: 2px solid var(--bad); }
 .icgrid { display: flex; flex-wrap: wrap; gap: 6px 4px; } .icgrid.buffs { gap: 16px 4px; padding-bottom: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.chip { font-size: var(--fs-mini); padding: 1px 6px 1px 3px; border: 1px solid var(--line2); background: rgba(0, 0, 0, .35); border-radius: 2px; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.chip { font-size: var(--fs-mini); padding: 1px 6px 1px 3px; border: 1px solid var(--line2); background: rgba(0, 0, 0, .35); border-radius: var(--r-s); display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .chip .gi { width: 14px; height: 14px; }
 .chip.ok { color: var(--ok); border-color: #3f5e34; } .chip.bad { color: var(--bad); border-color: #6b3128; }
 /* SSREASON-2026-10-15: the plain Seven Signs sentence next to a catacomb / necropolis chip (wraps on a phone) */
@@ -228,7 +238,7 @@ header .win { padding: 6px 10px 8px; }
   header .hrow > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: 0 1 auto; min-width: 0; }
   header .hrow > div:first-child h1 { margin: 0; line-height: 1; }
   header .hrow > div:first-child .cf-btn { min-height: 32px; margin: 0; padding: 2px 10px; font-size: 13px; }
-  header .hrow > div:first-child #sum { font-size: 12px; white-space: nowrap; }
+  header .hrow > div:first-child #sum { font-size: max(12px, var(--fs-floor, 0px)); white-space: nowrap; }
   header .hrow > div:first-child .runall { margin-top: 0; min-height: 0; flex-wrap: nowrap; white-space: nowrap; }
   header .hrow > div:first-child .uk-mode { margin-top: 0; }
   header .hrow .cctrig { flex: 1 1 280px; }
@@ -250,11 +260,15 @@ nav::-webkit-scrollbar { display: none; }
 nav { border-bottom: 1px solid #6d6350; }
 nav button { flex: none; height: 32px; min-height: 0; line-height: 1; padding: 0 12px; color: var(--muted); font-weight: 700; font-size: var(--fs-body);
   border: 1px solid #5f5745; border-bottom: 0; border-radius: 5px 5px 0 0; border-image: none;
-  background: linear-gradient(#3a3529, #1f1d18 70%, #171611); box-shadow: inset 0 1px 0 rgba(255, 240, 200, .18); }
+  background: linear-gradient(var(--line, #3a3529), #1f1d18 70%, #171611); box-shadow: inset 0 1px 0 rgba(255, 240, 200, .18); }
 nav button:hover { border-image: none; color: var(--ink); background: linear-gradient(#4a4434, #27241d 70%, #1b1a15); }
 nav button.on, nav button:active { border-image: none; color: var(--gold); border-color: #a08a5a;
-  background: linear-gradient(#5a5038, #2e2a20 70%, #1d1b16); box-shadow: inset 0 1px 0 rgba(255, 230, 170, .35); }
-nav button .gi { width: 22px; height: 22px; margin-right: 2px; }   /* 2026-10-08: menu icons cropped (icons/L2UI_CT1/crop) + bigger */
+  background: linear-gradient(var(--line2, #5a5038), #2e2a20 70%, #1d1b16); box-shadow: inset 0 1px 0 rgba(255, 230, 170, .35); }
+nav button .gi { width: 22px; height: 22px; margin-right: 2px; }
+/* NAVGROUPS-2026-12-10 (pages.md DESIGN2026 D4): a small label in front of each of the 6 tab groups (Dashboard/navgroups.js); the gap before a
+   label separates the groups */
+nav .tgl { flex: none; align-self: center; margin: 0 4px 0 14px; color: var(--gold); font-size: var(--fs-cap); font-weight: 700; white-space: nowrap; opacity: .85; }
+nav .tgl:first-child { margin-left: 2px; }   /* 2026-10-08: menu icons cropped (icons/L2UI_CT1/crop) + bigger */
 main { padding: 8px; display: grid; gap: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .cols { display: grid; gap: 10px; grid-template-columns: 1fr; } @media (min-width: 1100px) { .cols { grid-template-columns: 1fr 1fr; } }
 .form { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); align-items: end; }
@@ -268,12 +282,12 @@ main { padding: 8px; display: grid; gap: 10px; padding-bottom: max(10px, env(saf
 .spotline .chip, #spotov .chip { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 pre.log { margin: 0; max-height: 420px; overflow: auto; font: var(--fs-cap)/1.45 Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-track { background: #0a0d0e; }
-::-webkit-scrollbar-thumb { background: #3d3a31; border: 2px solid #0a0d0e; border-radius: 5px; } ::-webkit-scrollbar-thumb:hover { background: #5a5444; }
+::-webkit-scrollbar-thumb { background: var(--line, #3d3a31); border: 2px solid #0a0d0e; border-radius: var(--r-m); } ::-webkit-scrollbar-thumb:hover { background: var(--line2, #5a5444); }
 
 /* ---- party window (one row per member, like the in-game party window) ---- */
 .alerts { display: grid; gap: 3px; margin-bottom: 8px; }
-.reloginbtn { margin-left: auto; padding: 3px 10px; font-weight: 700; background: var(--accent, #2d6cdf); color: #fff; border: 0; border-radius: 4px; cursor: pointer; white-space: nowrap; }
-.alert { font-size: var(--fs-cap); padding: 4px 8px; border-left: 3px solid var(--warn); background: rgba(233, 185, 73, .08); display: flex; gap: 6px; align-items: center; }
+.reloginbtn { margin-left: auto; padding: 3px 10px; font-weight: 700; background: var(--accent, #2d6cdf); color: #fff; border: 0; border-radius: var(--r-s); cursor: pointer; white-space: nowrap; }
+.alert { font-size: var(--fs-cap); padding: 4px 8px; border: 1px solid var(--warn); background: rgba(233, 185, 73, .08); display: flex; gap: 6px; align-items: center; }
 .alert.bad { border-color: var(--bad); background: rgba(236, 106, 85, .09); }
 .queue { font-size: var(--fs-cap); margin-bottom: 8px; padding: 5px 8px; border: 1px solid var(--line); background: var(--box); }
 .queue b.cur { color: var(--gold); }
@@ -301,8 +315,9 @@ details.tact > summary b { color: var(--gold); }
 .mem .qbar .gauge { max-width: 190px; --h: 12px; }
 .mem:hover { background: url('/icons/L2UI_CT1/ListCtrl_DF_Highlight.png') 0 0 / 100% 100%, var(--box); }
 .mem.dead { border-color: #6b3128; background: rgba(120, 30, 20, .25); }
-.mem.stale { opacity: .5; }
-.mem.problem { border-left: 3px solid var(--bad); }
+/* ONESKIN-2026-12-10 (pages.md D5, critique F19): an offline member keeps a readable name; only its values (bars, exp, adena, ETA) are dimmed */
+.mem.stale :is(.bar, .bars, .xp, .ad) { opacity: .45; filter: grayscale(.7); }
+.mem.problem { border: 1px solid var(--bad); }
 .who { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .who .n { font-weight: 700; color: #f1e7cb; } .who .c { font-size: var(--fs-mini); color: var(--muted); }
 .lvl { display: inline-block; min-width: 22px; text-align: center; font-size: var(--fs-mini); font-weight: 700; color: var(--gold); border: 1px solid var(--line2); background: #000; padding: 0 3px; margin-right: 4px; }
@@ -356,7 +371,7 @@ details.tact > summary b { color: var(--gold); }
 .mem2 .task { grid-area: task; font-size: var(--fs-cap); color: #e9dfc4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mem2 .wrn { grid-area: wrn; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 3px; }
 .mem2 .wrn .chip { margin: 0; padding: 0 4px; font-size: var(--fs-mini); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.mem2.dead { border-color: #6b3128; background: rgba(120, 30, 20, .25); } .mem2.stale { opacity: .5; } .mem2.problem { border-left: 3px solid var(--bad); }
+.mem2.dead { border-color: #6b3128; background: rgba(120, 30, 20, .25); } .mem2.stale :is(.bars, .xp, .ad, .eta) { opacity: .45; filter: grayscale(.7); }.mem2.problem { border: 1px solid var(--bad); }
 .mem2.fight .nm .n { color: #ff9b8a; }
 /* GHOST SLOTS 2026-10-13: every row (real or empty) has the same minimum height, so a card is always 9 rows tall; content stays centred */
 .members > .mem2 { min-height: 70px; align-content: center; }
@@ -382,9 +397,9 @@ details.tact > summary b { color: var(--gold); }
 .mem2.ghost { display: flex; align-items: center; justify-content: center; cursor: default; background: transparent; border: 1px dashed rgba(160, 138, 90, .35); opacity: .7; }
 .mem2.ghost .gh { font-size: var(--fs-mini); color: var(--muted); letter-spacing: .5px; }
 .mem2.ghost .ghn { display: none; }
-/* phones: all free slots of a party collapse into ONE thin line ("8 free slots of 9"), no 9 long rows per party */
-@media (max-width: 480px) { .members > .mem2.ghost { min-height: 0; height: auto; padding: 0 6px; } .members > .mem2.ghost:not(.gfirst) { display: none; }
-  .mem2.ghost .gh { display: none; } .mem2.ghost .ghn { display: inline; font-size: var(--fs-mini); color: var(--muted); line-height: 16px; } }
+/* GHOSTDESK-2026-12-10 (owner, pages.md DESIGN2026: "GHOST SLOTS: desktop only"): the free-slot rows stay on a computer screen; a phone
+   (760 px and narrower, the phone bottom bar width) shows only the real members. Was: one thin "8 free slots of 9" line at 480 px. */
+@media (max-width: 760px) { .members > .mem2.ghost { display: none !important; } }
 /* LIVE CAST + ESCAPE under a member row (2026-10-08): SoE / .town / long casts as a bar, escape from a fight with a small live map */
 .mem2 .live { grid-column: 1 / -1; min-width: 0; margin-top: 3px; cursor: default; }
 /* NOJUMP-2026-10-13: fixed cast slot + fixed banner strip + cards aligned at the top (no stretch) */
@@ -434,7 +449,7 @@ main { grid-template-columns: minmax(0, 1fr); } main > section { min-width: 0; }
 #tab-parties > :not(.win), #tab-parties > .pp-top > :not(.win), #tab-parties > .pp-k > :not(.win) { grid-column: 1 / -1; min-width: 0; }
 #tab-parties > .pp-top, #tab-parties > .pp-k { display: contents; }   /* PARTIESPERF: one wrapper per card, the grid sees the cards */
 #tab-parties .win.pcard { container: pcard / inline-size; }
-.partybar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 4px 2px; } .partybar a { color: var(--gold, #d8b45a); text-decoration: none; padding: 2px 6px; border-radius: 4px; } .partybar a.on { background: rgba(216,180,90,.18); font-weight: bold; } .phead a.plink { color: inherit; text-decoration: none; } .phead a.plink:hover { text-decoration: underline; }
+.partybar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 4px 2px; } .partybar a { color: var(--gold, #d8b45a); text-decoration: none; padding: 2px 6px; border-radius: var(--r-s); } .partybar a.on { background: rgba(216,180,90,.18); font-weight: bold; } .phead a.plink { color: inherit; text-decoration: none; } .phead a.plink:hover { text-decoration: underline; }
 .pwrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
 .pwrap .pmap svg { max-height: 360px; }
 @container pcard (min-width: 680px) { .pwrap { grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); } .pwrap .pmap svg { max-height: 340px; } }
@@ -445,10 +460,25 @@ main { grid-template-columns: minmax(0, 1fr); } main > section { min-width: 0; }
 .whead.phead > .act { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; align-items: stretch; width: 100%; }
 .whead.phead > .act > button, .whead.phead > .act > a { display: block; min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; padding-right: 4px; text-align: center; box-sizing: border-box; }
 .whead.phead > .act > button .gi, .whead.phead > .act > a .gi { vertical-align: -3px; }
+/* CALMCARD-2026-12-10 (pages.md DESIGN2026 D3): state strip first, then the action row; the Orders fold opens full width under the row */
+.whead.phead > .pstate { min-width: 0; } .whead.phead > .pstate:empty { display: none; } .pstate .runline { margin: 0 0 2px; }
+.whead.phead > .act > .rcwrap { grid-column: 1 / -1; } .whead.phead > .act > .rcwrap .rcbtn { white-space: nowrap; }   /* runner + its status line: own row (stretched Settings / Plan) */
+.whead.phead > .act > .pords { min-width: 0; } .whead.phead > .act > .pords[open] { grid-column: 1 / -1; order: 99; }
+.whead.phead > .act > .pords > summary { list-style: none; cursor: pointer; display: flex; min-width: 0; width: 100%; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; padding-right: 4px; }
+.whead.phead > .act > .pords > summary::-webkit-details-marker { display: none; }
+.whead.phead > .act > .pords[open] > summary { border-image-source: url('/icons/L2UI_CT1/Button_DF_Down.png'); color: var(--gold); }
+.pords-box { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; padding: 6px; margin: 2px 0; border: 1px solid var(--line2); border-radius: var(--r-s); background: rgba(0, 0, 0, .28); }
+.pords-box > button, .pords-box > a { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; padding-right: 4px; box-sizing: border-box; }
+.pords-box > a { color: #efe6cf; text-decoration: none; font-size: var(--fs-cap); min-height: 26px; border: 6px solid transparent; border-image: url('/icons/L2UI_CT1/Button_DF.png') 9 fill / 6px stretch; background: none; }
+.pords-box > .pdo { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 4px; min-width: 0; }
+.pords-box > span, .pords-box > div:not(.pdo) { min-width: 0; }
 /* the Trade link looks and sits like the buttons next to it */
 .whead.phead > .act > a { display: flex; align-items: center; justify-content: center; gap: 4px; color: #efe6cf; text-decoration: none; font-size: var(--fs-cap); min-height: 26px;
   border: 6px solid transparent; border-image: url('/icons/L2UI_CT1/Button_DF.png') 9 fill / 6px stretch; background: none; }
-@media (max-width: 760px) { .whead.phead > .act > a { min-height: 38px; font-size: var(--fs-title); } }
+@media (max-width: 760px) { .whead.phead > .act > a { min-height: 38px; font-size: var(--fs-title); }
+  /* PHONEFIRST-2026-12-10 (D2): the runner button + its status line take a full row (they stretched Settings / Plan to 3 lines tall) */
+  .whead.phead > .act > .rcwrap { grid-column: 1 / -1; } .whead.phead > .act > .rcwrap .rcbtn { white-space: nowrap; }
+  .pords-box > a, .whead.phead > .act > .pords > summary { min-height: 44px; font-size: var(--fs-title); } .pords-box { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .whead.phead > .act > .pdo { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 4px; min-width: 0; }
 .whead.phead > .act > .pdo > * { min-width: 0; width: 100%; max-width: none; }
 .whead.phead > .act > .pdo > button { width: auto; }
@@ -494,12 +524,12 @@ main { grid-template-columns: minmax(0, 1fr); } main > section { min-width: 0; }
 .dmap svg polygon[data-area] { cursor: pointer; }
 .selbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px; }
 .selchips { display: flex; flex-wrap: wrap; gap: 4px; }
-.selchip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border: 1px solid var(--line2, #555); border-radius: 10px; font-size: var(--fs-cap); }
+.selchip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border: 1px solid var(--line2, #555); border-radius: var(--r-m); font-size: var(--fs-cap); }
 .selchip b { color: var(--gold, #e3c27a); }
 button.go { background: #2f6d2f; color: #fff; border-color: #5fd35f; }
 button.go[disabled] { opacity: .45; }
 .fitkey { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: var(--fs-mini); color: var(--muted, #999); margin: 2px 0; }
-.fitkey i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; border-radius: 2px; }
+.fitkey i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; border-radius: var(--r-s); }
 @media (max-width: 640px) { .charov { padding: 4px; } .spotbox { padding: 6px; } .spotlist { max-height: 58vh; } }
 /* ---- character mini-map ---- */
 .mmbox { grid-column: 1 / -1; }
@@ -509,7 +539,7 @@ button.go[disabled] { opacity: .45; }
 .story .sl.run span { color: #ffd34d; } .story .sl.bad span { color: var(--bad); } .story .sl.muted span { color: var(--muted); font-weight: 400; }
 svg.minimap { display: block; width: 100%; max-width: 900px; aspect-ratio: 4 / 3; max-height: 62vh; border: 1px solid var(--line2); background: #0d2a33; }
 svg.minimap text { fill: #fff; font-family: Tahoma, sans-serif; font-weight: 700; }
-svg.minimap text.walk { fill: #ffd34d; } svg.minimap text.npc { fill: #bfe0ff; font-weight: 400; } svg.minimap text.fol { fill: #7fd4ff; } svg.minimap text.quest { fill: #e3c27a; } svg.minimap text.mate { fill: #e8e8e8; font-weight: 400; }
+svg.minimap text.walk { fill: #ffd34d; } svg.minimap text.npc { fill: #bfe0ff; font-weight: 400; } svg.minimap text.fol { fill: #7fd4ff; } svg.minimap text.quest { fill: var(--gold, #e3c27a); } svg.minimap text.mate { fill: #e8e8e8; font-weight: 400; }
 svg.minimap .pulse { animation: mmpulse 1.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes mmpulse { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
 .mmlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-mini); color: var(--muted); margin-top: 6px; align-items: center; }
@@ -529,7 +559,7 @@ svg.minimap .pulse { animation: mmpulse 1.6s ease-out infinite; transform-box: f
 .qsteps { margin: 6px 0 0; padding-left: 22px; font-size: var(--fs-cap); } .qsteps li { padding: 2px 0; } .qsteps li.done { color: var(--muted); }
 .qsteps li.cur { font-weight: 700; color: var(--gold); background: rgba(227, 194, 122, .08); }
 .notes div { font-size: var(--fs-cap); font-family: Consolas, monospace; padding: 1px 0; }
-.thought { font-size: var(--fs-cap); padding: 6px 8px; border-left: 3px solid var(--gold); background: rgba(227, 194, 122, .06); margin-bottom: 6px; }
+.thought { font-size: var(--fs-cap); padding: 6px 8px; border: 1px solid var(--gold); background: rgba(227, 194, 122, .06); margin-bottom: 6px; }
 #doc { font-size: var(--fs-body); } #doc table { display: block; overflow-x: auto; border-collapse: collapse; } #doc td, #doc th { border: 1px solid var(--line); padding: 3px 6px; }
 #doc h1, #doc h2, #doc h3 { margin: 14px 0 6px; } #doc code { color: var(--gold); }
 
@@ -570,12 +600,12 @@ svg.minimap .pulse { animation: mmpulse 1.6s ease-out infinite; transform-box: f
 }
 /* debuff cards */
 .dbf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 6px; margin-top: 6px; }
-.dbf { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid #3f5e34; background: rgba(30, 60, 30, .25); border-radius: 3px; }
+.dbf { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid #3f5e34; background: rgba(30, 60, 30, .25); border-radius: var(--r-s); }
 .dbf.replaced { opacity: .45; border-color: var(--line); background: transparent; }
 .dbf-ic { width: 30px; height: 30px; flex: none; border: 1px solid #000; }
 .dbf-main { flex: 1; min-width: 0; }
 .dbf-top { font-size: var(--fs-cap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dbf-type { font-size: var(--fs-mini); padding: 0 5px; margin-left: 4px; border: 1px solid var(--line2); border-radius: 8px; color: #c9b27a; }
+.dbf-type { font-size: var(--fs-mini); padding: 0 5px; margin-left: 4px; border: 1px solid var(--line2); border-radius: var(--r-m); color: #c9b27a; }
 .dbf-stats { font: 600 var(--fs-cap) Consolas, monospace; color: #9fe08a; margin-top: 2px; }
 .dbf.replaced .dbf-stats { font: var(--fs-mini) inherit; color: inherit; }
 .dbf-bar { height: 3px; background: rgba(255,255,255,.08); margin-top: 4px; } .dbf-bar i { display: block; height: 100%; background: #7be0a0; }
@@ -593,8 +623,8 @@ svg.minimap .pulse { animation: mmpulse 1.6s ease-out infinite; transform-box: f
 .gslot .grow .gi { width: 28px; height: 28px; flex: none; }
 .gslot .gname { flex: 1 1 180px; min-width: 0; }
 .gslot .gprice { display: flex; flex-wrap: wrap; gap: 4px; }
-.gslot .grow.gauto { box-shadow: inset 3px 0 0 #6a8fbf; }
-.gslot .grow.gpref { box-shadow: inset 3px 0 0 var(--gold); background: rgba(212,175,55,.08); }
+.gslot .grow.gauto { box-shadow: inset 0 0 0 1px #6a8fbf; }
+.gslot .grow.gpref { box-shadow: inset 0 0 0 1px var(--gold); background: rgba(212,175,55,.08); }
 .zeMode.on{outline:2px solid var(--gold,#f0c040);outline-offset:1px;font-weight:600}
 #zeMap .redmap svg{max-height:70vh}
 /* ---- Crystals + Clan tabs ---- */
@@ -651,14 +681,29 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
 .dmaphint { display: none; font-size: var(--fs-cap); color: var(--muted, #999); margin: 2px 0 4px; }
 /* seven signs mark 2026-10-08 */ .chip.ssdawn{background:#5a4a12;color:#ffd866;border-color:#b8962a;margin-left:4px} .chip.ssdusk{background:#2e1f4a;color:#c9a8ff;border-color:#6b4fa8;margin-left:4px} .chip.ssnone{background:#2a2a2a;color:#9a9a9a;border-color:#555;margin-left:4px}
 /* reconnect brake / offline status bar (2026-10-10) */
-.brakebar { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: 4px; background: rgba(233,185,73,.08); font-size: 14px; }
+.brakebar { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: var(--r-s); background: rgba(233,185,73,.08); font-size: 14px; }
 .brakebar.bad { border-color: var(--bad); background: rgba(236,106,85,.09); } .brakebar.ok { border-color: var(--ok); background: rgba(134,207,110,.08); }
 .brakebar .bk-t { font-weight: 700; color: var(--gold); } .brakebar .bk-n { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .brakebar .bk-w { margin-top: 2px; } .brakebar .bk-b { margin-top: 2px; color: var(--muted); } .brakebar .bk-b b { color: var(--ink); }
 .brakebar .bk-h { margin-top: 4px; color: var(--muted); font-size: 13px; } .brakebar .bk-h summary { cursor: pointer; }
+/* ONELINE-2026-12-10 (D2 PHONEFIRST): the names + why + brake history fold */
+.brakebar .bk-more { margin-top: 4px; } .brakebar .bk-more > summary { cursor: pointer; color: var(--gold); font-weight: 600; min-height: 32px; display: inline-flex; align-items: center; }
+.brakebar .bk-more > div { margin-top: 4px; } .brakebar .bk-t .bk-b { font-weight: 400; }
 .fullbar a { color: var(--gold); text-decoration: underline; } .fullbar .bk-w, .fullbar .bk-b { overflow-wrap: anywhere; }
 /* PHONES (user 2026-10-12: "make sure it works on mobile, buttons go out of bounds"): a button / select / input is never wider than its box; long labels wrap */
 @media (max-width: 700px) { main button, main select, main input, main .btn { max-width: 100%; } main button, main .btn { white-space: normal; overflow-wrap: anywhere; } }
+/* PHONEFIRST-2026-12-10 (pages.md DESIGN2026 D2; critique F18 "1553/1664 targets < 44 px", F22 "13 px body, 11 px meta"):
+   on a phone the body text is 15 px and nothing is smaller than 13 px; every button, field and menu is at least 44 px tall.
+   The tab grid gives way to the bottom bar (phonebar.css / phonebar.js); hidden here too so a phone never flashes it. */
+@media (max-width: 760px) {
+  :root { --fs-mini: 13px; --fs-cap: 13px; --fs-body: 15px; --fs-em: 16px; --fs-section: 16px; --fs-title: 18px; --fs-page: 22px;
+    --fs-floor: 13px; /* FSFLOOR: every hard-coded size below 13 px is max(size, var(--fs-floor)) (docs/plan/tools/fs_floor.js) */ }
+  #tabs { display: none !important; }
+  main button, main .btn, main select, main input:not([type=checkbox]):not([type=radio]), header button, header select, header input:not([type=checkbox]):not([type=radio]),
+  .charov button, .ps-ov button, #psOv button, #psOv select, #psOv input:not([type=checkbox]):not([type=radio]) { min-height: 44px !important; }   /* !important: class rules (.runsw 38 px ...) outrank a plain button rule; min-height beats a fixed height */
+  main input[type=checkbox], main input[type=radio], #psOv input[type=checkbox], #psOv input[type=radio] { width: 22px; height: 22px; }
+  main label.chk, #psOv label.ps-chk { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+}
 </style>
 </head>
 <body>
@@ -690,9 +735,9 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
       <button data-tab="kamaloka"><img class="gi" src="/icons/icon/accessary_kamael_circlet_i00.png" alt=""> Kamaloka</button>
       <button data-tab="forts"><img class="gi" src="/icons/L2UI_CT1/ICON_DF_SIEGE_SHIELD.png" alt=""> Fortresses</button>
       <button data-tab="castles"><img class="gi" src="/icons/L2UI_CT1/ICON_DF_SIEGE_SWORD.png" alt=""> Castles</button>
-      <button data-tab="crystals"><img class="gi" src="/icons/icon/etc_crystal_red_i00.png" alt=""> Crystals</button>
+      <button data-tab="crystals"><img class="gi" src="/icons/icon/etc_crystal_red_i00.png" alt=""> Soul crystals</button>
       <button data-tab="clan"><img class="gi" src="/icons/icon/accessory_pledge_cap1_i00.png" alt=""> Clan</button>
-      <button data-tab="zones"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Skill.png" alt=""> Zones</button>
+      <button data-tab="zones"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Skill.png" alt=""> Fighting zones</button>
       <button data-tab="spots"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Map.png" alt=""> Spots</button>
       <button data-tab="rooms"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Quest.png" alt=""> Rooms</button>
       <button data-tab="gear"><img class="gi" src="/icons/icon/armor_t53_u_i00.png" alt=""> Gear</button>
@@ -701,13 +746,13 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
       <button data-tab="buffs"><img class="gi" src="/icons/class/class_115.png" alt=""> Buffs</button>
       <button data-tab="dispatch" title="Send a party or a character anywhere: epics, raid bosses, NPCs, areas — one stop or a whole tour"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Map.png" alt=""> Dispatch</button>
       <button data-tab="items" title="Any character: bag, warehouse, clan warehouse, Giran shops — buy, enchant, Special Ability, give to someone"><img class="gi" src="/icons/icon/etc_equip_item_box_i00.png" alt=""> Items</button>
-      <button data-tab="upgrade" title="Upgrade gear for several characters at once: items from wherever we have them, enchant, SA, put on, replaced pieces to the collector"><img class="gi" src="/icons/icon/weapon_homunkuluss_sword_i00.png" alt=""> Upgrade</button>
-      <button data-tab="rotation" title="Spot rotation: a party moves between its chosen spots by itself (after N min, no kills, deaths, or when it outgrows the spot)"><img class="gi" src="/icons/icon/etc_map_i00.png" alt="" onerror="this.style.display='none'"> Rotation</button>
+      <button data-tab="upgrade" title="Upgrade gear for several characters at once: items from wherever we have them, enchant, SA, put on, replaced pieces to the collector"><img class="gi" src="/icons/icon/weapon_homunkuluss_sword_i00.png" alt=""> Upgrade gear</button>
+      <button data-tab="rotation" title="Spot rotation: a party moves between its chosen spots by itself (after N min, no kills, deaths, or when it outgrows the spot)"><img class="gi" src="/icons/icon/etc_map_i00.png" alt="" onerror="this.style.display='none'"> Spot rotation</button>
       <button data-tab="boost" title="Boost: enchant items / skills, augment and attribute in a fast loop - also while you play the character in the game"><img class="gi" src="/icons/icon/etc_scroll_of_enchant_weapon_i02.png" alt="" onerror="this.src='/icons/icon/etc_scroll_of_enchant_armor_i02.png'"> Boost</button>
       <button data-tab="augments" title="Every Life Stone (level and grade), everything each can give with its chance, and how many we have"><img class="gi" src="/icons/icon/etc_mineral_unique_i00.png" alt=""> Life Stones</button>
       <button data-tab="loot" title="What every character picked up or spoiled: grade, type, who, when"><img class="gi" src="/icons/icon/etc_treasure_box_i00.png" alt=""> Loot</button>
       <button data-tab="crafting" title="Crafters: what they can make with the materials in bag, warehouse and clan warehouse"><img class="gi" src="/icons/icon/etc_recipe_blue_i00.png" alt=""> Crafting</button>
-      <button data-tab="crafter" title="Clan crafter: shot stock targets, what is short, the ore and crystals it needs, and the clan bank"><img class="gi" src="/icons/icon/etc_spirit_bullet_silver_i00.png" alt=""> Crafter</button>
+      <button data-tab="crafter" title="Clan crafter: shot stock targets, what is short, the ore and crystals it needs, and the clan bank"><img class="gi" src="/icons/icon/etc_spirit_bullet_silver_i00.png" alt=""> Clan crafter</button>
       <button data-tab="runner" title="The runner: calls, the rotation, what each party has for it, the trip now and the last trips (state kept over restarts)"><img class="gi" src="/icons/icon/etc_spirit_bullet_silver_i00.png" alt=""> Runner</button>
       <button data-tab="powerlevel" title="Power level: a leveler hunts with no level limits while a healer from another party follows and heals it"><img class="gi" src="/icons/icon/skill1218.png" alt=""> Power level</button>
       <button data-tab="teams" title="Teams: move characters between parties (drag or tap), make a leader, choose what each one does (bank, runner, collector, power level ...)"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Clan.png" alt=""> Teams</button>
@@ -718,9 +763,9 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
       <button data-tab="market"><img class="gi" src="/icons/icon/etc_adena_i00.png" alt=""> Market</button>
       <button data-tab="sevensigns"><img class="gi" src="/icons/icon/accessory_lbracelet_of_dawn.png" alt=""> 7 Signs</button>
       <button data-tab="quests"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Quest.png" alt=""> Quests</button>
-      <button data-tab="skillenchant"><img class="gi" src="/icons/icon/etc_codex_of_giant_i00.png" alt=""> Enchant</button>
+      <button data-tab="skillenchant"><img class="gi" src="/icons/icon/etc_codex_of_giant_i00.png" alt=""> Skill enchant</button>
       <button data-tab="accounts"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Character.png" alt=""> Accounts</button>
-      <button data-tab="plan"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Quest.png" alt=""> Plan</button>
+      <button data-tab="plan"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Quest.png" alt=""> Plan docs</button>
       <button data-tab="pc"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_SystemMenu.png" alt=""> PC</button>
     </nav>
   </div>
@@ -886,7 +931,8 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
 
   <section id="tab-accounts" class="win" hidden>
     <div class="whead"><h2>Accounts</h2></div>
-    <div class="scroll"><table class="l2"><thead><tr><th>Login</th><th>Character</th><th>Level / class</th><th>Online</th><th>AutoStart</th></tr></thead><tbody id="accBody"></tbody></table></div>
+    <div class="scroll"><table class="l2"><thead><tr><th>Login</th><th>Character</th><th>Level / class</th><th>Online</th><th>AutoStart</th><th></th></tr></thead><tbody id="accBody"></tbody></table></div>
+    <details class="box" id="accRemovedBox" hidden style="margin-top:12px"><summary><b>Removed from Hive</b> <span class="muted" id="accRemovedN"></span></summary><div id="accRemoved"></div></details>
     <div class="box" style="margin-top:12px"><h3>Create a character</h3>
       <form class="form" id="newChar">
         <label>Login<input id="ncLogin" placeholder="mylogin14" required></label>
@@ -971,7 +1017,15 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
 <link rel="stylesheet" href="/uidialog.css"><script src="/uidialog.js"></script><script src="/mapfloors.js"></script><!-- MAP FLOORS 2026-10-13: the same-floor rule of every map (window.MapFloors) --><!-- UIDIALOG 2026-10-10: the one shared dialog (uiConfirm / uiAlert / uiPrompt / uiChoice), before every page module -->
 <script>
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// ENTDECODE-2026-12-10 (pages.md DESIGN2026 D4, critique F10: "&nbsp;" / "&#57;" showed as text in What they do and the character steps): text from
+// NPC dialogs arrives with HTML entities; they are decoded FIRST, then everything is escaped (still safe: a decoded "<" comes out as &lt;)
+const ENT = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const decEnt = (s) => s.replace(/&(nbsp|amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});/gi, (m, e) => {
+  const k = e.toLowerCase(); if (ENT[k] != null) return ENT[k];
+  const n = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+  return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m;
+});
+const esc = (s) => decEnt(String(s ?? '')).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let KEY = new URLSearchParams(location.search).get('key') || '';
 try { if (KEY) localStorage.setItem('swarmKey', KEY); else KEY = localStorage.getItem('swarmKey') || ''; } catch (e) { }
 const pref = (k, d) => { try { const v = localStorage.getItem('swarm.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
@@ -2200,6 +2254,9 @@ function renderSpotPicker() {
     .map(x => row(`data-spkdun="${esc(x.name)}"`, x.levelRange.join('–'), x.name, `<span class="muted">${x.rooms} rooms · tap for the map</span> ${x.catacomb || ssDungeonName(x.name) ? ssChipWhy(ssGateParty(SPK.party, x.name)) : ''} ${heldBy(x.name)}`)).join('');
   const zon = (d.options.zones || []).filter(z => z.enabled && match(z.name) && fits(z.levelMin, z.levelMax))
     .map(z => row(`data-spkzone="${esc(z.name)}"`, z.levelMin + '–' + z.levelMax, z.name, `<span class="muted">${esc(z.kind)}${z.rooms ? ' · ' + esc(z.rooms) : ''}${z.teams ? ' · for ' + esc(z.teams.join(', ')) : ''}</span> ${z.rooms && ssDungeonName(z.rooms) ? ssChipWhy(ssGateParty(SPK.party, z.rooms)) : ''} ${heldBy(z.name)}`)).join('');
+  // NESTMISSING-2026-12-10: cave dungeons hunted as geodata areas (Stakato Nest, Elven Ruins) are listed under Dungeons too (tap = their area map)
+  const cave = (d.options.regions || []).filter(x => x.cave && x.levelRange && match(x.name) && fits(x.levelRange[0], x.levelRange[1]))
+    .map(x => row(`data-spkreg="${esc(x.id)}"`, x.levelRange.join('–'), x.name, `<span class="muted">cave · ${x.areas} areas · ${esc(x.landing || 'no landing')} · tap for the map</span>`)).join('');
   const reg = (d.options.regions || []).filter(x => x.levelRange && match(x.name) && fits(x.levelRange[0], x.levelRange[1]))
     .map(x => row(`data-spkreg="${esc(x.id)}"`, x.levelRange.join('–'), x.name, `<span class="muted">${x.areas} areas${x.reachable < x.areas ? ' (' + (x.areas - x.reachable) + ' not reachable)' : ''} · ${esc(x.landing || 'no landing')} · tap for the map</span> ${regionHeld(x.id)}`)).join('');
   const dp = (d.options.datapack || []).filter(s => match(s.name) && fits(s.levelMin, s.levelMax)).slice(0, 150)
@@ -2209,7 +2266,7 @@ function renderSpotPicker() {
     <div class="shead"><input type="search" id="spkq" placeholder="search…" value="${esc(SPK.filter)}"><label class="chk"><input type="checkbox" id="spkall"${SPK.all ? ' checked' : ''}> all levels</label>
       <label class="chk" title="Stay even when other players hunt there"><input type="checkbox" id="spkstay"${SPK.stay ? ' checked' : ''}> stay even if occupied</label> <label class="chk" title="When the party's lowest level is more than 3 above the monsters here, go back to auto and find a better place (user 2026-10-09)"><input type="checkbox" id="spkmoveon"${SPK.moveOn ? ' checked' : ''}> move on when outgrown</label>
       <span class="muted">now: ${esc(spotLabel(cur))}</span></div>
-    <div class="spotlist">${dun ? '<div class="sg">Dungeons — pick rooms on the map</div>' + dun : ''}${reg ? '<div class="sg">Hunting grounds (outdoor) — pick areas on the map</div>' + reg : ''}${zon ? '<div class="sg">Our hunting zones</div>' + zon : ''}${dp ? '<div class="sg">Datapack spots (teleport + walk)</div>' + dp : ''}
+    <div class="spotlist">${dun || cave ? '<div class="sg">Dungeons — pick rooms on the map</div>' + dun + cave : ''}${reg ? '<div class="sg">Hunting grounds (outdoor) — pick areas on the map</div>' + reg : ''}${zon ? '<div class="sg">Our hunting zones</div>' + zon : ''}${dp ? '<div class="sg">Datapack spots (teleport + walk)</div>' + dp : ''}
       ${!dun && !reg && !zon && !dp ? '<div class="muted">Nothing fits — tick "all levels".</div>' : ''}</div>
     <div class="muted tnote">Your choice wins over the automatic pick. Not your level: the party goes anyway (a warning in party chat). Other players there: the party
       says so and hunts somewhere else for now (it tries your spot again within 5 min) — unless "stay" is ticked. No deploy needed: the leader reads it within ~15 s.</div></div>`;
@@ -2543,8 +2600,14 @@ function renderPartyCards(parties, bar) {
     const alerts = list.flatMap(problems);
     return `<div class="win pcard">
       <div class="whead phead"><h2>${GI(UI.clan, 'sm')} ${PARTY_ONE ? `Party ${esc(leader)}` : `<a class="plink" href="#/party/${encodeURIComponent(leader)}" title="Open this party's own page">Party ${esc(leader)}</a>`} ${window.ClassPlans ? ClassPlans.partyBadge(leader) : ''}<span class="muted">· ${live}/${list.length} online · lvl ${Math.min(...lv)}–${Math.max(...lv)}${window.LevelEta ? ' · ' + LevelEta.partyHtml(list) : ''}</span></h2>
+        <!-- CALMCARD-2026-12-10 (pages.md DESIGN2026 D3): status first (state line + "Why idle?"), then ONE action row: [Start/Stop · HOLD · Hands off]
+             [⚙ Settings] [📋 Plan] [Orders ▾] + the always-visible 🐎 Call the runner (RUNNERBTN owner rule); every other order sits in the Orders fold,
+             one tap away, each still behind confirmOrder (G1). The fold's open state survives refreshes (patch keeps DETAILS open). -->
+        <div class="pstate">${window.RunSwitch ? RunSwitch.partyLine(leader) : ''}${window.RunSwitch && RunSwitch.whyIdleLine ? RunSwitch.whyIdleLine(leader) : ''}</div>
         <div class="act">
-          ${window.RunSwitch ? RunSwitch.partyButton(leader) : ''}${window.PartySettings ? PartySettings.button(leader) : ''}${window.PartyPlan ? PartyPlan.button(leader) : ''}<!-- PARTY PLAN 2026-10-13 -->${window.RunnerCall ? RunnerCall.button(leader) : ''}<!-- RUNNERBTN-2026-11-02 -->${window.LiveParty ? LiveParty.button(leader) : ''}${window.TradePage ? TradePage.button('party:' + leader) : ''}${window.OrdersView ? OrdersView.button('party:' + leader) : ''}${window.UpgradePage && UpgradePage.partyButton ? UpgradePage.partyButton(leader) : ''}<!-- GEARUPCOL-2026-10-29 -->${window.FrenzyReady ? FrenzyReady.partyButton(leader, list) : ''}<!-- FRENZYREADY-2026-10-29 --><button class="ccsheetbtn" data-cmdsheet="${tgt}" title="Every command for this party, by category (command center)">${GI(UI.menuAction, 'sm')} Commands</button>
+          ${window.RunSwitch ? RunSwitch.partyButton(leader) : ''}${window.PartySettings ? PartySettings.button(leader) : ''}${window.PartyPlan ? PartyPlan.button(leader) : ''}<!-- PARTY PLAN 2026-10-13 -->
+          <details class="pords"><summary class="btn" title="Every other order for this party: Live, Trade, Orders, Gear up, Status, Level, Supply, Collect, Class, Buff, Town, Formation, Hunt here, Do, Commands">${GI(UI.menuAction, 'sm')} Orders ▾</summary><div class="pords-box">
+          ${window.LiveParty ? LiveParty.button(leader) : ''}${window.TradePage ? TradePage.button('party:' + leader) : ''}${window.OrdersView ? OrdersView.button('party:' + leader) : ''}${window.UpgradePage && UpgradePage.partyButton ? UpgradePage.partyButton(leader) : ''}<!-- GEARUPCOL-2026-10-29 -->${window.FrenzyReady ? FrenzyReady.partyButton(leader, list) : ''}<!-- FRENZYREADY-2026-10-29 --><button class="ccsheetbtn" data-cmdsheet="${tgt}" title="Every command for this party, by category (command center)">${GI(UI.menuAction, 'sm')} Commands</button>
           <button data-quick="${tgt}|!status|Status report" title="Everyone reports">Status</button>
           <button data-quick="${tgt}|!level|Level (regroup in Giran, leader picks the spot)" title="Regroup in Giran, then the leader teleports the team to a hunting spot">Level</button>
           <button data-quick="${tgt}|!supply|Supplies (leader buys SoE/SoR/shots/spirit ore in Giran and hands them out)" title="Leader buys supplies for everyone in Giran">Supply</button>
@@ -2555,10 +2618,12 @@ function renderPartyCards(parties, bar) {
           <button data-quick="${tgt}|!formation rows|Formation in front of the landing (rows; wedge / line from the Commands sheet)" title="Line up in front of the town landing, side by side, each party its own lane">Formation</button>
           <button data-quick="${tgt}|!hunthere|Hunt here 24/7 (around the leader, no town trips; !hunthere off ends it)" title="Hunt the predefined place the leader stands in now (a dungeon room or a field area; outside every one: a circle around him), around the clock: no supply runs, no Giran trips; after a death it comes back here">Hunt here 24/7</button>
           <div class="pdo"><select id="${sid}">${taskOptions()}</select><input id="${aid}" placeholder="boss / town…"><button data-run="${tgt}" data-sel="${sid}" data-arg="${aid}">Do</button></div>
+          </div></details>${window.RunnerCall ? RunnerCall.button(leader) : ''}<!-- RUNNERBTN-2026-11-02: stays visible (owner: "I dont see the Call collector") -->
         </div></div>
-      <div class="pbanners">${window.RunSwitch ? RunSwitch.partyLine(leader) : ''}<!-- RUNSTATE: fixed-height running / stopped line -->${window.PartyPlan ? PartyPlan.partyLine(leader) : ''}<!-- PARTY PLAN 2026-10-13: fixed-height 'Plan step 3/9: ...' line (only when the party has a plan) -->${window.OrdersView ? OrdersView.partyBanner(leader) : ''}
+      <div class="pbanners"><!-- RUNSTATE line moved up into .pstate (CALMCARD) -->${window.PartyPlan ? PartyPlan.partyLine(leader) : ''}<!-- PARTY PLAN 2026-10-13: fixed-height 'Plan step 3/9: ...' line (only when the party has a plan) -->${window.OrdersView ? OrdersView.partyBanner(leader) : ''}
       ${window.PartyStatus ? PartyStatus.banner(leader, list) : ''}
       ${alertsHtml(alerts, list)}
+      ${window.PartyDeaths ? PartyDeaths.line(leader) : ''}<!-- DEATHCOST-2026-12-10: deaths in 24 h + the last cause (safety.md S1) -->
       ${queue}</div>
       ${window.ResPanel ? ResPanel.partyHtml(leader, list) : ''}<!-- RESURRECTION 2026-10-13: dead members + who raises them + Res all dead -->
       ${window.PurseCard ? PurseCard.partyHtml(leader, list) : ''}<!-- PURSE 2026-10-13: 'Needs you' card (Dashboard/partysettings.js PurseCard), below the fixed-height banner strip: a member cannot afford its gear while 'Leader pays' is off -->
@@ -4495,9 +4560,40 @@ $('zBody').addEventListener('click', async (e) => {
 function renderAccounts() {
   renderTransfer();
   patch($('accBody'), STATE.accounts.map(a => `<tr><td>${esc(a.login)}</td><td>${a.character ? `<span data-char="${esc(a.character)}" style="cursor:pointer;color:var(--gold)">${esc(a.character)}</span>` : '<span class="muted">none</span>'}</td>
-    <td>${a.level ? `${a.level} ${esc(a.cls)}` : ''}${a.character && window.LevelEta ? (() => { const sc = (STATE.chars || []).find(x => x.name === a.character); return sc ? LevelEta.shortHtml(sc) : ''; })() : ''}</td><td>${a.online ? '<span class="st-alive">online</span>' : '<span class="muted">offline</span>'}</td><td>${a.autostart ? 'yes' : ''}</td></tr>`).join(''));
+    <td>${a.level ? `${a.level} ${esc(a.cls)}` : ''}${a.character && window.LevelEta ? (() => { const sc = (STATE.chars || []).find(x => x.name === a.character); return sc ? LevelEta.shortHtml(sc) : ''; })() : ''}</td><td>${a.online ? '<span class="st-alive">online</span>' : '<span class="muted">offline</span>'}</td><td>${a.autostart ? 'yes' : ''}</td><td>${a.inHive === false ? `<button class="btn-sm" data-accrestore="${esc(a.login)}" title="Removed from Hive: run it again">Add back</button>` : `<button class="btn-sm" data-accremove="${esc(a.login)}" data-accchar="${esc(a.character || '')}" title="Hive stops running this account (nothing is deleted; Add back undoes it)">Remove…</button>`}</td></tr>`).join(''));
+  renderAccRemoved();
   setOptions($('ncClass'), STATE.classes.map(c => `<option>${esc(c)}</option>`).join(''));
 }
+// ACCREMOVE-2026-12-10 (WORKPLAN P4.4, Discord #32): Remove from Hive / Add back (Dashboard/accountremove_api.js). Nothing is deleted.
+let accRemLast = 0;
+async function renderAccRemoved(force) {
+  if (!force && Date.now() - accRemLast < 10000) return; accRemLast = Date.now();
+  try {
+    const r = await api('/api/account/removed'), list = r.removed || [];
+    $('accRemovedBox').hidden = !list.length; $('accRemovedN').textContent = list.length ? `(${list.length})` : '';
+    patch($('accRemoved'), list.map(a => `<div class="si"><b>${esc(a.login)}</b> ${esc(a.character || '')} <span class="muted">${a.removedAt ? 'removed ' + esc(a.removedAt.slice(0, 16).replace('T', ' ')) : 'switched off'}</span>
+      <button class="btn-sm" data-accrestore="${esc(a.login)}">Add back</button></div>`).join(''));
+  } catch (e) { }
+}
+document.addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-accremove]'), rs = e.target.closest('[data-accrestore]');
+  if (rm) {
+    const login = rm.dataset.accremove, ch = rm.dataset.accchar;
+    if (!await uiConfirm({ title: `Remove ${login}${ch ? ' (' + ch + ')' : ''} from Hive?`, danger: true,
+      body: [uiP('Hive stops running this account: it is logged out of L2Swarm now and never logged in or started again.'),
+        uiNote('Nothing is deleted: the game character, its items and the L2Swarm settings file stay. "Add back" under "Removed from Hive" undoes it.')],
+      confirmText: 'Remove from Hive' })) return;
+    const d = await api('/api/account/remove', { method: 'POST', body: JSON.stringify({ login, confirm: true }) });
+    uiAlert({ title: d.ok ? `${login} removed from Hive` : 'Not removed', body: d.ok ? (d.closed === true ? 'Logged out of L2Swarm.' : 'It was not open in L2Swarm (or the logout did not answer).') : (d.error || 'failed') });
+    renderAccRemoved(true);
+  } else if (rs) {
+    const login = rs.dataset.accrestore;
+    if (!await uiConfirm({ title: `Add ${login} back to Hive?`, body: [uiP('Hive runs this account again. Auto-start stays off: log it in from the character page or tick AutoStart.')], confirmText: 'Add back' })) return;
+    const d = await api('/api/account/restore', { method: 'POST', body: JSON.stringify({ login }) });
+    uiAlert({ title: d.ok ? `${login} is back in Hive` : 'Not added back', body: d.ok ? 'Log it in from its character page or tick AutoStart.' : (d.error || 'failed') });
+    renderAccRemoved(true);
+  }
+});
 // --- Transfer (user 2026-10-07: "command character X to transfer everything to character Y") ---------------------
 let xferLast = 0;
 async function renderTransfer() {
@@ -4570,9 +4666,14 @@ function renderBrake(B, stale, cursed) {
   if (ph === 'done' && B.doneAt) bits.push('back at ' + hm(B.doneAt));
   const hist = (B.history || []).map(l => esc(l.replace(/^\d{4}-\d\d-\d\d /, '').replace(' brake:', ''))).join('<br>');
   el.className = 'brakebar ' + (ph === 'done' ? 'ok' : /serverDown|refused|testFailed/.test(ph) ? 'bad' : 'warn');
-  el.innerHTML = cuHtml + `<div class="bk-t">${ph === 'done' ? '✓' : '⚠'} ${esc(title)}${names.length ? `: <span class="bk-n">${names.map(esc).join(', ')}</span>` : ''}</div>` +
-    (why ? `<div class="bk-w">${esc(why)}</div>` : '') + (bits.length ? `<div class="bk-b">${bits.join(' · ')}</div>` : '') +
-    (hist ? `<details class="bk-h"><summary>What the brake did</summary><div>${hist}</div></details>` : '');
+  // ONELINE-2026-12-10 (pages.md DESIGN2026 D2 PHONEFIRST, critique F2: an 89-name banner filled the phone's first 600 px): one line with the
+  // count; up to 3 names inline, more names + the explanation + the brake history behind ONE "Who and why" fold (kept open while it is open)
+  const wasOpen = !!(el.querySelector('details.bk-more') || {}).open, inline = names.length <= 3;
+  const more = (inline ? '' : `<div class="bk-n">${names.map(esc).join(', ')}</div>`) + (why ? `<div class="bk-w">${esc(why)}</div>` : '') +
+    (hist ? `<div class="bk-h"><b>What the brake did</b><div>${hist}</div></div>` : '');
+  el.innerHTML = cuHtml + `<div class="bk-t">${ph === 'done' ? '✓' : '⚠'} ${esc(title)}${names.length && inline ? `: <span class="bk-n">${names.map(esc).join(', ')}</span>` : ''}` +
+    (bits.length ? ` <span class="bk-b">· ${bits.join(' · ')}</span>` : '') + `</div>` +
+    (more ? `<details class="bk-more"${wasOpen ? ' open' : ''}><summary>Who and why</summary>${more}</details>` : '');
   el.hidden = false;
 }
 // FULLWARN 2026-10-14 (owner: "I want a warning when the warehouse or inventory is full from now on"): server.js fullStatus -> one bar on every page
@@ -5305,7 +5406,8 @@ setInterval(() => { if (TAB === 'pc' && !document.hidden) loadSystem(); }, 15000
 <script src="/liveparty.js"></script>
 <!-- PARTY STATUS 2026-10-09: Parties tab banner (what the party does + step bar), plain-words member rows, trade lines on the party map -->
 <link rel="stylesheet" href="/partystatus.css">
-<script src="/partystatus.js"></script>
+<script src="/partyhealth.js"></script>
+<script src="/navgroups.js"></script><!-- NAVGROUPS-2026-12-10 (pages.md D4) --><script src="/pagehelp.js"></script><!-- PAGEHELP-2026-12-10 (pages.md D4) --><link rel="stylesheet" href="/phonebar.css"><script src="/phonebar.js"></script><!-- PHONEBAR-2026-12-10 (pages.md D2): phone bottom bar --><!-- TRUSTSTATUS-2026-12-10 (pages.md D1): one health state per party --><script src="/partystatus.js"></script>
 <!-- TYPOGRAPHY 2026-10-09: SVG map labels in screen pixels (one size site-wide, never 30 px when a map is drawn wider than planned) -->
 <script>
 // mapTextFix: every <text font-size> in an <svg viewBox> is set so it RENDERS at --fs-map (11 px) or --fs-map + 1 (a label its code drew
@@ -5363,7 +5465,7 @@ setInterval(() => { if (TAB === 'pc' && !document.hidden) loadSystem(); }, 15000
 </script>
 <!-- CHARPAGE 2026-10-09: the character page v2 #/char/<name> (served by server.js once restarted; without it the old page stays) -->
 <link rel="stylesheet" href="/charpage.css">
-<script src="/runnercall.js"></script><!-- RUNNERBTN-2026-11-02: "🐎 Call the runner" on every party card + the character page (Dashboard/runnercall.js, GET /api/crafterpage?view=runner) -->
+<script src="/runnercall.js"></script><script src="/partydeaths.js"></script><!-- DEATHCOST-2026-12-10 --><!-- RUNNERBTN-2026-11-02: "🐎 Call the runner" on every party card + the character page (Dashboard/runnercall.js, GET /api/crafterpage?view=runner) -->
 <script src="/charpage.js"></script>
 <!-- RAIDS PAGE 2026-10-09: #/raids boss board + #/raid/<id> boss page v2 (served by server.js once restarted; without it the old Raids tab stays) -->
 <link rel="stylesheet" href="/raidspage.css">
@@ -5589,20 +5691,20 @@ html.spm-lock, html.spm-lock body { overflow: hidden; }
 .spm-bar .spm-what { font-size: var(--fs-cap); color: var(--muted, #999); }
 .spm-lblw { background: none; border: 0; }
 .spm-lbl { display: inline-block; white-space: nowrap; transform: translate(-50%, -50%); font: 700 11px/1.15 Tahoma, sans-serif; color: #fff; text-align: center; text-shadow: 0 0 3px #000, 0 0 2px #000, 1px 1px 0 #000; pointer-events: none; }
-.spm-lbl small { display: block; font-weight: 400; font-size: 10px; color: #e8e2cf; }
-.spm-lbl.reg { font-size: 12px; }
-.spm-lbl.area { font-size: 10px; }
+.spm-lbl small { display: block; font-weight: 400; font-size: max(10px, var(--fs-floor, 0px)); color: #e8e2cf; }
+.spm-lbl.reg { font-size: max(12px, var(--fs-floor, 0px)); }
+.spm-lbl.area { font-size: max(10px, var(--fs-floor, 0px)); }
 .spm-num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #000; font: 700 12px/1 Tahoma, sans-serif; border: 1px solid #000; transform: translate(-50%, -50%); pointer-events: none; }
 .spm-dun { display: flex; align-items: center; gap: 4px; transform: translate(-12px, -12px); white-space: nowrap; cursor: pointer; }
-.spm-dun img { width: 22px; height: 22px; border: 1px solid #000; background: #222; box-shadow: 0 0 0 2px rgba(255,255,255,.75); border-radius: 3px; }
+.spm-dun img { width: 22px; height: 22px; border: 1px solid #000; background: #222; box-shadow: 0 0 0 2px rgba(255,255,255,.75); border-radius: var(--r-s); }
 .spm-dun span { font: 700 11px/1.1 Tahoma, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
-.spm-dun span small { display: block; font-weight: 400; font-size: 10px; color: #e8e2cf; }
+.spm-dun span small { display: block; font-weight: 400; font-size: max(10px, var(--fs-floor, 0px)); color: #e8e2cf; }
 .spm-dun.cur img { box-shadow: 0 0 0 3px #fff, 0 0 10px #fff; }
 .spm-vtx { width: 16px; height: 16px; border-radius: 50%; background: #ffe08a; border: 2px solid #000; transform: translate(-8px, -8px); cursor: grab; box-sizing: border-box; }
 .spm-vtx.sel { background: #ff7a5a; width: 20px; height: 20px; transform: translate(-10px, -10px); box-shadow: 0 0 0 3px #fff; }
 .spm-vtx.ko { background: #ff8f7f; }
 .spm-mid { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,224,138,.45); border: 2px solid rgba(0,0,0,.7); transform: translate(-6px, -6px); cursor: copy; box-sizing: border-box; }
-.spm-clu { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 10px; font: 700 10px/1 Tahoma, sans-serif; color: #000; border: 2px solid #000; transform: translate(-50%, -50%); cursor: pointer; box-sizing: border-box; }
+.spm-clu { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: var(--r-m); font: 700 10px/1 Tahoma, sans-serif; color: #000; border: 2px solid #000; transform: translate(-50%, -50%); cursor: pointer; box-sizing: border-box; }
 .spm-clu.pas { background: rgba(20,20,20,.75) !important; color: #fff; }
 #spmMap.drawing { cursor: crosshair; }
 #spmMap .leaflet-interactive { cursor: pointer; }

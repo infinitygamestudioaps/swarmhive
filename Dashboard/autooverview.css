@@ -19,7 +19,7 @@
 .au-row { padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .08); min-width: 0; }
 .au-row:first-of-type { border-top: 0; }
 .au-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.au-pill { font-size: 11px; }
+.au-pill { font-size: max(11px, var(--fs-floor, 0px)); }
 .au-title { font-size: 1.02em; }
 .au-tag { font-size: var(--fs-mini, 12px); }
 .au-what { margin-top: 3px; line-height: 1.35; overflow-wrap: anywhere; }

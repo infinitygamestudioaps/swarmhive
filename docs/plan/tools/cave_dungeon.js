@@ -18,6 +18,10 @@ const rd = (f) => JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, ''));
 const CAVES = [
   { key: 'devils_isle_caves', name: "Devil's Isle Caves (Zaken's pirates)", town: 'Heine', box: [34000, 60000, 190000, 226000], below: -2300,
     openBelow: 0, splits: [-3300], floorNames: ['Lower caves (Krantz, Kenishee)', 'Upper caves (pirate tunnels)'], seedBosses: ["Zaken's Chief Mate Tillion", 'Magus Kenishee', "Zaken's Butcher Krantz"], seeds: [[50984, 206200, -4000]],
+    // DEVILROOMS-2026-12-10 (WORKPLAN P2.1 / P2.3): the way in = docs/plan/tools/devil_entry.js (teleports_h5 "Giran -> Devil Isle" + gk_live/Clarissa.json);
+    // a rebuild keeps it (run devil_entry.js again after this tool, it writes the full gatekeeperRoute / entrance / floors[].enter)
+    floorEnter: { how: 'walk', from: [43408, 206881, -3752], npc: null, landing: null, note: "Walk in from the Giran gatekeeper landing (Devil's Isle)." },
+    extra: { entrance: { x: 43408, y: 206881, z: -3752, desc: "Giran gatekeeper Clarissa \"Devil's Isle\" landing in the lower caves (Zaken's Butcher Krantz hall)." } },
     notes: 'Underground caves of Devil\'s Isle (Zaken\'s pirates). The island surface is ~2,500-3,000 above. Generated from the geodata + datapack spawns (cave_dungeon.js, 2026-10-14).' },
   // FORGOTTEN TEMPLE (tester Vykaax 2026-10-27: "Dungeon mapping for Forgotten Temple"): the sunken temple south-west of the Gludin gatekeeper
   // landing (client zone 28/152 "Forgotten Temple", region 18_23, z -3760..-5632). Walk-in: Gludin gatekeeper Richlin "Forgotten Temple" (2000)

@@ -46,7 +46,7 @@
         <label><input type="radio" name="rtOrder" value="next" ${c.order !== 'random' ? 'checked' : ''}> Alternately</label><label><input type="radio" name="rtOrder" value="random" ${c.order === 'random' ? 'checked' : ''}> Randomly</label></div>
       <div class="rt-row"><label>Move on after <input type="number" id="rtEvery" min="0" value="${c.everyMin}"> min</label><label>after <input type="number" id="rtNoMobs" min="0" value="${c.noMobsMin}"> min without a kill</label>
         <label>after <input type="number" id="rtDeaths" min="0" value="${c.afterDeaths}"> death(s)</label><label><input type="checkbox" id="rtLvl" ${c.levelOut ? 'checked' : ''}> when the team outgrows the spot</label></div>
-      <div class="muted" style="font-size:12px">0 = that condition is off. It never moves in the middle of a fight; the next spot fits the team's level when one does.</div>
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">0 = that condition is off. It never moves in the middle of a fight; the next spot fits the team's level when one does.</div>
       <div><b>Spots (${c.spots.length})</b> <span class="muted">in this order</span></div>
       <div class="rt-sel">${c.spots.map((n, i) => `<span class="rt-chip">${i + 1}. ${h(n)} <a href="#" data-rtdel="${i}">✕</a></span>`).join('') || '<span class="muted">none yet - tick at least 2 below</span>'}</div>
       <div class="rt-row"><input id="rtQ" placeholder="search zones (e.g. Exper, Ant Nest)" value="${h(S.q)}" style="flex:1 1 200px;min-width:0;font-size:16px"></div>

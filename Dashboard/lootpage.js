@@ -36,8 +36,8 @@
       .lootp .lp-tile{background:rgba(0,0,0,.28);border:1px solid rgba(201,162,58,.35);border-radius:8px;padding:10px 10px 8px;display:flex;gap:8px;align-items:center;min-width:0}
       .lootp .lp-tile img{width:32px;height:32px;flex:none}
       .lootp .lp-tile b{display:block;font-size:20px;line-height:1.1;color:#f2d98a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .lootp .lp-tile span{font-size:12px;opacity:.75}
-      .lootp .lp-g{display:inline-block;min-width:22px;padding:1px 6px;border-radius:4px;color:#fff;font-size:11px;font-weight:700;text-align:center;vertical-align:middle}
+      .lootp .lp-tile span{font-size:max(12px, var(--fs-floor, 0px));opacity:.75}
+      .lootp .lp-g{display:inline-block;min-width:22px;padding:1px 6px;border-radius:4px;color:#fff;font-size:max(11px, var(--fs-floor, 0px));font-weight:700;text-align:center;vertical-align:middle}
       .lootp .lp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
       .lootp .lp-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:2px 10px;border-radius:18px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;cursor:pointer;font-size:13px}
       .lootp .lp-chip.on{border-color:#e7c35a;box-shadow:0 0 0 1px #e7c35a inset}
@@ -47,7 +47,7 @@
       .lootp .lp-ptn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
       .lootp .lp-bar{height:10px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
       .lootp .lp-bar i{display:block;height:100%;background:linear-gradient(90deg,#8c6a1f,#e7c35a)}
-      .lootp .lp-ptv{font-size:12px;opacity:.85;white-space:nowrap}
+      .lootp .lp-ptv{font-size:max(12px, var(--fs-floor, 0px));opacity:.85;white-space:nowrap}
       .lootp .lp-views{display:flex;gap:0;margin:10px 0 6px;border:1px solid rgba(201,162,58,.45);border-radius:8px;overflow:hidden;width:max-content;max-width:100%}
       .lootp .lp-views button{min-height:40px;padding:0 16px;background:rgba(0,0,0,.25);color:inherit;border:0;cursor:pointer;font-size:14px}
       .lootp .lp-views button.on{background:rgba(201,162,58,.28);color:#f2d98a;font-weight:700}
@@ -56,16 +56,16 @@
       .lootp .lp-card img{width:40px;height:40px}
       .lootp .lp-card.gr-top{border-color:rgba(231,195,90,.55)}
       .lootp .lp-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
-      .lootp .lp-sub{font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .lootp .lp-sub{font-size:max(12px, var(--fs-floor, 0px));opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .lootp .lp-cnt{text-align:right;white-space:nowrap}
       .lootp .lp-cnt b{display:block;font-size:17px;color:#f2d98a}
-      .lootp .lp-cnt span{font-size:12px;opacity:.75}
+      .lootp .lp-cnt span{font-size:max(12px, var(--fs-floor, 0px));opacity:.75}
       .lootp .lp-list{display:flex;flex-direction:column}
       .lootp .lp-it{display:grid;grid-template-columns:48px 32px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid rgba(255,255,255,.07);min-height:44px}
       .lootp .lp-it img{width:32px;height:32px}
-      .lootp .lp-t{font-size:12px;opacity:.75;line-height:1.2}
-      .lootp .lp-r{text-align:right;font-size:12px;white-space:nowrap}
-      .lootp .lp-spoil{font-size:11px;padding:0 5px;border:1px solid #c9a23a;border-radius:4px;color:#c9a23a;margin-left:4px}
+      .lootp .lp-t{font-size:max(12px, var(--fs-floor, 0px));opacity:.75;line-height:1.2}
+      .lootp .lp-r{text-align:right;font-size:max(12px, var(--fs-floor, 0px));white-space:nowrap}
+      .lootp .lp-spoil{font-size:max(11px, var(--fs-floor, 0px));padding:0 5px;border:1px solid #c9a23a;border-radius:4px;color:#c9a23a;margin-left:4px}
       .lootp details.lp-more summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px}
       .lootp .lp-h3{margin:12px 0 4px;font-size:14px;color:#e7c35a}
       .lootp .lp-empty{padding:18px 6px;opacity:.85}

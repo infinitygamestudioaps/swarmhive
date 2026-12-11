@@ -13,10 +13,10 @@
 .caov .casub { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 .catgl { min-width: 56px; min-height: 34px; font-weight: 700; white-space: nowrap; padding: 4px 6px; }
 .catgl.on { color: #eaffd8 !important; background: #3d6b2a !important; border-color: #8fc46a !important; }
-.catgl.fixed { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 4px; font-size: var(--fs-cap, 12px); opacity: .75; }
+.catgl.fixed { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-cap, 12px); opacity: .75; }
 .calbl { font-size: var(--fs-cap, 12px); }
 .caov .cafoot { margin-top: 8px; font-size: var(--fs-cap, 12px); }
-details.casec { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; padding: 0 8px; min-width: 0; }
+details.casec { border: 1px solid var(--line); border-radius: var(--r-m); margin: 8px 0; padding: 0 8px; min-width: 0; }
 details.casec > summary { cursor: pointer; padding: 10px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; list-style: revert; }
 details.casec > summary .catitle { font-weight: 700; color: var(--gold, #d4af37); }
 details.casec[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 6px; }

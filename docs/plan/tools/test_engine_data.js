@@ -372,7 +372,10 @@ async function main() {
         raidNeverRefuse: () => false,   // RAIDNEVER-2026-11-22: engage asks it first (no raid monster here)
       };
       sb.snapMobs = () => [zero, good].map(d => Object.assign({}, d, { ref: Object.assign({}, d) }));
-      vm.createContext(sb); vm.runInContext(ht + '\n' + eg + '\n' + (kc || ''), sb);
+      // MOBLOW-2026-12-11: huntTarget's low-level skip = the real MOBLOW-PURE block with the default setting
+      const mlA = SWARM_SRC.indexOf('// MOBLOW-PURE-BEGIN'), mlB = SWARM_SRC.indexOf('// MOBLOW-PURE-END');
+      sb.mobLowBelow = () => 8;
+      vm.createContext(sb); vm.runInContext(ht + '\n' + eg + '\n' + (kc || '') + '\n' + (mlA > 0 ? SWARM_SRC.slice(mlA, mlB) : ''), sb);
       const t = sb.huntTarget(0, 0, 3000);
       ok(t && t.objId === 2, `huntTarget skips the 0 % HP monster engage would refuse (picked ${t && t.Name})`);
       // engage refuses a 0 % mob: it is put aside for a while so the loop does not pick it again and again

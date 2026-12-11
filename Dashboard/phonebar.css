@@ -1,0 +1,44 @@
+/* PHONEBAR-2026-12-10 (pages.md DESIGN2026 D2 PHONEFIRST): the phone bottom bar + the "All pages" sheet, in the game skin
+   (Windows_DF_Large_Bg frame, Button_DF buttons from index.html). Shown only at 760 px and narrower; the desktop keeps the tab grid. */
+#phoneBar, #phoneMore { display: none; }
+@media (max-width: 760px) {
+  #tabs { display: none !important; }
+  body { padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  #phoneBar {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 900;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 8px solid transparent; border-image: url('/icons/L2UI_CT1/Windows_DF_Large_Bg.png') 22 fill / 8px 0 0 0 stretch;
+    background: rgba(10, 14, 15, .97); background-clip: padding-box;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, .6);
+  }
+  #phoneBar button {
+    flex-direction: column; gap: 2px; min-height: 52px; padding: 2px 0; white-space: nowrap;
+    font-size: 12px; letter-spacing: 0; line-height: 1.1;
+  }
+  #phoneBar button .gi { width: 22px; height: 22px; }
+  #phoneBar button.on { color: var(--gold); }
+  #phoneBar button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #phoneMore:not([hidden]) {
+    display: flex; align-items: flex-end; position: fixed; inset: 0; z-index: 950;
+    background: rgba(0, 0, 0, .6);
+  }
+  #phoneMore .pm-box {
+    width: 100%; max-height: calc(82vh - env(safe-area-inset-bottom, 0px)); overflow: auto; overscroll-behavior: contain;
+    padding: 8px 10px calc(74px + env(safe-area-inset-bottom, 0px));
+    border: 12px solid transparent; border-bottom: 0; border-image: url('/icons/L2UI_CT1/Windows_DF_Large_Bg.png') 22 fill / 12px 12px 0 12px stretch;
+    background: var(--win); background-clip: padding-box;
+  }
+  #phoneMore .pm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--gold); font-size: 16px; }
+  #phoneMore .pm-head button { min-height: 44px; }
+  #phoneMore .pm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  #phoneMore .pm-grid button { justify-content: flex-start; min-height: 48px; font-size: 15px; white-space: normal; text-align: left; padding: 4px 10px; }
+  #phoneMore .pm-grid button .gi { width: 22px; height: 22px; flex: none; }
+  #phoneMore .pm-gh { grid-column: 1 / -1; margin: 10px 2px 0; color: var(--gold); font-size: 15px; font-weight: 700; }   /* NAVGROUPS (D4) */
+  #phoneMore .pm-gh:first-child { margin-top: 0; }
+  html.pm-lock, html.pm-lock body { overflow: hidden; }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  #phoneMore:not([hidden]) .pm-box { animation: pmUp .22s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes pmUp { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+}

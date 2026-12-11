@@ -140,7 +140,10 @@ async function startServer(env) {
   ok('A: 5 s (below 20) is refused right away and blocks Save', await waitFor(`document.querySelector('#psBody input[data-psin="routes.mtLeaveSec"]').hasAttribute('aria-invalid') && document.querySelector('[data-psact="save"]').disabled`, 3000));
   await setVal('#psBody input[data-psin="routes.mtLeaveSec"]', '150', 'input');
   await openSec('daily'); const k0 = await swState('daily.kamaloka'); await click('#psBody [data-psw="daily.kamaloka"]');
-  const ss0 = await swState('ss.enrolled'); await click('#psBody [data-psw="ss.enrolled"]');
+  const ss0 = await swState('ss.enrolled'), ssLocked = await ev(`(() => { const e = document.querySelector('#psBody [data-psw="ss.enrolled"]'); return !!(e && (e.disabled || e.getAttribute('aria-disabled') === 'true')); })()`);
+  const ssEvery = JSON.parse(A0.SWARM_SEVENSIGNS_FILE || '{}').everyone !== false;   // SEVENWHY-2026-12-10: the owner's DAWNALL rule (no "everyone": false = everyone)
+  ok('A: Seven Signs switch: with the "everyone signs up" rule it shows On + locked and names the rule, else a normal party switch', ssEvery ? (ss0 === 'true' && ssLocked && await ev(`/everyone signs up/.test(document.getElementById('psBody').textContent)`)) : !ssLocked, `every=${ssEvery} state=${ss0} locked=${ssLocked}`);
+  if (!ssLocked) await click('#psBody [data-psw="ss.enrolled"]');
   const hasClan = await ev(`!!document.querySelector('#psBody [data-psw="clan.invite"]')`);
   let ci0 = null; if (hasClan) { await openSec('clan'); ci0 = await swState('clan.invite'); await click('#psBody [data-psw="clan.invite"]'); }
   ok('A: the bar lists the unsaved sections', await waitFor(`/Unsaved changes/.test(document.getElementById('psBar').textContent) && !document.querySelector('[data-psact="save"]').disabled`, 3000), await barText());
@@ -174,7 +177,7 @@ async function startServer(env) {
   const dNow = fileA('SWARM_DAILY_FILE');
   ok(`A: daily_enabled.json: ${L}.kamaloka = ${k0 !== 'true'}`, dNow && dNow[L] && dNow[L].kamaloka === (k0 !== 'true'), JSON.stringify(dNow && dNow[L]));
   const sNow = fileA('SWARM_SEVENSIGNS_FILE');
-  ok(`A: seven_signs.json: ${L} ${ss0 === 'true' ? 'removed from' : 'added to'} parties, nothing else`, (sNow.parties || []).includes(L) === (ss0 !== 'true') && same(Object.assign({}, sNow, { parties: null }), Object.assign({}, JSON.parse(A0.SWARM_SEVENSIGNS_FILE), { parties: null })), JSON.stringify(sNow.parties));
+  ok(`A: seven_signs.json: ${ssLocked ? 'unchanged (locked by the everyone rule)' : L + (ss0 === 'true' ? ' removed from' : ' added to') + ' parties, nothing else'}`, ssLocked ? same(sNow, JSON.parse(A0.SWARM_SEVENSIGNS_FILE)) : (sNow.parties || []).includes(L) === (ss0 !== 'true') && same(Object.assign({}, sNow, { parties: null }), Object.assign({}, JSON.parse(A0.SWARM_SEVENSIGNS_FILE), { parties: null })), JSON.stringify(sNow.parties));
   if (hasClan) { const cNow = fileA('SWARM_CLANQUESTS_FILE'); ok(`A: clan_quests.json: ${L} ${ci0 === 'true' ? 'out of' : 'in'} clan.inviteParties, nothing else`, ((cNow.clan || {}).inviteParties || []).includes(L) === (ci0 !== 'true') && same(Object.assign({}, cNow, { clan: Object.assign({}, cNow.clan, { inviteParties: null }) }), Object.assign({}, JSON.parse(A0.SWARM_CLANQUESTS_FILE), { clan: Object.assign({}, JSON.parse(A0.SWARM_CLANQUESTS_FILE).clan, { inviteParties: null }) }))); }
   else ok('A: no clan section (no clan in the clan file)', true);
   ok('A: run_state.json was not touched (Start / Stop are not part of Save)', rd(A.SWARM_RUNSTATE_FILE) === A0.SWARM_RUNSTATE_FILE);
@@ -352,11 +355,12 @@ async function startServer(env) {
   await phone(); await ev(`localStorage.setItem('swarm.uimode', 'simple')`);
   await cdp('Page.navigate', { url: BASE + '#/parties' });
   await waitFor(`document.querySelectorAll('#tab-parties [data-psopen]').length > 0 && !!window.PartySettings`, 25000);
-  const OFFS = ['money.on', 'money.receive', 'gear.party', 'storage.party.auto', 'daily.kamaloka', 'ss.enrolled', 'supplies.party.supplyWatch', 'supplies.party.sell', 'supplies.party.dyes', 'loot.on'];   // party_auto.json / loot_rules.json missing = OFF
+  const OFFS = ['money.on', 'money.receive', 'gear.party', 'storage.party.auto', 'daily.kamaloka', 'supplies.party.supplyWatch', 'supplies.party.sell', 'supplies.party.dyes', 'loot.on'];   // party_auto.json / loot_rules.json missing = OFF
   for (const who of [L, 'Zzunknownparty']) {
     await ev(`window.PartySettings.open(${JSON.stringify(who)})`);
     await waitFor(`!!window.PartySettings._state.W && window.PartySettings._state.leader === ${JSON.stringify(who)}`, 15000); await sleep(200);
     const st = {}; for (const p of OFFS) st[p] = await swState(p);
+    ok(`B: ${who === L ? L : 'unknown party'}: Seven Signs = On + locked on a fresh install (DAWNALL: seven_signs.json without "everyone": false = every character signs up; SEVENWHY)`, (await swState('ss.enrolled')) === 'true');
     const ci = await swState('clan.invite');   // the clan exists in the game (the bots' clan report): its invite switch must be off
     const run = await ev(`document.querySelector('#psBody [data-pssec="run"] .ps-sum').textContent`);
     const tm = await ev(`(window.PartySettings._state.W.tactics || {}).mode`);

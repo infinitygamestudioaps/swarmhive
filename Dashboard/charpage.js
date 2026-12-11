@@ -51,7 +51,7 @@
           <div class="cp-legend">${legend()}</div></div>
         ${BOX('gear', 'Equipment', UI.shield)}
         ${BOX('frenzy', 'Frenzy kit (HP swap)', UI.sword)}
-        <div class="box cp-box cp-inv" data-cpsec="inv"><h3>${GI(UI.inv, 'sm')}<span>Inventory</span><span class="cp-cnt" id="cpInvN"></span><a class="cp-allwh" href="#/items/${encodeURIComponent(CP.name)}" title="Bag, private warehouse and clan warehouse side by side (Items tab)" style="margin-left:auto;font-size:12px;font-weight:normal">Bag + warehouses →</a></h3><!-- ONETAB-2026-10-24 (public tester Mr.P: inventory / private / clan warehouse from one tab) -->
+        <div class="box cp-box cp-inv" data-cpsec="inv"><h3>${GI(UI.inv, 'sm')}<span>Inventory</span><span class="cp-cnt" id="cpInvN"></span><a class="cp-allwh" href="#/items/${encodeURIComponent(CP.name)}" title="Bag, private warehouse and clan warehouse side by side (Items tab)" style="margin-left:auto;font-size:max(12px, var(--fs-floor, 0px));font-weight:normal">Bag + warehouses →</a></h3><!-- ONETAB-2026-10-24 (public tester Mr.P: inventory / private / clan warehouse from one tab) -->
           <div class="cp-invbar"><div class="cp-seg" role="tablist">${[['all', 'All'], ['use', 'Use'], ['gear', 'Gear'], ['mats', 'Materials'], ['quest', 'Quest']].map(([k, t]) => `<button data-cpinvf="${k}" class="${k === 'all' ? 'on' : ''}">${t}</button>`).join('')}</div>
             <input id="cpInvQ" type="search" placeholder="find…" aria-label="find an item"><button type="button" id="cpJunkBtn" class="uk-btn cp-junkbtn" data-cpjunk="mode" aria-pressed="false" title="Tap items to mark or unmark them as junk to sell">Mark junk</button><button type="button" id="cpCryBtn" class="uk-btn cp-crybtn" data-cpcry="mode" hidden>Crystallize</button></div>
           <div class="cp-junkhint muted" id="cpJunkHint" hidden>Tap an item to mark it as junk (crossed out = sold at the next shop visit). Tap again to keep it. Press Done when finished.</div>
@@ -298,7 +298,9 @@
       ${castBlock(c)}${tgt}${agg}${last}
       <div class="cp-quick" role="group" aria-label="direct orders">${quickButtons(c)}</div>
       ${notes ? `<details class="cp-notes"><summary>last notes</summary>${notes}</details>` : ''}${ageTxt}`);
-    $id('cpAge').textContent = c.ageSec != null ? (c.ageSec <= 3 ? 'live' : 'reported ' + Math.round(c.ageSec) + ' s ago') : '';
+    // HUMANAGE-2026-12-10 (pages.md DESIGN2026 D4, critique F11: "reported 1126461 s ago"): seconds -> s / min / h / days
+    const hAge = (s) => { s = Math.max(0, Math.round(s)); return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' days'; };
+    $id('cpAge').textContent = c.ageSec != null ? (c.ageSec <= 3 ? 'live' : 'reported ' + hAge(c.ageSec) + ' ago') : '';
     $id('cpAge').className = 'cp-age ' + (live(c) ? 'ok' : 'bad');
     anim();
   }
@@ -1288,7 +1290,8 @@
 // the override word is allowed without a dashboard restart and only the named character acts (the catalog's "!state ..." works after the restart).
 window.StateCtl = (() => {
   'use strict';
-  const E = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const E = (s) => { s = String(s == null ? '' : s); if (typeof decEnt === 'function') s = decEnt(s);   // ENTDECODE-2026-12-10 (D4): NPC text entities first (index.html decEnt)
+    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); };
   const OPEN = {};   // party card: which State sections are open (the card is re-rendered every few seconds)
   const ICON = { dead: 'dead', escape: 'run', control: 'star', order: 'menuAction', queued: 'menuAction', handover: 'trade', handin: 'trade', supply: 'inv', regroup: 'party',
     rescue: 'res', teamwalk: 'map', routewalk: 'map', routesm: 'map', raid: 'raid', autolevel: 'sword', trade: 'trade', buffturn: 'buff', crystallize: 'inv', hunttimer: 'target',

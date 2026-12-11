@@ -983,6 +983,8 @@ function accounts(states) {
   } catch (e) { }
   const byName = {};
   states.forEach(s => { byName[s.name] = s; });
+  // ACCREMOVE-2026-12-10: which logins Hive runs (swarm.config.json enabled !== false); a removed one shows Add back instead of Remove
+  const off = new Set(); try { const c = SC.reload(); ((c && c.accounts) || []).forEach(a => { if (a && a.enabled === false) off.add(String(a.login || '').toLowerCase()); }); } catch (e) { }
   return fs.readdirSync(SETTINGS).filter(f => f.endsWith('.xml') && !/^(settings|mylogin1)\.xml$/i.test(f)).map(f => {
     let xml = '';
     try { xml = FSC.readText(path.join(SETTINGS, f)); } catch (e) { }   // DASHPERF: 70 XML files per /api/state -> read only when changed
@@ -990,7 +992,7 @@ function accounts(states) {
     const ch = tag('SelectedCharacter');
     const st = byName[ch];
     return { file: f, login: tag('Name'), character: ch, autostart: auto.has(f.toLowerCase()),
-      online: !!(st && st.ageSec < 30), level: st ? st.level : null, cls: st ? st.cls : null };
+      online: !!(st && st.ageSec < 30), level: st ? st.level : null, cls: st ? st.cls : null, inHive: !off.has(tag('Name').toLowerCase()) };
   });
 }
 
@@ -1859,7 +1861,7 @@ setInterval(async () => {
 let geoSvc = null;
 function startGeoService() {
   try {
-    geoSvc = require('child_process').fork(path.join(PLAN, 'tools', 'geopath_service.js'), [], { stdio: 'ignore' });
+    geoSvc = require('child_process').fork(path.join(PLAN, 'tools', 'geopath_service.js'), [], { stdio: 'ignore', windowsHide: true });
     geoSvc.on('exit', () => { geoSvc = null; setTimeout(startGeoService, 5000); });
   } catch (e) { setTimeout(startGeoService, 30000); }
 }
@@ -1869,7 +1871,7 @@ startGeoService();
 let dataSvc = null;
 function startDataService() {
   try {
-    dataSvc = require('child_process').fork(path.join(__dirname, 'dataservice.js'), [], { stdio: 'ignore' });
+    dataSvc = require('child_process').fork(path.join(__dirname, 'dataservice.js'), [], { stdio: 'ignore', windowsHide: true });
     dataSvc.on('exit', (code) => { dataSvc = null; setTimeout(startDataService, code === 2 ? 60000 : 5000); });
   } catch (e) { setTimeout(startDataService, 30000); }
 }
@@ -1896,7 +1898,7 @@ startDataService();
 let brainSvc = null;
 function startBrain() {
   try {
-    brainSvc = require('child_process').fork(path.join(__dirname, 'brain.js'), [], { stdio: 'ignore' });
+    brainSvc = require('child_process').fork(path.join(__dirname, 'brain.js'), [], { stdio: 'ignore', windowsHide: true });
     brainSvc.on('exit', (code) => { brainSvc = null; setTimeout(startBrain, code === 2 ? 60000 : 5000); });
   } catch (e) { setTimeout(startBrain, 30000); }
 }
@@ -2640,6 +2642,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/liveparty.js' || url.pathname === '/liveparty.css' ||
         url.pathname === '/activity.js' || url.pathname === '/partystatus.js' || url.pathname === '/partystatus.css' ||   // PARTY STATUS 2026-10-09: shared activity line + Parties tab banner
         url.pathname === '/levelEta.js' ||
+        url.pathname === '/partyhealth.js' ||   // TRUSTSTATUS-2026-12-10 (pages.md D1): one health state per party (public, no secrets)
+        url.pathname === '/navgroups.js' ||   // NAVGROUPS-2026-12-10 (pages.md D4): the 6 tab groups (public, no secrets)
+        url.pathname === '/pagehelp.js' ||    // PAGEHELP-2026-12-10 (pages.md D4): the "? About this page" button (public, no secrets)
+        url.pathname === '/phonebar.js' || url.pathname === '/phonebar.css' ||   // PHONEBAR-2026-12-10 (pages.md D2): phone bottom bar + All pages sheet (public, no secrets)
         url.pathname === '/mapfloors.js' || url.pathname === '/clansquads.js' ||
         url.pathname === '/clanplus.js' || url.pathname === '/clanplus.css' ||   // CLANPLUS-2026-10-30: Clan tab skills you pick / reputation / permissions (public, no secrets)   // CLANSQUADS 2026-10-25: Clan tab squads / ranks / academy (public, no secrets)
         url.pathname === '/charfind.js' || url.pathname === '/charfind.css' ||   // CHARACTER FINDER 2026-10-14: header search for a character (public, no secrets)   // MAP FLOORS 2026-10-13: shared same-floor rule of every map (public, no secrets)
@@ -2787,6 +2793,9 @@ http.createServer(async (req, res) => {
     // ADD ACCOUNT 2026-10-12 (Dashboard/addaccount_api.js): /addaccount.js|css (public) + GET/POST /api/addaccount (key checked inside):
     // Accounts tab "+ Add account" -> Settings/<Login>.xml via new_account.ps1 (password only in the child's env), swarm.config.json, start_extra.txt
     if (await require('./addaccount_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, ROOT, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, allowed, json, send, mcpCall })) return;
+    // ACCREMOVE-2026-12-10 (WORKPLAN P4.4): Remove from Hive / Add back on the Accounts page (Dashboard/accountremove_api.js)
+    { const ar = optRequire('./accountremove_api'); if (ar && await ar.handle(req, res, url, { ROOT, LOGS, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, allowed, json, send, mcpCall, reloadCfg: () => SC.reload() })) return; }
+    { const ph = optRequire('./pagehelp_api'); if (ph && await ph.handle(req, res, url, { ROOT, json })) return; }   // PAGEHELP-2026-12-10 (pages.md D4): "? About this page" text from pages.md
     if (optRequire('./academy_api') && await optRequire('./academy_api').handle(req, res, url, ACADEMY_CTX())) return;   // ACADEMY-2026-10-21: GET/POST /api/academy
     // SOUL STAGE PLAN 2026-10-12 (Dashboard/soulplan_api.js, READ-ONLY): /soullogic.js|soulplan.js|css (public) + GET /api/soulstageplan (key checked inside)
     if (await require('./soulplan_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, allowed, json, send })) return;
@@ -3291,6 +3300,9 @@ http.createServer(async (req, res) => {
     // read live by swarm.js (ROOM POLYS PATCH: manualSpot in pickSpot). GET -> the file + every choice (custom zones, datapack spots, room
     // dungeons) + who holds what now (Logs/spot_claims.json: our parties' claims and the spots they saw occupied by other players).
     const PSFILE = path.join(DATA, 'party_spots.json');
+    // NESTMISSING-2026-12-10 (Vykaax: "no Stakato Nest dungeon? Seems to be totally missing"): High Five cave dungeons that have no room map
+    // (dungeon_rooms.json) but are hunted as a field region of geodata areas (field_areas.json); the picker lists them under Dungeons as well
+    const CAVE_REGIONS = new Set(['stakato-nest', 'elven-ruins']);
     if (url.pathname === '/api/partyspot' && req.method === 'GET') {
       const zones = (readJson(path.join(DATA, 'custom_zones.json'), []) || []).filter(z => z && z.name).map(z => ({ name: z.name, levelMin: z.levelMin, levelMax: z.levelMax,
         kind: z.rooms ? 'rooms' : z.dungeon ? 'dungeon' : (z.poly ? 'drawn area' : 'outdoor'), rooms: z.rooms || null, dungeon: z.dungeon || null, enabled: z.enabled !== false,
@@ -3304,7 +3316,8 @@ http.createServer(async (req, res) => {
       const occupied = []; Object.entries((cl._occupied && typeof cl._occupied === 'object') ? cl._occupied : {}).forEach(([team, list]) => (Array.isArray(list) ? list : []).forEach(o => { if (o && +o.until > Date.now()) occupied.push({ key: o.key, name: o.name, by: o.by, seenBy: team, min: Math.round((+o.until - Date.now()) / 60000) }); }));
       // FIELD AREAS (user 2026-10-08 22:45): outdoor hunting grounds split into geodata areas (Scripts/data/field_areas.json, docs/plan/tools/field_areas.js)
       const regions = ((fieldAreasData() || {}).regions || []).map(R => ({ id: R.id, name: R.name, kind: R.kind, levelRange: R.levelRange, areas: (R.areas || []).length,
-        reachable: (R.areas || []).filter(a => a.reachable).length, landing: (R.landings && R.landings[0] && R.landings[0].desc) || '', center: R.center, bbox: R.bbox || null }));
+        reachable: (R.areas || []).filter(a => a.reachable).length, landing: (R.landings && R.landings[0] && R.landings[0].desc) || '', center: R.center, bbox: R.bbox || null,
+        cave: CAVE_REGIONS.has(R.id) }));   // NESTMISSING-2026-12-10: a cave dungeon that only exists as a field region is listed under Dungeons too
       return json(res, 200, { spots: readJson(PSFILE, {}), options: { zones, datapack, dungeons, regions }, claims: claims.map(c => Object.assign(c, { area: (cl[c.key] || {}).area || null })), occupied });
     }
     if (url.pathname === '/api/partyspot' && req.method === 'POST') {
@@ -3440,6 +3453,7 @@ http.createServer(async (req, res) => {
       { const v = get('spotEmptySec'); if (v !== undefined && v !== null && v !== '' && Number(v) > 0) t.spotEmptySec = Math.round(clamp(v, 10, 600, 150)); }
       // SOLOESC-2026-10-28 (Hero: "can we have escaping as an option?"): a solo character escapes from a fight that goes badly (default ON = the owner's 2026-10-08 rule)
       if (get('soloEscape') === false) t.soloEscape = false;
+      if (get('nextRoom') === false) t.nextRoom = false;   // NEXTROOMSW-2026-12-10 (owner, WORKPLAN P2.2): "Also use the room next to my picks" (default ON)
       if (get('drainKit') === false) t.drainKit = false;     // DRAINWAY-2026-10-30: default ON = not stored
       if (get('drainDuel') === false) t.drainDuel = false;
       ['maxAdds', 'expRange', 'hpAvgMin', 'noDeathMin', 'cooldownMin', 'helpHp'].forEach(k => { if (cur[k] !== undefined) t[k] = cur[k]; });   // expert fields: file only

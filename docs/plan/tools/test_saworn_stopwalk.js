@@ -18,7 +18,7 @@ t('an empty list says so (the weapon must be in the bag)', /list came back EMPTY
 // STOPWALK
 const sc = SRC.slice(SRC.indexOf("case '!stop':"), SRC.indexOf("case '!stop':") + 900);
 t('!stop bumps the stop generation and breaks the supply run\'s control hold', /state\.stopGen = \(state\.stopGen \|\| 0\) \+ 1;/.test(sc) && /regroupRun\.reason === 'supply'\) \{ control\.gen\+\+; \}/.test(sc));
-const gg = SRC.slice(SRC.indexOf('async function giranGo('), SRC.indexOf('async function giranGo(') + 4500);
+const gg = SRC.slice(SRC.indexOf('async function giranGo('), SRC.indexOf('async function giranGo(') + 7500);   // HIVENAV-2026-12-10: Hive's direct path walk comes first now
 t('every Giran route walk checks the stop at each point AND inside the leg (walkDirect abort)', /const stopped = \(\) => interrupted\(g0\) \|\| \(state\.stopGen \|\| 0\) !== s0;/.test(gg) && /await walkDirect\(p\[0\], p\[1\], p\[2\], 120, 25000, stopped, true\)/.test(gg) && /if \(stopped\(\)\) \{ try \{ Send\.StopMove\(\); \}/.test(gg));
 t('the supply run stops right after the grocer walk (no purchase after your Stop)', /await giranGo\('grocer'\);\s*if \(supStopped\('on the way to the grocer'\)\) return 'stopped';/.test(SRC));
 console.log(`saworn + stopwalk: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);

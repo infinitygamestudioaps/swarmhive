@@ -60,6 +60,11 @@ function aiScripts() {
       while ((m = single.exec(txt))) S.locs['@' + m[1]] = { x: +m[2], y: +m[3], z: +m[4], label: m[1] };
       Object.keys(S.locs).forEach(k => { const c = txt.match(new RegExp('static final int\\s+' + k + '\\s*=\\s*(\\d+)')); if (c) S.locs[c[1]] = S.locs[k]; });
       S.npcIds = [...new Set(S.npcIds)];
+      // MITHRILDEEP-2026-12-10: a script that shows a DIFFERENT first page per spawn ("if (npc.isInsideRadius(x, y, ...)) return \"N-02.htm\""):
+      // the Mithril Mines crystals (west entrance / deepest hall / middle) each have their own menu. pageAt = [{ x, y, file }]
+      S.pageAt = [];
+      const pa = /isInsideRadius\(\s*(-?\d+)\s*,\s*(-?\d+)[^)]*\)\s*\)\s*\{\s*return\s+"([^"]+\.htm)"/g;
+      while ((m = pa.exec(txt))) S.pageAt.push({ x: +m[1], y: +m[2], file: m[3] });
     } else S.pages[file] = txt;
   });
   return AI;
@@ -112,4 +117,16 @@ function buylists() {
   });
   return BL;
 }
-module.exports = { teleports, pageLinks, aiScripts, pagesFor, menuOf, buylists, htmlText };
+/** MITHRILDEEP-2026-12-10: menuOf for ONE spawn of the NPC at (x, y): when a script binds its first page to the spawn position (pageAt), only
+ *  that page and the pages it does not bind (sub pages) count; otherwise the same as menuOf(id). */
+function menuAt(id, x, y) {
+  const all = menuOf(id), ai = aiScripts();
+  const bind = Object.keys(ai).flatMap(scr => (ai[scr].pageAt || []).map(p => Object.assign({ script: scr }, p))).filter(p => ai[p.script].npcIds.includes(id) || p.file.startsWith(String(id)));
+  if (!bind.length || !isFinite(x) || !isFinite(y)) return all;
+  const mine = bind.filter(p => Math.hypot(p.x - x, p.y - y) <= 300).map(p => p.file), bound = new Set(bind.map(p => p.file));
+  if (!mine.length) return all;
+  const keep = (page) => { const f = String(page || '').split('/').pop(); return !bound.has(f) || mine.includes(f); };
+  const teleports = all.teleports.filter(t => keep(t.page));
+  return Object.assign({}, all, { teleports, links: [...new Set(teleports.map(t => t.text))], page: mine[0] });
+}
+module.exports = { teleports, pageLinks, aiScripts, pagesFor, menuOf, menuAt, buylists, htmlText };

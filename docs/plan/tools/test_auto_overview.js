@@ -92,6 +92,13 @@ coverage(CAT, swarm, IS_PUBLIC ? 'this install (public package)' : 'owner instal
   check(!!o && o.parties.every(p => p.items.length === CAT.ENTRIES.length), 'every party has one row per catalog entry');
   check(!!o && !o.parties.some(p => p.items.some(i => /could not be read/.test(i.why))), `no row failed to evaluate${o ? ' ' + o.parties.flatMap(p => p.items.filter(i => /could not be read/.test(i.why)).map(i => i.key + ': ' + i.why)).join('; ') : ''}`);
   const a = (k) => I('Alpha', k) || {}, g = (k) => I('Gamma', k) || {};
+  // DAWNALL (hunting.md, owner "keep it everyone"): the same data with "everyone": false = the old opt-in list counts again (Alpha's party not on it)
+  let oOpt = null;
+  { w(D, 'seven_signs.json', { parties: ['Gamma'], chars: [], contributeStones: true, gate: 'strict', everyone: false });
+    const sv = {}; ENV.forEach(k => { sv[k] = process.env[k]; delete process.env[k]; });
+    try { oOpt = API.overview(ctx); } catch (e) { console.log('   ' + e.stack); }
+    ENV.forEach(k => { if (sv[k] === undefined) delete process.env[k]; else process.env[k] = sv[k]; }); }
+  const aOpt = (k) => { const p = oOpt && oOpt.parties.find(x => x.leader === 'Alpha'); return (p && p.items.find(i => i.key === k)) || {}; };
   check(P('Alpha') && !P('Alpha').started && a('start').state === 'off' && /Off/.test(a('start').why), `stopped party: Start row OFF ("${a('start').why}")`);
   check(a('leveling').state === 'paused' && /is stopped — it runs once you press Start/.test(a('leveling').why), `stopped party: leveling waits for Start ("${a('leveling').why}")`);
   check(a('supplyWatch').state === 'off' && /\(off until you switch it on\)/.test(a('supplyWatch').why), `stopped party, nothing switched on: supply runs OFF (default) ("${a('supplyWatch').why}")`);
@@ -105,7 +112,10 @@ coverage(CAT, swarm, IS_PUBLIC ? 'this install (public package)' : 'owner instal
   check(g('kamaloka').state === 'on' && a('kamaloka').state === 'off', 'daily Kamaloka: ON for the party that switched it on, OFF for the other');
   const gate = SSL.partyGate({ state: { period: 'competition', checkedAt: Date.now() - 3600e3 }, members: [{ name: 'Gamma', rec: {} }, { name: 'Delta', rec: {} }], party: 'Gamma', kind: 'catacomb', optin: { parties: ['Gamma'] } });
   check(g('sevensigns').state === 'on' && g('sevensigns').now === 'Catacombs / necropolises: ' + gate.reason && /^Not signed up yet: Gamma, Delta/.test(gate.reason), `Seven Signs row: enrolled + the bot's sentence ("${g('sevensigns').now}")`);
-  check(a('sevensigns').state === 'off' && /^Catacombs \/ necropolises: Not open for Alpha, Beta: not signed up with the Lords of Dawn/.test(a('sevensigns').now), `not enrolled: "${a('sevensigns').now}"`);
+  // DAWNALL-2026-11-27: with no "everyone": false every character is enrolled, also a party missing from the list -> its row waits for Start
+  // and says the bot's own sentence (the competition-week sign-up at the Priest of Dawn)
+  check(a('sevensigns').state === 'paused' && a('sevensigns').own === true && /the whole party is enrolled/.test(a('sevensigns').why) && /^Catacombs \/ necropolises: Not signed up yet: Alpha, Beta — it is the competition week, so the leader takes them to the Priest of Dawn \(free\) first/.test(a('sevensigns').now), `DAWNALL: a party not on the list is enrolled anyway (stopped -> paused): "${a('sevensigns').why}" / "${a('sevensigns').now}"`);
+  check(aOpt('sevensigns').state === 'off' && /nobody of this party is enrolled/.test(aOpt('sevensigns').why) && /^Catacombs \/ necropolises: Not open for Alpha, Beta: not signed up with the Lords of Dawn/.test(aOpt('sevensigns').now), `"everyone": false + not on the list = not enrolled: "${aOpt('sevensigns').now}"`);
   check(['clanLevelUp', 'clanInvite'].every(k => a(k).state === 'paused' || a(k).state === 'off') && /clan leader's party \(Alpha\)/.test(a('clanInvite').why), `clan rows follow the clan leader's party ("${a('clanInvite').why}")`);
   check(o.parties.every(p => p.items.every(i => typeof i.why === 'string' && i.why.length > 5 && !/undefined|NaN|\[object/.test(i.why + i.now))), 'every row has a readable why (no undefined / NaN)');
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { }

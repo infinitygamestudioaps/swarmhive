@@ -28,7 +28,10 @@ t('XFERBRAIN: a refused promise = the normal window; "timed out" waits for the b
   t('DAWNWALK: three failed tries close 6 h, not the week', run({ v: 2, status: 'failed', tries: 3, at: T - 7 * 3600e3 }).tries === 1 && run({ v: 2, status: 'failed', tries: 3, at: T - 3600e3 }).tries === 3 && run({ v: 2, status: 'dusk', tries: 3, at: 1 }).tries === 3);
   t('DAWNWALK: by the streets, as an errand, with the plain walk as the fallback', /errandStart\('dawn'/.test(fn('dawnWalk')) && /townWalkToNpc\(/.test(fn('dawnWalk')) && /errandEnd\('dawn'\)/.test(fn('dawnWalk')) && /await dawnWalk\(p\)/.test(fn('dawnSignUp')));
   t('DAWNWALK: the page and the bot count the same tries', /tries: c\.tries \|\| 0/.test(rd('Dashboard', 'index.html')) && !/maxTries: 99/.test(rd('Dashboard', 'index.html')));
-  const D = JSON.parse(rd('Scripts', 'data', 'slim', 'dawn_priests.json').replace(/^﻿/, '')).filter(n => (n.roles || []).includes('priest of dawn'));
+  // PKGSLIM-2026-12-11: Scripts/data/slim is built at run time by Dashboard/dataservice.js (never shipped); without it swarm.js dawnPriestList()
+  // reads npc_atlas.json itself -> the test reads the same source the bot would use (the slim file = npc_atlas.json's 'priest of dawn' rows)
+  const slimF = path.join(ROOT, 'Scripts', 'data', 'slim', 'dawn_priests.json');
+  const D = (fs.existsSync(slimF) ? JSON.parse(rd('Scripts', 'data', 'slim', 'dawn_priests.json').replace(/^﻿/, '')) : (JSON.parse(rd('Scripts', 'data', 'npc_atlas.json').replace(/^﻿/, '')).npcs || [])).filter(n => (n.roles || []).includes('priest of dawn'));
   const dir = path.join(ROOT, 'Scripts', 'data', 'town_graph'), keys = new Set(); fs.readdirSync(dir).filter(f => /\.json$/.test(f)).forEach(f => { const o = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/^﻿/, '')); Object.keys((o && o.npcs) || {}).forEach(k => keys.add(k)); });
   const miss = D.filter(n => n.place && n.place.town && !keys.has(`${n.id}@${n.x},${n.y}`)).map(n => n.place.town); t('DAWNWALK: every town street graph knows its Priest of Dawn', D.length >= 10 && !miss.length, miss); }
 // ---- N05 SPOTLAND + PLANREACH
@@ -50,7 +53,7 @@ t('XFERBRAIN: a refused promise = the normal window; "timed out" waits for the b
   t('PLANREOPEN: academy plans only, most of the group must be here', /plan\.steps\.some\(s => s\.kind === 'academy'\)/.test(fn('planReopenNow')) && /levels\.length \* 2 < teamNames\(\)\.length \+ 1\) return false/.test(fn('planReopenNow'))); }
 // ---- N03 / N08 / N09 runner
 { const B = new Function('fundCollectorName', fn('crunBankTo') + '\nreturn crunBankTo;')(() => 'Collector');
-  t('RUNNERBANK: the bank, else the collector; adena only to the bank', B({ bank: 'Bank' }).name === 'Bank' && B({ bank: 'Bank' }).bank === true && B({ bank: '' }).name === 'Collector' && B({ bank: '' }).bank === false && /give = B\.bank \? Math\.max\(0, itemCount\(57\) - keepAdena\) : 0/.test(fn('crunServe')));
+  t('RUNNERBANK: the bank, else the collector; adena only to the bank', B({ bank: 'Bank' }).name === 'Bank' && B({ bank: 'Bank' }).bank === true && B({ bank: '' }).name === 'Collector' && B({ bank: '' }).bank === false && /give = B\.bank \? Math\.max\(0, itemCount\(57\) - keepAdena\) : 0/.test(fn('crunDeliver')) && /await crunDeliver\(S, c\.party\)/.test(fn('crunServe')));   // RUNNERREDELIVER-2026-12-10: the delivery moved into crunDeliver
   const cs = fn('crunServe');
   t('RUNNERREACH: a walk that did not arrive is never announced as "here"', cs.indexOf("could not reach ${c.party}") > 0 && cs.indexOf('off > RUNNER_REACH') < cs.indexOf("App.emit('swarm.runner.here'"));
   t('RUNNERREACH: a party never runs to a runner more than 4000 away (a far meeting excepted)', /if \(!d\.meet && isFinite\(d\.x\) && Math\.hypot\(num\(d\.x\) - Me\.X, num\(d\.y\) - Me\.Y\) > 4000\)/.test(SRC));

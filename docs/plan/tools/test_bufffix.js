@@ -70,6 +70,8 @@ const lineOf = (name) => { const m = new RegExp('^(async )?function ' + name + '
         const Opt = { _fa: true, get FollowAtk() { return this._fa; }, set FollowAtk(v) { this._fa = v; W.fa.push(v); } };
         const env = { state, CONFIG: { buffs: { attempts: 3, outOfCombatMaxMs: 45000, inCombatRetryMs: 60000, turnTimeoutMs: 150000, backoffMs: 300000, fightCycles: 4 } },
           now: () => W.t, sleep: async (ms) => { W.t += ms; }, Me: { IsDead: false }, IsInCombat: false, Options: Opt,
+          // BUFFLATE-2026-12-10 (combat.md): a turn only when the buff source is clickable (board / store / station); 'party' = no turn
+          rebuffTurnNow: () => scenario.turnUseful !== false, log: (m) => W.notes.push(m),
           needsBuff: () => true, longBuffCount: () => 3, buffSecondsLeft: () => 100, fmtTime: (s) => s + 's', note: (m) => W.notes.push(m),
           stopCombatG: () => { }, startCombatG: () => { W.startC++; }, DisableBot: () => { W.disabled++; }, EnableBot: () => { },
           bfHitMe: (ms) => scenario.hitAt(W.t, ms),
@@ -96,6 +98,11 @@ const lineOf = (name) => { const m = new RegExp('^(async )?function ' + name + '
       const sc3 = { hitAt: () => false, wait: async (W, st) => { W.t += 6000; st.buffTurnFight = W.t; return true; }, click: (W, st) => { st.buffFailInCombat = true; return false; } };
       const r3 = await runTurn(sc3);
       ok(r3.ok === false && r3.W.clicks <= 5 && r3.state.buffFails === 0 && r3.state.buffBackoffUntil > 0 && r3.state.buffBackoffUntil - r3.W.t <= 60000, `B2 duo, attacked again and again: it keeps fighting back, the turn ends as "in combat" -> retry in 60 s, no back-off (${r3.W.clicks} clicks)`);
+      // BUFFLATE-2026-12-10: the party's own buffers are the source -> no turn at all: no click, no fight stop, no failure, no back-off
+      const sc4 = { turnUseful: false, hitAt: () => false, wait: async (W) => { W.t += 3000; W.waited = true; return true; }, click: () => false };
+      const r4 = await runTurn(sc4);
+      ok(r4.ok === true && r4.W.clicks === 0 && !r4.W.waited && r4.state.buffTurn === false && r4.state.buffFails === 0 && r4.state.buffBackoffUntil === 0 && r4.W.fa.length === 0, 'B2 BUFFLATE: buffs from the party\'s own buffers -> the turn is skipped (no click, no wait, FollowAtk untouched, no failure / back-off)');
+      ok(/function rebuffTurnUseful\(src\) \{ return String\(src \|\| 'board'\) !== 'party'; \}/.test(src) && /function rebuffTurnNow\(\) \{ let src = 'board'; try \{ src = soBuffSource\(\); \}/.test(src), 'B2 BUFFLATE: rebuffTurnNow = the buff source is not the party\'s own buffers (board on an error)');
     }
     ok(/turnTimeoutMs: 150000/.test(src), 'B the leader queue gives a turn 150 s (it may wait 45 s for a clear moment)');
     ok(/A\.boardTries\+\+; if \(!inRaid\(\) && !await waitOutOfCombat\(15000, 2000\)\)/.test(src) && /if \(await waitOutOfCombat\(20000, 2000\)\) await buffSelf\('return trip/.test(src), 'B after a revive + on the return trip: wait out of combat before the board');

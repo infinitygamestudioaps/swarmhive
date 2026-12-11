@@ -9,6 +9,22 @@
 // Everything the shim does not know is recorded in host.missing (name -> count) instead of throwing, so one run lists the gaps.
 'use strict';
 const { makeViews, makeColl, skillReady, skillPublic } = require('./entities');
+// HIVENAV / HIVESIGHT / HIVEWALLS (2026-12-10, towns.md R6 + walls.md R17): Hive's navigation and sight, ported (docs/plan/tools/hivenav.js)
+let HIVENAV = null; const hiveNav = () => HIVENAV || (HIVENAV = require(require('path').resolve(__dirname, '..', '..', 'docs', 'plan', 'tools', 'hivenav.js')));
+/** WALLTARGET (Hive targeting.rs wall_hides, owner 2026-12-06: "selecting / hitting things through a wall is completely forbidden" + "also for
+ *  NPCs and everything else"): the name of what a Send.Action (select / talk / pick up) or Send.Attack on `id` would reach through a wall (no
+ *  line of sight on the geodata, Hive's exact eye-height rule), else null. me = { objId, X, Y, Z }; find(id) = { X, Y, Z, Name? } | null
+ *  (a creature or an item on the ground); unknown objects, myself and missing geodata pass (the server still refuses a real wall). */
+function wallTargetHides(me, id, find, los, walk) {
+  const o = Number(id); if (!o || !me || o === Number(me.objId)) return null;
+  const t = find(o); if (!t) return null;
+  const a = { x: Number(me.X), y: Number(me.Y), z: Number(me.Z) }, b = { x: Number(t.X), y: Number(t.Y), z: Number(t.Z) };
+  if (![a.x, a.y, a.z, b.x, b.y, b.z].every(Number.isFinite)) return null;
+  if (los(a, b)) return null;
+  // HILLSELECT-2026-12-11 (walls.md R17, owner): a select (Send.Action) of something hidden only by a hill I can walk straight over passes
+  if (walk) { try { if (walk(a, b)) return null; } catch (e) { } }
+  return t.Name ? String(t.Name) : '#' + o;
+}
 
 // ------------------------------------------------------------------ documented Send methods (docs/js-api/host-methods.txt, 3.8.5) + 3.8.6+ extras
 const SEND_DOC = new Set(('Action AddTradeItem AnswerTradeRequest Appearing Attack AuthGameGuard BroadcastBotMessage BroadcastHex BroadcastPacket BroadcastRaw CharSelected ' +
@@ -231,6 +247,7 @@ function createHost(o) {
   }
 
   // ---------------------------------------------------------------- Send: every method forwarded (unknown names logged, still forwarded)
+  const wallGate = { n: 0, at: 0 };                                   // WALLTARGET refusals (walls.md R17)
   const floodLast = {}, floodWin = { at: 0, n: 0 }; let floodKeys = 0, floodDrop = 0;   // ORDERFLOOD-2026-10-24
   const Send = new Proxy({}, {
     get(t, k) {
@@ -249,6 +266,17 @@ function createHost(o) {
           if (++floodWin.n > 8) { floodDrop++; return undefined; }
           if (L && tn - L.at < 1000) L.n++; else floodLast[key] = { at: tn, n: 1 };
           if (++floodKeys > 200) { floodKeys = 0; for (const x in floodLast) if (tn - floodLast[x].at > 5000) delete floodLast[x]; }
+        }
+        // WALLTARGET (walls.md R17 HIVEWALLS): ONE gate for every automatic select / talk / pick-up / attack, whichever part of swarm.js sent it:
+        // nothing behind a wall (Hive's line of sight). The owner's own clicks come through MCP, never through here. env NO_WALL_GATE=1 = off.
+        if ((k === 'Action' || k === 'Attack') && args.length && !process.env.NO_WALL_GATE) {
+          let hid = null;
+          try { hid = wallTargetHides(mirror.me, args[0], (id) => mirror.cr.get(id) || (mirror.drops || []).find(d => Number(d.objId) === id) || null, (a, b) => hiveNav().lineOfSight(a, b), k === 'Action' ? (a, b) => hiveNav().clearLine(a, b, 0) === true : null); } catch (e) { hid = null; }
+          if (hid) {
+            wallGate.n++; count('(refused: wall) Send.' + k);
+            const tn = clockNow(); if (tn - wallGate.at > 60000) { wallGate.at = tn; try { require('fs').appendFileSync(require('path').join(__dirname, '..', '..', 'Logs', 'walltarget.log'), `${new Date().toISOString()} ${o.name}: Send.${k} on ${hid} refused - a wall is between us (${wallGate.n} so far)\n`); } catch (e) { } }
+            return undefined;
+          }
         }
         if (k === 'StopMove' || k === 'MoveBackwardToLocation') pendingMoveCancel();
         return fwd('Send.' + k, args, false);
@@ -345,7 +373,10 @@ function createHost(o) {
     FindPathSync: (pt) => { miss('FindPathSync (no sync path search in the brain; use the geopath service)'); return null; },
     // WALLSTOP-2026-10-24 (owner: walls are COMPLETE blockers): line of sight on the L2J geodata (docs/plan/tools/geopath.js sight), synchronous
     // and cheap (~6 µs, the region stays loaded): true = visible, false = a wall / another floor in between, null = no geodata (unknown)
-    GeoSight: (ax, ay, az, bx, by, bz) => { try { if (!H.geo) H.geo = require(require('path').resolve(__dirname, '..', '..', 'docs', 'plan', 'tools', 'geopath.js')); return H.geo.sight({ x: +ax, y: +ay, z: +az }, { x: +bx, y: +by, z: +bz }); } catch (e) { count('GeoSight error: ' + e.message); return null; } },
+    // HIVESIGHT-2026-12-10 (walls.md R17): the old sight + Hive's eye-height rule where it is more correct (docs/plan/tools/hivenav.js sight)
+    GeoSight: (ax, ay, az, bx, by, bz) => { try { return hiveNav().sight({ x: +ax, y: +ay, z: +az }, { x: +bx, y: +by, z: +bz }); } catch (e) { count('GeoSight error: ' + e.message); return null; } },
+    // HIVEWALLS-2026-12-10 (walls.md R17, Hive CLEARLINE / NPCWALL): may a straight walk a -> b be taken (need = cells of wall room, 2 = Hive's walk room)?
+    GeoClearLine: (ax, ay, az, bx, by, bz, need) => { try { return hiveNav().clearLine({ x: +ax, y: +ay, z: +az }, { x: +bx, y: +by, z: +bz }, need === undefined ? 2 : +need); } catch (e) { count('GeoClearLine error: ' + e.message); return null; } },
     GetBlockCoordinates: (x, y) => [Math.floor((Number(x) + 327680) / 32768) + 10, Math.floor((Number(y) + 262144) / 32768) + 10],
     UseItem: (id, ok, fail) => { if (typeof ok === 'function' || typeof fail === 'function') return fwd('UseItem', [id, ok || null, fail || null], false); return fwd('UseItem', [id], false); },
     MoveToPoint: function () { return fwd('MoveToPoint', Array.from(arguments), false); },
@@ -529,4 +560,4 @@ function createHost(o) {
   return H;
 }
 
-module.exports = { createHost, Point3D, Point, ENUMS, SEND_DOC };
+module.exports = { createHost, Point3D, Point, ENUMS, SEND_DOC, wallTargetHides };

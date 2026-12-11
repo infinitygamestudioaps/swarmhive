@@ -395,6 +395,28 @@ function pocket(x, y, z, cap, opts = {}) {
   }
   return seen.size;
 }
+/** REACH (MITHRILDEEP-2026-12-10, read-only): like pocket() but returns what was reached: { n, capped, minZ, maxZ, lowest {x,y,z}, has(x,y,z,r) }.
+ *  dir 'out' = cells you can get TO from (x,y,z); 'in' = cells that can get to (x,y,z). has() = a reached cell within r units (xy) and 64 (z). */
+function reach(x, y, z, cap, opts = {}, dir = 'out') {
+  const SW = opts.swim === false || opts.noSwim ? null : WATER.swimGraph(SWACC);
+  const s = snapSwim(SW, { x, y, z }, 10) || snap(x, y, z, 10) || snap(x, y, z, 10, true); if (!s) return null;
+  const K = (gx, gy, l) => (gx * 32768 + gy) * 64 + l, seen = new Set([K(s.gx, s.gy, s.li)]), q = [[s.gx, s.gy, s.li]];
+  let minZ = Infinity, maxZ = -Infinity, low = null;
+  for (let qi = 0; qi < q.length && seen.size < cap; qi++) {
+    const [gx, gy, li] = q[qi], hz = (SWACC.heights(gx, gy) || [])[li];
+    if (hz != null) { if (hz < minZ) { minZ = hz; low = { x: geo.toWorldX(gx), y: geo.toWorldY(gy), z: hz }; } if (hz > maxZ) maxZ = hz; }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (dir === 'out') { for (const nl of fwd(SW, gx, gy, li, dx, dy, opts.drops)) { const k = K(gx + dx, gy + dy, nl); if (!seen.has(k)) { seen.add(k); q.push([gx + dx, gy + dy, nl]); } } }
+      else { const ux = gx - dx, uy = gy - dy, hs = SWACC.heights(ux, uy); if (!hs) continue;
+        for (let ui = 0; ui < hs.length && ui < 64; ui++) { const k = K(ux, uy, ui); if (!seen.has(k) && fwd(SW, ux, uy, ui, dx, dy, opts.drops).includes(li)) { seen.add(k); q.push([ux, uy, ui]); } } }
+    }
+  }
+  const has = (px, py, pz, r = 200) => { const cx = geo.toGeoX(px), cy = geo.toGeoY(py), R = Math.ceil(r / 16);
+    for (let ax = cx - R; ax <= cx + R; ax++) for (let ay = cy - R; ay <= cy + R; ay++) { const hs = SWACC.heights(ax, ay); if (!hs) continue;
+      for (let l = 0; l < hs.length && l < 64; l++) if (Math.abs(hs[l] - pz) <= 64 && seen.has(K(ax, ay, l))) return true; }
+    return false; };
+  return { n: seen.size, capped: seen.size >= cap, minZ, maxZ, lowest: low, has };
+}
 /**
  * POCKET IN (2026-10-13): the cells that can walk INTO (x,y,z), up to cap (reverse BFS over the same moves). pocket() only says whether a
  * goal can be LEFT: a pit with one-way edges in (a drop down from the rim, a beach you swim onto) looked closed although it can be entered.
@@ -417,4 +439,4 @@ function pocketIn(x, y, z, cap, opts = {}) {
   }
   return seen.size;
 }
-module.exports = { findPath, findPathFlood, pocket, pocketIn, dropRegions, clearanceAt, legClearance, SAFE_FALL, regionsLoaded: () => RC.size, internals: { reg, cix, layerAt, hAt, step, diag, dropTo, clearanceOf, snap, toGeoX, toGeoY, toWorldX, toWorldY, SWACC } };   // internals: nav_atlas_longlegs.js (2026-10-12)
+module.exports = { findPath, findPathFlood, pocket, pocketIn, reach, dropRegions, clearanceAt, legClearance, SAFE_FALL, regionsLoaded: () => RC.size, internals: { reg, cix, layerAt, hAt, step, diag, dropTo, clearanceOf, snap, toGeoX, toGeoY, toWorldX, toWorldY, SWACC } };   // internals: nav_atlas_longlegs.js (2026-10-12)

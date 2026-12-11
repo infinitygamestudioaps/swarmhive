@@ -97,7 +97,7 @@
       ${r.monsters.map(m => `<details class="ml-mon"><summary><b>${h(m.name)}</b> <span class="muted">lvl ${m.level || '?'} · ×${m.count}${m.aggressive ? ' · <span class="u-bad">aggressive</span>' : ''}${m.hp ? ' · ' + kmb(m.hp) + ' HP' : ''}${m.adena ? ` · adena ${m.adena[0]}–${m.adena[1]}` : ''}</span></summary>
         <div class="ml-dl"><span class="muted">Kill:</span> ${row(m.kill) || '<span class="muted">nothing but adena</span>'}</div>
         <div class="ml-dl"><span class="muted">Spoil:</span> ${row(m.spoil) || '<span class="muted">nothing</span>'}</div></details>`).join('') || '<div class="muted">No monsters spawn here.</div>'}
-      <div class="muted" style="font-size:12px;margin-top:4px">Chances from the L2J High Five datapack (kill = group chance × item chance, one item per group roll); L2Toggle may use other rates.</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px));margin-top:4px">Chances from the L2J High Five datapack (kill = group chance × item chance, one item per group roll); L2Toggle may use other rates.</div>`;
   }
   // ---------------------------------------------------------------- my zones
   function addToBuild(r) {
@@ -177,8 +177,8 @@
       .ml-mon{border-top:1px solid rgba(255,255,255,.07);padding:6px 0}.ml-mon summary{cursor:pointer;min-height:32px}.ml-dl{margin:3px 0 0 8px;line-height:1.7}
       .ml-it{display:inline-block;margin:1px 6px 1px 0;padding:0 5px;border-radius:4px;background:rgba(255,255,255,.07);font-size:13px}.ml-it i{opacity:.75;font-style:normal}
       .ml-best{margin:6px 0;line-height:1.8}.ml-rooms button{display:block;width:100%;text-align:left;min-height:38px;margin:3px 0}.ml-set{padding:6px 0;border-top:1px solid rgba(255,255,255,.07)}
-      .ml-dg{white-space:nowrap}.ml-dg span{display:inline-block;width:16px;height:16px;border-radius:4px;color:#000;font-size:12px;text-align:center;line-height:16px}
-      .ml-dg b{margin-left:4px;font-size:12px;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}#map.lowzoom .ml-dg b{display:none}`; document.head.appendChild(st); }
+      .ml-dg{white-space:nowrap}.ml-dg span{display:inline-block;width:16px;height:16px;border-radius:4px;color:#000;font-size:max(12px, var(--fs-floor, 0px));text-align:center;line-height:16px}
+      .ml-dg b{margin-left:4px;font-size:max(12px, var(--fs-floor, 0px));color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}#map.lowzoom .ml-dg b{display:none}`; document.head.appendChild(st); }
     try { const r = await call('/api/worldlayers'); S.base = r && !r.error ? r : null; } catch (e) { S.base = null; }
     try { const r = await call('/api/huntsets'); S.sets = (r && r.sets) || []; } catch (e) { }
     if (S.on.fields) await loadFields();

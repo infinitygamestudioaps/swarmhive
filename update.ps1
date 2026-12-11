@@ -26,7 +26,7 @@
 # the dashboard and L2Swarm (if it ran before; staggered login) are started again and the live script is checked against the new one.
 #   (owner 2026-11-11: "It should stop everything and update" - there is no update without stopping)
 # The optional patch is only applied when YOU run patches\universal\apply_patch.ps1 -Apply.
-param([switch]$Check, [string]$Version = '', [switch]$NoDeploy, [string]$Zip = '', [string]$Repo = '')
+param([switch]$Check, [string]$Version = '', [switch]$NoDeploy, [string]$Zip = '', [string]$Repo = '', [switch]$NoWait)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location $root
@@ -41,6 +41,13 @@ function MissingFiles($man) {
         Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $root $_)) })
 }
 function Hash($p) { if (Test-Path -LiteralPath $p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash } else { '' } }
+# AGENTSYNC-2026-12-10 (trade.md R4, WORKPLAN P3.2): every brain character runs its OWN full copy Scripts\agent2_<Name>.js, made when it was
+# attached; an update copied only Scripts\agent2.js, so the copies never got a fix (the hidden trade: "not callable here: TransferItems")
+function SyncAgentCopies {
+    $tool = "$root\docs\plan\tools\attach_agent.js"
+    if (-not (Test-Path "$root\Scripts\agent2.js") -or -not (Test-Path $tool)) { return }
+    try { $out = & node $tool --sync --apply --force --root $root 2>&1 | Select-Object -Last 1; Say "brain agent copies: $out" } catch { Say "brain agent copies: not refreshed ($($_.Exception.Message))" Yellow }
+}
 function Backup($rel) {
     $src = Join-Path $root $rel; if (-not (Test-Path -LiteralPath $src)) { return }
     $dst = Join-Path $bak $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath $src $dst -Force
@@ -72,6 +79,15 @@ function StopEverything {
     Set-Content -LiteralPath $updFlag (Get-Date -Format s) -ErrorAction SilentlyContinue
     $script:wasL2 = [bool](Get-Process L2Swarm -ErrorAction SilentlyContinue)
     $script:wasDash = (@(OurNodes).Count -gt 0)
+    # QUIETDEPLOY-2026-12-10 (safety.md S6): closing L2Swarm logs every character out - a character in a fight stays in the world without its
+    # script and dies. Wait (max 30 min) until nobody fights / raids / walks a dungeon; -NoWait skips it.
+    $qg = Join-Path $root 'docs\plan\tools\quiet_gate.ps1'
+    if ($script:wasL2 -and -not $NoWait -and (Test-Path $qg)) {
+        . $qg
+        Say 'waiting for a quiet moment before closing L2Swarm (nobody fighting, in a raid or walking a dungeon; max 30 min) ...' Yellow
+        $q = WaitQuiet $root 30 { param($m) Say "  $m" Yellow }
+        if ($q -eq 'timeout') { Remove-Item -LiteralPath $updFlag -ErrorAction SilentlyContinue; Say 'no quiet moment in 30 min - NOTHING was changed. Run update.cmd again later (or update.cmd -NoWait to close L2Swarm anyway).' Red; exit 1 }
+    }
     if ($script:wasL2) {
         Say 'closing L2Swarm so every file can be replaced (your characters log out; they are logged in again at the end) ...' Yellow
         if (TaskExists 'L2Swarm Stop') { & schtasks /run /tn 'L2Swarm Stop' | Out-Null }   # elevated task (SETUP): also closes hooked clients, sets the stopped flag
@@ -203,7 +219,7 @@ if ($useGit) {
                 Say 'your bots run an older script than this version - loading the new one.' Yellow
                 if (Get-Process L2Swarm -ErrorAction SilentlyContinue) { StopEverything }
                 & node --check $dev0
-                if ($LASTEXITCODE -eq 0) { Copy-Item $dev0 $live0 -Force; $devA0 = "$root\Scripts_dev\agent2.js"; if (Test-Path $devA0) { Copy-Item $devA0 "$root\Scripts\agent2.js" -Force } }
+                if ($LASTEXITCODE -eq 0) { Copy-Item $dev0 $live0 -Force; $devA0 = "$root\Scripts_dev\agent2.js"; if (Test-Path $devA0) { Copy-Item $devA0 "$root\Scripts\agent2.js" -Force; SyncAgentCopies } }
                 StartEverything
                 if ((Hash $dev0) -eq (Hash $live0)) { Say 'bot script check: Scripts\swarm.js is the new version.' Green } else { Say '!!! bot script check FAILED: Scripts\swarm.js is not the new version !!!' Red; exit 1 }
             }
@@ -400,6 +416,7 @@ $devA = "$root\Scripts_dev\agent2.js"; $liveA = "$root\Scripts\agent2.js"
 if (-not $NoDeploy -and (Test-Path $devA) -and ((Hash $devA) -ne (Hash $liveA))) {
     & node --check $devA; if ($LASTEXITCODE -ne 0) { Say 'Scripts_dev\agent2.js has a syntax error - not deployed' Red } else { Copy-Item $devA $liveA -Force; Say 'deployed Scripts_dev\agent2.js -> Scripts\agent2.js' }
 }
+if (-not $NoDeploy) { SyncAgentCopies }   # AGENTSYNC: also when agent2.js was already new but the per-character copies are old
 
 # ------------------------------------------------------------------ optional patch: tell, never apply by itself
 if (Test-Path "$root\patches\universal\apply_patch.ps1") {

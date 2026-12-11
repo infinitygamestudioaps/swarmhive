@@ -46,6 +46,13 @@ if (Test-Path "$root\docs\requirements\index.json") {
     # update.ps1 restarts only the dashboard's main process; the finisher closes whatever it started and starts clean). No busy / gap rules here.
     $l2On = if ($env:PKGDEPLOY_L2_RUNNING) { $env:PKGDEPLOY_L2_RUNNING -eq '1' } else { [bool](Get-Process L2Swarm -ErrorAction SilentlyContinue) }
     if ($l2On) {
+        # QUIETDEPLOY-2026-12-10 (safety.md S6): closing L2Swarm logs every character out - never while one fights, raids or walks a dungeon
+        # (max 30 min of waiting, then nothing is deployed; -Force goes on, logged; a PC out of memory goes on, logged)
+        if (-not $Force) {
+            . "$PSScriptRoot\quiet_gate.ps1"
+            $q = WaitQuiet $root 30 { param($m) Log "quiet gate: $m" }
+            if ($q -eq 'timeout') { Log 'ABORT: no quiet moment in 30 min (a character is fighting / in a raid / in a dungeon walk) - nothing deployed; run the update again later'; exit 8 }
+        } else { Log 'quiet gate skipped (-Force)' }
         & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\clean_update.ps1" -Action stop
         if ($LASTEXITCODE -ne 0) { Log 'ABORT: L2Swarm could not be closed - nothing deployed (close L2Swarm and run this again)'; exit 9 }
         # DEPLOYBAK: the replaced live script is kept here too
@@ -53,6 +60,9 @@ if (Test-Path "$root\docs\requirements\index.json") {
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item $src $dst -Force
         $devA = "$root\Scripts_dev\agent2.js"; if (Test-Path $devA) { & node --check $devA; if ($LASTEXITCODE -eq 0) { Copy-Item $devA "$root\Scripts\agent2.js" -Force } }
+        # AGENTSYNC-2026-12-10 (trade.md R4, WORKPLAN P3.2): every brain character runs its OWN full copy Scripts\agent2_<Name>.js; only
+        # attach_agent.js --sync refreshed them, so 20 of 20 still lacked the 2026-11-22 TransferItems entry ("not callable here" -> no hidden trade)
+        if (Test-Path "$root\Scripts\agent2.js") { $sy = & node "$PSScriptRoot\attach_agent.js" --sync --apply --force --root $root 2>&1 | Select-Object -Last 1; Log "agent copies: $sy" }
         # wait for the calling update.ps1 (its dashboard restart would otherwise leave old-code children behind); run by hand = finish at once
         $waitPid = 0
         try { $me = Get-CimInstance Win32_Process -Filter "ProcessId=$PID"; $par = Get-CimInstance Win32_Process -Filter "ProcessId=$($me.ParentProcessId)"; if ([string]$par.CommandLine -match 'update\.ps1') { $waitPid = [int]$par.ProcessId } } catch { }
@@ -156,9 +166,14 @@ if ($p -and $mb -gt $reloadMB) {
     for ($i = 0; $i -lt 30 -and (Get-Process L2Swarm -ErrorAction SilentlyContinue | Where-Object { $_.Path -notmatch '\\L2Swarm_update\\' }); $i++) { Start-Sleep 2 }
     Start-Sleep 8   # let the Stop task finish (it also closes l2.exe) before the Start task runs
     Copy-Item $src $dst -Force
+    if (Test-Path "$root\Scripts\agent2.js") { $sy3 = & node "$PSScriptRoot\attach_agent.js" --sync --apply --force --root $root 2>&1 | Select-Object -Last 1; Log "agent copies: $sy3" }   # AGENTSYNC
     schtasks /run /tn 'L2Swarm Start' | Out-Null
     Log ("DEPLOYED (force={0}, restart) L2Swarm MB={1}" -f [bool]$Force, $mb)
     exit 0
 }
 Copy-Item $src $dst -Force
+# AGENTSYNC-2026-12-10 (trade.md R4): the owner-PC deploy refreshes the per-character brain copies too (only the package branch did; the
+# 17:16 deploy left all 20 agent2_<Name>.js old)
+$devA2 = "$root\Scripts_dev\agent2.js"; if (Test-Path $devA2) { & node --check $devA2; if ($LASTEXITCODE -eq 0) { Copy-Item $devA2 "$root\Scripts\agent2.js" -Force } }
+if (Test-Path "$root\Scripts\agent2.js") { $sy2 = & node "$PSScriptRoot\attach_agent.js" --sync --apply --force --root $root 2>&1 | Select-Object -Last 1; Log "agent copies: $sy2" }
 Log ("DEPLOYED (force={0}) L2Swarm MB={1}" -f [bool]$Force, $(if ($p) { $mb } else { 'not running' }))

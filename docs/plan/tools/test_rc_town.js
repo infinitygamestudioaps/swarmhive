@@ -22,6 +22,10 @@ t('the town visit hands the loot to the bank first (team event + own hand-over),
 t('every member hands over with the runner take rules and tells the bank (swarm.runner.delivered -> sell / crystallize / store)',
   /async function rcBankHandMe\(why\)[\s\S]{0,400}crunHandRows\(hovBag\(\)\)[\s\S]{0,700}App\.emit\('swarm\.runner\.delivered'/.test(SRC) && SRC.includes("App.on('swarm.rc.tobank', (e) =>"));
 t('defaults: town visit ON, 80 %', SRC.includes('townVisit: true, townBagPct: 80,'));
-const API = fs.readFileSync(path.join(R, 'Dashboard/circuitpage_api.js'), 'utf8'), UI = fs.readFileSync(path.join(R, 'Dashboard/circuitpage.js'), 'utf8');
-t('the Circuit tab shows and saves the switch + the bag %', API.includes('o.townVisit = e.townVisit !== false;') && API.includes('townBagPct: [0, 100]') && UI.includes('data-rcset="townVisit"') && UI.includes("numf('townBagPct'"));
+// PKGSKIP-2026-12-11: the Circuit page is OWNER ONLY (release_build.js Dashboard filter, owner 2026-10-12) -> the public package has no
+// circuitpage*.js; there the page check is skipped (the swarm.js checks above still run). The owner tree always has both files.
+const CPAPI = path.join(R, 'Dashboard/circuitpage_api.js'), CPUI = path.join(R, 'Dashboard/circuitpage.js');
+if (!fs.existsSync(CPAPI) && !fs.existsSync(CPUI)) console.log('skip   the Circuit tab check (owner-only page, not in the public package)');
+else { const API = fs.readFileSync(CPAPI, 'utf8'), UI = fs.readFileSync(CPUI, 'utf8');
+t('the Circuit tab shows and saves the switch + the bag %', API.includes('o.townVisit = e.townVisit !== false;') && API.includes('townBagPct: [0, 100]') && UI.includes('data-rcset="townVisit"') && UI.includes("numf('townBagPct'")); }
 console.log(`rc town: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);

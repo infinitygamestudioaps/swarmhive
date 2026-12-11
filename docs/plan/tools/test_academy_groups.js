@@ -10,12 +10,13 @@ const AL = require(path.join(R, 'Dashboard', 'academy_logic.js'));
 let ok = 0, bad = 0; const check = (c, m, x) => { if (c) { ok++; console.log('ok   ' + m); } else { bad++; console.log('FAIL ' + m + (x === undefined ? '' : ' ' + JSON.stringify(x))); } };
 
 // 1) the groups: by login number, 5 each, the lowest login leads
-const accs = []; for (let i = 20; i >= 1; i--) accs.push({ login: 'igs' + i, character: 'C' + i, party: 'C' + i, academyMage: true });
+// (test logins 'acl<N>', never a real login: release_build.js rewrites real login literals to mylogin<N>, but not 'prefix' + i -> package-only fails)
+const accs = []; for (let i = 20; i >= 1; i--) accs.push({ login: 'acl' + i, character: 'C' + i, party: 'C' + i, academyMage: true });
 accs.push({ login: 'mylogin1', character: 'Tank1', party: 'Tank1' });
 const G = AL.academyGroups(accs, 5);
-check(G.length === 4 && G[0].leader === 'C1' && G[0].members.join(',') === 'C1,C2,C3,C4,C5' && G[3].leader === 'C16' && G[3].members.length === 5, 'groups: mylogin82-5 / 6-10 / 11-15 / 16-20, the lowest login leads', G.map(g => g.members.join(',')));
+check(G.length === 4 && G[0].leader === 'C1' && G[0].members.join(',') === 'C1,C2,C3,C4,C5' && G[3].leader === 'C16' && G[3].members.length === 5, 'groups: acl1-5 / 6-10 / 11-15 / 16-20, the lowest login leads', G.map(g => g.members.join(',')));
 check(!G.some(g => g.members.includes('Tank1')), 'groups: only academy mages');
-check(AL.academyGroupOf(accs, 'mylogin93', 5).leader === 'C11', 'groupOf: mylogin93 -> group 3 led by mylogin92');
+check(AL.academyGroupOf(accs, 'acl12', 5).leader === 'C11', 'groupOf: acl12 -> group 3 led by acl11');
 const mv = AL.academyGroupMoves(accs, 5);
 check(mv.length === 16 && mv.every(m => m.to && ['C1', 'C6', 'C11', 'C16'].includes(m.to)) && mv.find(m => m.name === 'C2').to === 'C1', 'moves: the 16 members join their leader (4 leaders stay)', mv.slice(0, 3));
 const moved = accs.map(a => { const m = mv.find(x => x.name === a.character); return m ? Object.assign({}, a, { party: m.to }) : a; });
@@ -32,8 +33,8 @@ check(AL.academyCfg({}).groups.on === true && AL.academyCfg({}).groups.size === 
 // 3) setup of a new character: a member gets no own plan / run switch; a leader gets its group plan
 const AP = require(path.join(R, 'Dashboard', 'academy_api.js'));
 const CF = AL.academyCfg({});
-check(AP.acadSetupRole({ login: 'mylogin83', character: 'N2', party: 'C1' }, accs, CF).member === true, 'setup: a member of C1\'s group = member (no own plan)');
-check(AP.acadSetupRole({ login: 'mylogin87', character: 'C6', party: 'C6' }, accs, CF).index === 1, 'setup: the mylogin87 leader gets group 2\'s plan');
+check(AP.acadSetupRole({ login: 'acl2', character: 'N2', party: 'C1' }, accs, CF).member === true, 'setup: a member of C1\'s group = member (no own plan)');
+check(AP.acadSetupRole({ login: 'acl6', character: 'C6', party: 'C6' }, accs, CF).index === 1, 'setup: the acl6 leader gets group 2\'s plan');
 check(/if \(!grp\.member\) try \{   \/\/ 2\) the party plan/.test(API_SRC) && /if \(!grp\.member\) try \{   \/\/ 4\) run switch ON/.test(API_SRC) && /if \(!grp\.member\) try \{   \/\/ 5\) ACADSTORE/.test(API_SRC), 'setup: plan, run switch and party switches only for leaders');
 check(/x !== a && String\(x\.party \|\| ''\) === String\(oldName\)\) x\.party = newName/.test(API_SRC), 'rename: a group leader\'s next character keeps the group (members follow the new name)');
 

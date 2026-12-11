@@ -47,11 +47,16 @@ console.log('PACE400');
   const rr = JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', 'route_rules.json'), 'utf8').replace(/^﻿/, ''));
   ok((rr.rules.find(r => r.key === 'mtPaceGap') || {}).default === 400, 'route_rules.json shows the new default (dashboard Route rules)');
   ok(/mtPaceGap: 400/.test(fs.readFileSync(path.join(ROOT, 'Dashboard', 'routeview_api.js'), 'utf8')), 'dashboard RR_BUILTIN = 400');
-  ok(/`mtPaceGap` \(default 400/.test(fs.readFileSync(path.join(ROOT, 'docs', 'requirements', 'team.md'), 'utf8')), 'team.md R1 says 400 (owner 2026-11-12)');
+  // PKGSKIP-2026-12-11: the public package ships without docs/requirements (the owner specification) -> only that line is skipped there
+  const TEAMMD = path.join(ROOT, 'docs', 'requirements', 'team.md');
+  if (!fs.existsSync(path.join(ROOT, 'docs', 'requirements'))) console.log('  skip team.md R1 check (the public package ships without docs/requirements)');
+  else ok(/`mtPaceGap` \(default 400/.test(fs.readFileSync(TEAMMD, 'utf8')), 'team.md R1 says 400 (owner 2026-11-12)');
 
   console.log('LEGFIGHT');
   const mem = (o) => [mm(Object.assign({ low: false, crit: false }, o))];
-  ok(D({ fight: true, attackers: 2, members: mem({}) }).act !== 'fight', 'a leg with 2 monsters on us and nobody low: run on (RUNON kept)');
+  // PULLHELP-2026-12-10 (safety.md S4, owner chose S4 over RUNON 2026-12-10): ONE monster on us stops the team on a leg
+  const f1 = D({ fight: true, attackers: 1, members: mem({}) });
+  ok(f1.act === 'fight' && /1 monster on us/.test(f1.line), `S4: ONE monster on us on a leg -> the team stops and fights ("${f1.line}")`);
   const f3 = D({ fight: true, attackers: 3, members: mem({}) });
   ok(f3.act === 'fight' && /3 monsters on us/.test(f3.line), `replay leech pack: 3+ monsters on us on a leg -> the team stops and fights ("${f3.line}")`);
   ok(D({ fight: true, attackers: 0, members: mem({ low: true }) }).act === 'fight', 'a member below 40 % on a leg -> fight');
@@ -59,7 +64,8 @@ console.log('PACE400');
   ok(D({ fight: true, attackers: 5, legFightDone: true, members: mem({ crit: true, low: true }) }).act === 'fight', '... but a member below 20 % still stops the team');
   ok(D({ fight: false, attackers: 4, members: mem({}) }).act !== 'fight', 'nobody of us is in a fight -> no fight stop (monsters only near)');
   ok(D({ phase: 'gate', fight: true, attackers: 0, fightDone: true, members: mem({}) }).act !== 'fight', 'the waypoint rule is unchanged (its own budget)');
-  ok(M.MT.legPack === 3 && M.MT.lowHp === 40 && M.MT.legFightMaxMs === 60000, 'numbers: 3 monsters, 40 % HP, 60 s per leg');
+  ok(D({ fight: true, attackers: 5, legFightDone: true, members: mem({ fight: true }) }).act === 'fight', 'S4: the budget is used up but a member is being HIT -> nobody walks on');
+  ok(M.MT.legPack === 1 && M.MT.lowHp === 40 && M.MT.legFightMaxMs === 60000, 'numbers: 1 monster (S4, was 3), 40 % HP, 60 s per leg');
   ok(/attackers: phase === 'leg' \? mtTeamAttackers\(\) : 0, legFightDone: L\.legFightIdx === g/.test(SRC), "mtView gives the leader's decision the monsters on the team + the leg budget");
   ok(/await mtFight\(abort, 'leg'\)/.test(SRC) && /if \(leg\) \{[\s\S]{0,400}L\.legFightMs = \(L\.legFightMs \|\| 0\) \+ \(now\(\) - t0\)/.test(SRC), "a leg fight counts on the leg's own budget, never the waypoint's");
   ok(/leg \? \(now\(\) - t0 >= MT\.fightMinMs && mtTeamAttackers\(\) === 0\)/.test(SRC), 'a leg fight ends when nothing is on us any more');
@@ -98,8 +104,13 @@ console.log('SFBUFF');
 
 console.log('FOGENTRYPKG');
 {
-  const RB = fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js'), 'utf8');
-  ok(/\(top\[1\] === 'raid' \|\| top\[1\] === 'dungeons'\) && top\.length === 3/.test(RB), 'the package ships Scripts/data/routes/dungeons/*.json');
+  // PKGCHECK-2026-12-11: release_build.js is the owner's tool (not shipped); inside the package the same rule is checked on MANIFEST.sha256
+  // (the list of what was really shipped): every Scripts/data/routes/dungeons/*.json of this install is in it
+  const RBF = path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js');
+  if (fs.existsSync(RBF)) ok(/\(top\[1\] === 'raid' \|\| top\[1\] === 'dungeons'\) && top\.length === 3/.test(fs.readFileSync(RBF, 'utf8')), 'the package ships Scripts/data/routes/dungeons/*.json');
+  else { let MAN = ''; try { MAN = fs.readFileSync(path.join(ROOT, 'MANIFEST.sha256'), 'utf8'); } catch (e) { }
+    const dj = fs.readdirSync(path.join(ROOT, 'Scripts', 'data', 'routes', 'dungeons')).filter(f => /\.json$/i.test(f));
+    ok(dj.includes('forge.json') && dj.every(f => MAN.includes('  Scripts/data/routes/dungeons/' + f)), 'the package ships Scripts/data/routes/dungeons/*.json (in MANIFEST.sha256)'); }
   const fj = JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', 'routes', 'dungeons', 'forge.json'), 'utf8'));
   ok(fj.manual === true && Array.isArray(fj.points) && fj.points.length >= 50 && (fj.traps || []).some(t => t && t.name === '25_14_water1'),'the locked FoG entry route is there (manual, the pool marked as a trap)');
 }

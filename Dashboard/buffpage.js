@@ -182,7 +182,7 @@
         ${hasPlan(m.entry) ? `<button data-bpact="clear" data-bpn="${h(m.name)}">Remove</button>` : ''}
         <button data-bpact="noBuffs" data-bpn="${h(m.name)}" aria-pressed="${m.noBuffs ? 'true' : 'false'}" title="Switch all buffing of ${h(m.name)} on / off">${m.noBuffs ? 'Buffing ON…' : 'Buffing OFF…'}</button>
         <button data-bpact="remove" data-bpn="${h(m.name)}" title="Buffs ${h(m.name)} cancels itself">Never keep…</button>
-        ${selfBtn(m)}
+        ${selfBtn(m)}${summonBtn(m)}
       </span></div>`;
   }
   // SELFOFF-2026-10-23 (public tester: "Forgotten Scrolls skills are cast on reuse; make them selectable/deselectable in the buff window. Exception:
@@ -191,6 +191,20 @@
     const n = (m.self || []).length; if (!n && !(m.selfOff || []).length) return '';
     const off = (m.selfOff || []).length;
     return `<button data-bpact="self" data-bpn="${h(m.name)}" title="Which of its own self buffs ${h(m.name)} keeps up">Self buffs${off ? ' (' + off + ' off)' : ''}…</button>`;
+  }
+  // SUMMONPICK-2026-12-11 (Grigory #29: "summoner uses the wrong cat for farming"): which servitor a summoner keeps out
+  function summonBtn(m) { if (!(m.summons || []).length && !m.summon) return ''; return `<button data-bpact="summon" data-bpn="${h(m.name)}" title="Which servitor ${h(m.name)} summons">Servitor${m.summon ? ': ' + h(m.summon) : ''}…</button>`; }
+  function openSummon(name) {
+    const p = party(BP.sel), m = p && p.members.find(x => x.name === name); if (!m) return;
+    const opts = [{ v: '', label: 'The best one I know (default)' }].concat((m.summons || []).map(s => { const v = String(s.name).replace(/^Summon\s+/i, ''); return { v, label: v }; }));
+    if (m.summon && !opts.some(o => o.v.toLowerCase() === m.summon.toLowerCase())) opts.push({ v: m.summon, label: m.summon + ' (not learned / not reported now)' });
+    BP.ed = { kind: 'summon', name, leader: p.leader, m, opts, pick: m.summon || '' };
+    put($id('bpPanel'), `<div class="cpl-ph"><div>${icon(m.classId)}<b>${h(name)}</b> <span class="muted">party ${h(p.leader)} · servitor</span></div>
+        <button class="cpl-x" data-bpact="close" aria-label="close">✕</button></div>
+      <div class="muted cpl-suggline">The servitor ${h(name)} keeps out. When another one is out, it is sent back outside a fight and the chosen one is summoned (needs Hive picks my skills ON). Nothing is saved until you tap Save.</div>
+      <div class="bpl-list">${opts.map((o, i) => `<div class="bpl-row on"><label class="bpl-k"><input type="radio" name="bpsum" data-bpsum="${i}" ${o.v.toLowerCase() === BP.ed.pick.toLowerCase() ? 'checked' : ''}> <b>${h(o.label)}</b></label></div>`).join('')}</div>
+      <div class="cpl-pfoot"><button class="cpl-primary" data-bpact="summonSave">Save</button><button data-bpact="close">Cancel</button></div>`);
+    $id('bpSheet').hidden = false; document.documentElement.classList.add('cpl-modal');
   }
   function openSelf(name) {
     const p = party(BP.sel), m = p && p.members.find(x => x.name === name); if (!m) return;
@@ -405,6 +419,13 @@
       await post({ action: 'switches', leader: p.leader, name: n, noBuffs: to }, `${n}: buffing ${to ? 'OFF' : 'ON'}`); return;
     }
     if (act === 'remove' && n) { openRemove(n); return; }
+    if (act === 'summon' && n) { openSummon(n); return; }   // SUMMONPICK-2026-12-11
+    if (act === 'summonSave' && E && E.kind === 'summon') {
+      const r0 = document.querySelector('input[data-bpsum]:checked'), o = r0 ? E.opts[Number(r0.getAttribute('data-bpsum'))] : null, v = o ? o.v : '';
+      const r = await post({ action: 'summon', leader: E.leader, name: E.name, summon: v || null }, `${E.name} servitor: ${v || 'the best one it knows'}`);
+      if (r) closeSheet();
+      return;
+    }
     if (act === 'self' && n) { openSelf(n); return; }   // SELFOFF-2026-10-23
     if (act === 'selfSave' && E && E.kind === 'self') {
       const list = E.opts.filter(o => !o.on && !o.always).map(o => o.name);

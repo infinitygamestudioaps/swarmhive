@@ -135,6 +135,12 @@ function scanDeaths(ctx, names) {
       const k = /self-defence: (.+?) is hitting me/.exec(m[3]) || /RAID BOSS (.+?) attacks us/.exec(m[3]); if (k) addEv(R.hits, m[2], { at: t, who: k[1] });
     }
   } catch (e) { }
+  try {   // DEATHCOST-2026-12-10 (safety.md S1): Logs/deaths.log = one cause line per death, written by the dying character itself (exact time + cause)
+    for (const ln of tailNew(path.join(ctx.LOGS, 'deaths.log'), 4 << 20, 8 << 20)) {
+      const d = deathLogParse(ln); if (!d || !(d.at > cut)) continue;
+      addEv(R.dev, d.name, { at: d.at, kind: 'cause', x: d.x, y: d.y, z: d.z, task: d.doing.slice(0, 160), cause: d.cause, mob: d.mobs[0] || '' });
+    }
+  } catch (e) { }
   const t0 = Date.now() - KEEP_MS;
   for (const n of names) {   // intent_<Name>.log: revives (place + what it was doing) and escape deaths; only files written inside the window
     const f = path.join(ctx.LOGS, 'intent_' + n + '.log'); let st; try { st = fs.statSync(f); } catch (e) { continue; } if (st.mtimeMs < t0) continue;
@@ -172,7 +178,15 @@ function deathsOf(name, from) {
   }
   return D.filter(d => d.at >= from || (d.onlyRevive && d.rev.at >= from)).sort((a, b) => a.at - b.at);
 }
+/** one Logs/deaths.log line -> { at, name, level, x, y, z, doing, mobs[], cause } or null (DEATHCOST-2026-12-10; the line shape is swarm.js deathLine) */
+function deathLogParse(ln) {
+  const m = /^\[(\d{4}-\d\d-\d\dT[^\]]+)\] (\S+) \(lv ([^)]*)\) DIED at (-?\d+),(-?\d+),(-?\d+) — (.*)$/.exec(String(ln || '').trim()); if (!m) return null;
+  const parts = m[7].split(' — '), get = (k) => { const p = parts.find(x => x.startsWith(k)); return p ? p.slice(k.length).trim() : ''; };
+  const mobsTxt = get('monsters on me:'), mobs = mobsTxt && mobsTxt !== 'none seen' ? mobsTxt.split(', ') : [];
+  return { at: Date.parse(m[1]), name: m[2], level: +m[3] || null, x: +m[4], y: +m[5], z: +m[6], doing: get('doing:'), mobs, cause: parts.slice(1).join(' — ') };
+}
 function killerOf(name, d) {
+  const c = d.src.find(s => s.kind === 'cause' && s.mob); if (c) return c.mob;   // DEATHCOST: the dying character's own line knows who hit it
   const lo = d.onlyRevive ? d.at - 300000 : d.at - 120000, hi = d.at + 5000; let k = null;
   for (const h of R.hits.get(name) || []) { if (h.at > hi) break; if (h.at >= lo) k = h.who; }
   return k || (d.src.find(s => s.target) || {}).target || '';
@@ -350,7 +364,7 @@ function build(ctx, hours) {
   // OVDRILL-2026-10-29: the rows behind the tiles, kept next to this build (not in the payload; GET ...&detail=<kind>)
   const dRows = []; for (const n of names) for (const d of DL[n] || []) { const s = d.src.find(x => x.x != null) || {}, rv = d.rev || {}, P = rv.by && rv.x != null ? rv : s.x != null ? s : rv;
     dRows.push({ name: n, at: d.at, approx: !!d.approx, level: levelAt(n, d.at) ?? (states.find(c => c.name === n) || {}).level ?? null, x: P.x ?? null, y: P.y ?? null, z: P.z ?? null,
-      task: rv.task || (d.src.find(x => x.task) || {}).task || '', killer: killerOf(n, d), resBy: rv.by || '', revivedAt: rv.at || null, town: !!rv.town, how: [...new Set(d.src.map(x => x.kind).concat(d.rev ? ['revive'] : []))] }); }
+      task: (d.src.find(x => x.kind === 'cause') || {}).task || rv.task || (d.src.find(x => x.task) || {}).task || '', cause: (d.src.find(x => x.cause) || {}).cause || '', killer: killerOf(n, d), resBy: rv.by || '', revivedAt: rv.at || null, town: !!rv.town, how: [...new Set(d.src.map(x => x.kind).concat(d.rev ? ['revive'] : []))] }); }
   R.det.set(hours, { deaths: dRows, loot: { items: lootItems, who: lootWho }, cost });
   // BAGWORTH-2026-10-29 (owner: "it still says the wrong number in total adena worth in bags, you have still calculated the worn gear"): the tile is the COINS;
   // next to it the worth of what lies IN the bags (bagOf: worn gear left out, shop sell price) and what of it can be sold
@@ -360,6 +374,9 @@ function build(ctx, hours) {
 }
 
 async function handle(req, res, url, ctx) {
+  if (url.pathname === '/partydeaths.js') {   // DEATHCOST-2026-12-10: the party card's "deaths today" line (public, no secrets)
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(fs.readFileSync(path.join(ctx.DIR || __dirname, 'partydeaths.js'))); return true;
+  }
   if (url.pathname === '/overview.js') {   // the page script (public, no secrets; like /lootpage.js)
     res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(fs.readFileSync(path.join(ctx.DIR || __dirname, 'overview.js'))); return true;
   }
@@ -375,4 +392,4 @@ async function handle(req, res, url, ctx) {
   R.cache.set(hours, { at: Date.now(), v });
   ctx.json(res, 200, v); return true;
 }
-module.exports = { handle, start, build, detail, bagOf, deathsOf, totalExp, _R: R };
+module.exports = { deathLogParse, handle, start, build, detail, bagOf, deathsOf, totalExp, _R: R };

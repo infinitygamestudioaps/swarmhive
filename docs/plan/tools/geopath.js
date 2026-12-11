@@ -189,7 +189,13 @@ function findPathOnce(a, b, opts = {}) {
   const t0 = Date.now();
   // opts.avoid: [{x, y, r}] — spots a bot got stuck at (an obstacle the geodata does not show): cells inside are treated as walls
   const avoid = (opts.avoid || []).concat(opts.noLearned ? [] : learnedAvoid(a, b, opts.pad || 6000)).map(o => ({ gx: toGeoX(o.x), gy: toGeoY(o.y), r: Math.max(1, Math.round((o.r || 150) / 16)) }));
-  const blocked = (gx, gy) => avoid.some(o => Math.hypot(gx - o.gx, gy - o.gy) <= o.r);
+  const avoidAt = (gx, gy) => avoid.some(o => Math.hypot(gx - o.gx, gy - o.gy) <= o.r);
+  // LAVAPATH-2026-12-10: a floor inside a deadly water zone (FoG lava / the pool trap, water_zones.js DEADLY) is a wall - only checked when such a
+  // zone lies near the search, and not at all when the start stands in one (it must walk out of it)
+  const pd = opts.pad || 6000;
+  const lava = WATER.deadlyIn(Math.min(a.x, b.x) - pd, Math.min(a.y, b.y) - pd, Math.max(a.x, b.x) + pd, Math.max(a.y, b.y) + pd) && !(isFinite(a.z) && WATER.deadlyAt(a.x, a.y, a.z));
+  const deadly = (gx, gy, li) => { if (li === undefined || li < 0) return false; const L = layers(gx, gy); return !!(L && L[li] && WATER.deadlyAt(toWorldX(gx), toWorldY(gy), L[li].h)); };
+  const blocked = avoid.length || lava ? (gx, gy, li) => (avoid.length && avoidAt(gx, gy)) || (lava && deadly(gx, gy, li)) : null;
   const maxNodes = opts.maxNodes || 4e6, pad = opts.pad || 6000, maxMs = opts.maxMs || 20000;
   const HW = opts.hWeight > 1 ? opts.hWeight : 1.001;   // opts.hWeight (nav_atlas 2026-10-12): weighted A* for long offline walks (faster, at most hWeight x longer)
   // SWIMMING (user 2026-10-13, Tillion behind the Pirate Tunnel water): inside a water zone the server skips geodata checks, so a swimmer
@@ -218,10 +224,12 @@ function findPathOnce(a, b, opts = {}) {
       if (!dx && !dy) continue;
       const nx = gx + dx, ny = gy + dy;
       if (nx < bx1 || nx > bx2 || ny < by1 || ny > by2) continue;
-      if (avoid.length && blocked(nx, ny)) continue;
+      if (avoid.length && avoidAt(nx, ny)) continue;
       const base = dx && dy ? Math.SQRT2 : 1;
       const relax = (nl, mul) => {
         if (nl < 0 || nl > 63) return;
+        if (lava && deadly(nx, ny, nl)) return;                                  // LAVAPATH-2026-12-10
+
         const nk = KEY(nx, ny, nl), ng = gc + base * mul;
         const old = gScore.get(nk);
         if (old !== undefined && old <= ng) return;
@@ -237,7 +245,7 @@ function findPathOnce(a, b, opts = {}) {
   const cells = [];
   for (let k = found; k !== undefined; k = from.get(k)) cells.push(unkey(k));
   cells.reverse();
-  const pts = smooth(cells, opts.maxLeg || 1000, avoid.length ? blocked : null, SW);
+  const pts = smooth(cells, opts.maxLeg || 1000, blocked, SW);
   const st = SW ? swimStats(cells, SW) : null;
   // lengthUnits = the real distance (a swim cell counts once); costUnits = what the search weighed (swim x SWIM.cost)
   return Object.assign({ ok: true, points: pts, cells: cells.length, expanded, ms: Date.now() - t0, lengthUnits: st ? st.len : Math.round((gScore.get(found) || 0) * 16) },
@@ -283,7 +291,7 @@ function clear(a, b, blocked, endLayer) {
     const nl = mx && my ? diag(x, y, li, mx, my) : step(x, y, li, mx, my);
     if (nl < 0) return false;
     x += mx; y += my; li = nl;
-    if (blocked && blocked(x, y)) return false;               // an avoided spot (a bot got stuck there)
+    if (blocked && blocked(x, y, li)) return false;           // an avoided spot (a bot got stuck there) / LAVAPATH: a deadly water floor
   }
   return !endLayer || b[2] === undefined || li === b[2];
 }

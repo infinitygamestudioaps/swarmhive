@@ -64,7 +64,9 @@ check(/if \(Test-Path "\$root\\docs\\requirements\\index\.json"\)/.test(DEPLOY) 
 
 // ---- 3) update.ps1 ---------------------------------------------------------------------------------------------------------------------
 console.log('-- 3) update.ps1');
-{ const up = fs.readFileSync(path.join(ROOT, 'release', 'src', 'update.ps1'), 'utf8');
+// PKGSKIP-2026-12-11: the public package ships update.ps1 as <root>/update.ps1 (byte-identical to release/src/update.ps1) -> fall back to it
+{ const UPF = [path.join(ROOT, 'release', 'src', 'update.ps1'), path.join(ROOT, 'update.ps1')].find(f => fs.existsSync(f)) || path.join(ROOT, 'release', 'src', 'update.ps1');
+  const up = fs.readFileSync(UPF, 'utf8');
   check(/@\(2, 4, 5, 8\) -contains \$LASTEXITCODE/.test(up) && /AddMinutes\(10\)/.test(up), 'a deploy refused for the moment (gap / fight / logins / busy) is retried for up to 10 minutes');
   check(/YOUR BOTS STILL RUN THE OLD SCRIPT/.test(up) && /deploy_swarm\.ps1 -Force/.test(up), 'a deploy that never happened is said in red with the command that finishes it');
   // CLEANUPDATE-2026-11-11 (owner: "force close of all swarm and nodes so it can update correctly"). Source checks only: a real run on
@@ -84,8 +86,11 @@ console.log('-- 3) update.ps1');
 
 // ---- 4) the package -------------------------------------------------------------------------------------------------------------------
 console.log('-- 4) release_build');
-{ const rb = fs.readFileSync(path.join(__dirname, 'release_build.js'), 'utf8');
-  check(!/\['docs\/requirements'/.test(rb), 'docs\\requirements is not a shipped folder (the tester case of 1)');
+// PKGSKIP-2026-12-11: the public package has no release_build.js (owner tool, TOOLS_EXCLUDE) -> only that check is skipped there
+{ const RBF = path.join(__dirname, 'release_build.js');
+  if (fs.existsSync(RBF)) { const rb = fs.readFileSync(RBF, 'utf8');
+    check(!/\['docs\/requirements'/.test(rb), 'docs\\requirements is not a shipped folder (the tester case of 1)'); }
+  else console.log('skip release_build.js check: the public package has no release_build.js (owner tool)');
   const pk = path.join(ROOT, 'release', 'package');
   if (fs.existsSync(path.join(pk, 'docs', 'plan', 'tools'))) check(!fs.existsSync(path.join(pk, 'docs', 'requirements', 'index.json')) && fs.existsSync(path.join(pk, 'docs', 'plan', 'tools', 'deploy_swarm.ps1')), 'the built package: deploy_swarm.ps1 shipped, docs\\requirements not'); }
 

@@ -1,28 +1,28 @@
 /* BUFFS page #/buffs (BUFF PLANS 2026-10-10, Dashboard/buffpage.js). Reuses the Classes page layout (.cpl-* in classpage.css); only the
    buff-specific pieces are here. L2 skin tokens from index.html. */
-.bpcount { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: 8px; background: #8f6a14; color: #fff;
+.bpcount { display: inline-block; min-width: 16px; margin-left: 4px; padding: 0 4px; border-radius: var(--r-m); background: #8f6a14; color: #fff;
   font: 700 var(--fs-mini)/15px Tahoma, sans-serif; text-align: center; animation: cpPulse 2.2s ease-in-out infinite; }
-.bpbadge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 9px; font: 700 var(--fs-mini)/1.5 Tahoma, Verdana, sans-serif;
+.bpbadge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: var(--r-m); font: 700 var(--fs-mini)/1.5 Tahoma, Verdana, sans-serif;
   text-decoration: none; color: #ffe08a; background: #4a3a10; border: 1px solid #8f7424; animation: cpPulse 2.2s ease-in-out infinite; white-space: nowrap; }
 .bpbadge i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: cpDot 2.2s ease-out infinite; }
 .bpbanner { background: linear-gradient(90deg, rgba(140, 100, 20, .55), rgba(60, 40, 10, .4)); border-color: #8f7424; }
 .bpbanner .pulse { background: #ffc23a; }
-.bpl-board { font: 700 var(--fs-mini)/1.6 Tahoma, sans-serif; padding: 0 7px; border-radius: 9px; border: 1px solid var(--line2); white-space: nowrap; }
+.bpl-board { font: 700 var(--fs-mini)/1.6 Tahoma, sans-serif; padding: 0 7px; border-radius: var(--r-m); border: 1px solid var(--line2); white-space: nowrap; }
 .bpl-board.on { color: #9fd9b0; background: rgba(23, 58, 34, .55); }
 .bpl-board.off { color: #ffd9a0; background: rgba(90, 60, 10, .55); border-color: #8f7424; }
 .bpl-mrow { grid-template-columns: minmax(150px, 1fr) minmax(110px, .8fr) minmax(220px, 2.2fr) minmax(130px, 1fr) minmax(130px, auto); }
 .bpl-sum { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-.bpl-b { display: inline-flex; gap: 3px; align-items: baseline; padding: 0 5px; border: 1px solid var(--line2); border-radius: 3px; background: rgba(0, 0, 0, .35); white-space: nowrap; font-size: var(--fs-cap); }
+.bpl-b { display: inline-flex; gap: 3px; align-items: baseline; padding: 0 5px; border: 1px solid var(--line2); border-radius: var(--r-s); background: rgba(0, 0, 0, .35); white-space: nowrap; font-size: var(--fs-cap); }
 .bpl-b em { color: var(--muted); font-style: normal; font-size: var(--fs-mini); }
 .bpl-rot { flex-basis: 100%; color: #c8b3ff; font-size: var(--fs-cap); }
-.bpl-ov { margin-top: 8px; padding: 6px 8px; border: 1px solid #8f7424; border-radius: 3px; background: rgba(74, 58, 16, .35); font-size: var(--fs-cap); }
+.bpl-ov { margin-top: 8px; padding: 6px 8px; border: 1px solid #8f7424; border-radius: var(--r-s); background: rgba(74, 58, 16, .35); font-size: var(--fs-cap); }
 .bpl-ov h4 { margin: 0 0 4px; } .bpl-ovr .ok { color: var(--ok); }
 .bpl-rest { margin-top: 6px; }
 .bpl-list { display: grid; gap: 3px; margin-bottom: 8px; }
 .bpl-row { display: grid; grid-template-columns: minmax(150px, 1.4fr) minmax(120px, 1fr) minmax(130px, 1fr) auto; gap: 4px 8px; align-items: center; padding: 4px 6px;
-  border: 1px solid var(--line); border-radius: 3px; background: rgba(0, 0, 0, .25); font-size: var(--fs-cap); }
+  border: 1px solid var(--line); border-radius: var(--r-s); background: rgba(0, 0, 0, .25); font-size: var(--fs-cap); }
 .bpl-row.off { opacity: .55; }
-.bpl-row.on { border-left: 3px solid var(--ok); }
+.bpl-row.on { border: 1px solid var(--ok); }
 .bpl-k { display: flex; gap: 6px; align-items: center; color: var(--ink); }
 .bpl-mv { display: inline-flex; gap: 2px; } .bpl-mv button { min-width: 30px; }
 .bpl-add { display: flex; gap: 6px; margin: 4px 0 10px; } .bpl-add input { flex: 1 1 auto; min-width: 0; }
@@ -49,7 +49,7 @@ button.bpl-board:focus-visible { outline: 2px solid #f2c94c; outline-offset: 2px
 button.bpl-board span { opacity: .8; }
 /* MR.P 2026-10-10: multi-target tick list, switches, never-keep list */
 .bpl-tg { position: relative; min-width: 0; }
-.bpl-tg > summary { cursor: pointer; padding: 2px 8px; border: 1px solid var(--line, #555); border-radius: 4px; list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.bpl-tg > summary { cursor: pointer; padding: 2px 8px; border: 1px solid var(--line, #555); border-radius: var(--r-s); list-style: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
 .bpl-tg > summary::-webkit-details-marker { display: none; }
 .bpl-tgl { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 4px; max-width: 100%; }
 .bpl-tgl label { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }

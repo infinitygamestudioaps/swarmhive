@@ -48,7 +48,8 @@ has(/leftBehind\.size && !khMeHunting\(\) && autoLvl\.spot && !currentTownKey\(\
 has(/if \(khMeHunting\(\)\) \{ khAskReturn\(who, 'not with the team'\); leftBehind\.clear\(\); return; \}/, 'the split watchdog never takes a hunting team to Giran');
 has(/khMeHunting\(\) && far\.some\(m => m\.dead \|\| m\.d > 15000\)\)/, "gatherTeam: no 'team split' Giran regroup while hunting");
 has(/App\.on\('swarm\.khreturn'[\s\S]{0,900}memberReturnTrip\(/, 'members answer the return request with their own return trip');
-has(/const khHub = [\s\S]{0,700}(supplyDue\(lastSupplyAtGet\(\), now\(\)\)|supplyDueNow\(\)) && pautoOn\('supplyWatch'\)/ /* SUPPLYDAILY-2026-11-17: supplyDueNow = the same rule + once-a-day */, 'travel: the Giran regroup only when a supply run is due (party switch respected)');
+has(/const khHub = [\s\S]{0,700}((supplyDue\(lastSupplyAtGet\(\), now\(\)\)|supplyDueNow\(\)) && pautoOn\('supplyWatch'\)|return supplyTripWanted\(\);)/ /* SUPPLYDAILY-2026-11-17: supplyDueNow = the same rule + once-a-day; SUPPLYLOWONLY-2026-12-11: supplyTripWanted = due + switch + someone low + no runner */, 'travel: the Giran regroup only when a supply run is due (party switch respected)');
+has(/function supplyTripWanted\(\) \{ return supplyTripDecide\(\{ due: supplyDueNow\(\), watchOn: pautoOn\('supplyWatch'\)/, 'SUPPLYLOWONLY: supplyTripWanted still needs the due clock and the party switch');
 has(/if \(khHub && leadMode\(\)/, 'the hub regroup is gated by khHub');
 has(/b === 'fight'\) \{ if \(khEnd\(j\)\) \{ L\.khArrived = true; break; \}/, 'route walk: a fight at the destination = arrived');
 has(/!\(L\.khEnd && L\.khEnd\(L\.gate\)\)/, 'MTFIX run-on never at the destination');
@@ -68,7 +69,8 @@ has(/autoLvl\.khRbChkAt[\s\S]{0,200}khSafeRebuffMaybe\(solo\)/, 'the autolevel l
 // pure check of the safe point finder (stubbed host)
 {
   const i0 = SRC.indexOf('function khSafePoint('), i1 = SRC.indexOf('\n}\n', i0) + 2;
-  const mk = (mobs, me) => new Function('snapMobs', 'safeSpot', 'Me', 'num', SRC.slice(i0, i1) + '\nreturn khSafePoint;')(() => mobs, () => null, me, (v) => Number(v) || 0);
+  // DEADLYSTEP-2026-12-11: khSafePoint filters straight lines through the FoG lava with deadlyLine (pure, tested in test_deadlystep.js); stubbed dry here
+  const mk = (mobs, me) => new Function('snapMobs', 'safeSpot', 'Me', 'num', 'deadlyLine', SRC.slice(i0, i1) + '\nreturn khSafePoint;')(() => mobs, () => null, me, (v) => Number(v) || 0, () => false);
   const me = { X: 0, Y: 0, Z: 0 };
   ok(mk([], me)(1200).here === true, 'no monster near: rebuff right here');
   const p = mk([{ X: 300, Y: 0, Z: 0, IsDead: false }], me)(1200);

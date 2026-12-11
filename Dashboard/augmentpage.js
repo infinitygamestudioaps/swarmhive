@@ -22,11 +22,11 @@
     s.innerHTML = `<style>
       .augp .ag-grid{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:4px;align-items:stretch}
       .augp .ag-c{border:1px solid rgba(255,255,255,.1);border-radius:6px;padding:6px 4px;text-align:center;cursor:pointer;background:rgba(255,255,255,.03);min-height:44px}
-      .augp .ag-c b{display:block;font-size:15px}.augp .ag-c small{opacity:.7;font-size:11px}.augp .ag-c.zero{opacity:.45}.augp .ag-c.on{outline:2px solid var(--gold,#c9a54a)}
+      .augp .ag-c b{display:block;font-size:15px}.augp .ag-c small{opacity:.7;font-size:max(11px, var(--fs-floor, 0px))}.augp .ag-c.zero{opacity:.45}.augp .ag-c.on{outline:2px solid var(--gold,#c9a54a)}
       .augp .ag-h{font-weight:bold;padding:6px 4px;text-align:center;opacity:.85}.augp .ag-l{font-weight:bold;padding:12px 6px 0 0;white-space:nowrap}
       .augp .ag-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}.augp .ag-bar input{flex:1 1 160px;min-width:0;font-size:16px}
       .augp .ag-o{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)}
-      .augp .ag-k{display:inline-block;font-size:11px;padding:1px 6px;border-radius:8px;margin-right:6px;color:#111}
+      .augp .ag-k{display:inline-block;font-size:max(11px, var(--fs-floor, 0px));padding:1px 6px;border-radius:8px;margin-right:6px;color:#111}
       .augp .ag-p{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}.augp .ag-cat{opacity:.75;margin:10px 0 2px;font-size:13px}
       .augp .ag-hold{display:flex;flex-wrap:wrap;gap:4px}.augp button.on{outline:1px solid var(--gold,#c9a54a)}
       @media (max-width:520px){.augp .ag-l{padding-top:10px;font-size:13px}.augp .ag-c b{font-size:14px}}

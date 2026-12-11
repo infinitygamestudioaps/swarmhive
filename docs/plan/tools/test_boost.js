@@ -43,8 +43,14 @@ const tl = TL.boostTalisParse('10543:3;10533:2;10543:1;9589:1;10536:0;bad;10535:
 t('talismans: only the merchant list (no bracelet 9589), 0 skipped, duplicates added, max 200', tl.length === 3 && tl.find(x => x.id === 10543).count === 4 && tl.find(x => x.id === 10535).count === 200 && !tl.some(x => x.id === 9589 || x.id === 10536), tl);
 t('talismans: cost 12,000 adena each', TL.boostTalisCost([{ id: 10543, count: 3 }]) === 36000);
 { // the 11 ids = the datapack multisell 300900001 (minus the Iron Bracelet)
-  const ms = fs.readFileSync(path.join(ROOT, 'Scripts/data/dp/multisell/300900001.xml'), 'utf8'), prod = [...ms.matchAll(/<production count="1" id="(\d+)"/g)].map(m => +m[1]).filter(id => id !== 9589);
-  t('talismans: the list matches multisell 300900001 at 12,000 adena', prod.length === 11 && prod.every(id => TL.BOOST_TALIS[id]) && /<ingredient count="12000" id="57"/.test(ms), prod);
+  // the datapack (Scripts/data/dp) stays on the owner's PC (release_build.js ships only dp/sys/character.properties + dp/gear_db.json):
+  // the package checks the code against this pinned copy of the multisell, the owner's tree also checks the pin against the datapack itself
+  const PIN = [10533, 10534, 10535, 10536, 10537, 10538, 10539, 10540, 10541, 10542, 10543], DPF = path.join(ROOT, 'Scripts/data/dp/multisell/300900001.xml');
+  t('talismans: the merchant list = the 11 talismans of multisell 300900001 at 12,000 adena each', PIN.every(id => TL.BOOST_TALIS[id]) && Object.keys(TL.BOOST_TALIS).length === 11 && !TL.BOOST_TALIS[9589] && TL.boostTalisCost([{ id: 10533, count: 1 }]) === 12000, Object.keys(TL.BOOST_TALIS));
+  if (fs.existsSync(DPF)) {
+    const ms = fs.readFileSync(DPF, 'utf8'), prod = [...ms.matchAll(/<production count="1" id="(\d+)"/g)].map(m => +m[1]).filter(id => id !== 9589);
+    t('talismans: the list matches multisell 300900001 at 12,000 adena (datapack)', prod.length === 11 && prod.every(id => TL.BOOST_TALIS[id]) && prod.join() === PIN.join() && /<ingredient count="12000" id="57"/.test(ms), prod);
+  } else console.log('info the datapack multisell is not in this install (package): checked against the pinned list only');
 }
 t('talismans: Giran only, adena checked first, bought at Sandra via ijBuyAt (walks in front of the NPC)', /if \(!ijInGiran\(\)\)/.test(SRC) && /itemCount\(57\) < boostTalisCost\(list\)/.test(SRC) && /npc: 'Sandra', x: 80511, y: 149183, path: \['Buy a bracelet or talisman\.'\], kind: 'exchange'/.test(SRC) && /await ijBuyAt\(offer, t\.id, t\.count/.test(SRC));
 t('talismans: order + catalog + page tab', /if \(sub === 'talis'\)/.test(SRC) && CMD.includes("id: 'boosttalis'") && PG.includes('function talisHtml') && PG.includes('data-bstalis') && !/k === 'talis' \? 'soon'/.test(PG));

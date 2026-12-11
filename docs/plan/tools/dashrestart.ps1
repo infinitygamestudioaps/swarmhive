@@ -1,13 +1,22 @@
 # Dashboard-only restart (no swarm deploy, no -Force): wait until no raid_live / kamaloka_live file changed for 120 s and no item job runs
 # (max 60 min) -> pause the hive -> restart the dashboard + brain host -> wait 79/79 connected -> resume.
-Set-Location C:\L2Swarm
+# QUIETDEPLOY-2026-12-10 (safety.md S6): the restart restarts every brain-host script, so it also waits until nobody fights, escapes, raids or
+# walks a dungeon room by room (quiet_gate.ps1, the same rule as deploy_swarm.ps1 and the tester updater). The install folder is this file's.
+$root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
+Set-Location $root
+. "$PSScriptRoot\quiet_gate.ps1"
 $t0 = Get-Date
 do {
   $fresh = @(Get-ChildItem Logs -File | Where-Object { $_.Name -match '^(raid_live|kamaloka_live)' -and ((Get-Date) - $_.LastWriteTime).TotalSeconds -lt 120 })
+  # QUIETEMPTY-2026-12-10: QuietBusy returns its list as ONE object (return ,$busy); @(...) around it made an empty list count as 1 busy
+  # entry with no name ("waiting, live: " forever - the 17:17 restart never ran although nothing was running)
+  foreach ($b in (QuietBusy $root)) { if ("$b") { $fresh += [pscustomobject]@{ Name = $b } } }
   # ITEMJOBWAIT 2026-10-25: never in the middle of an item job (the 18:59 pause stopped Dagger1's buy + enchant job)
   foreach ($jf in @(Get-ChildItem 'Logs\itemjobs\*_status.json' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-10) })) {
     try { $j = Get-Content $jf.FullName -Raw | ConvertFrom-Json; if ("$($j.state)" -notmatch '^(done|failed)$') { $fresh += $jf } } catch { }
   }
+  # memwatch.md R1: a PC really out of memory restarts at once (waiting would lose everything)
+  if ($fresh.Count -and (QuietFreeMB) -lt $QuietMinFreeMB) { "$(Get-Date -Format HH:mm:ss) the PC is out of memory - restarting although: $($fresh.Name -join ',')"; $fresh = @() }
   if ($fresh.Count) { "$(Get-Date -Format HH:mm:ss) waiting, live: $($fresh.Name -join ',')"; Start-Sleep 30 }
 } while ($fresh.Count -and ((Get-Date) - $t0).TotalMinutes -lt 60)
 if ($fresh.Count) { "gave up: a live fight / item job is still running after 60 min - nothing restarted"; exit 1 }

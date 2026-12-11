@@ -28,7 +28,7 @@
 .lp-zoom button { min-width: 34px; min-height: 34px; padding: 0 6px; font-size: var(--fs-em); font-weight: 700; }
 .lp-zoom button.on { color: var(--ok); }
 .lp-info { position: absolute; left: 6px; bottom: 6px; right: 50px; z-index: 2; font-size: var(--fs-mini); color: #f1e7cb; text-shadow: 0 1px 2px #000;
-  background: rgba(0, 0, 0, .55); padding: 3px 6px; border-radius: 3px; pointer-events: none; overflow-wrap: anywhere; }
+  background: rgba(0, 0, 0, .55); padding: 3px 6px; border-radius: var(--r-s); pointer-events: none; overflow-wrap: anywhere; }
 .lp-info:empty { display: none; }
 .lp-legend { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: var(--fs-mini); color: var(--muted); margin-top: 5px; align-items: center; }
 .lp-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -40,14 +40,14 @@
 
 /* ---- member cards: a page-level grid (no max-height, no overflow) ---- */
 .lp-cards { display: grid; gap: 8px; min-width: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-content: start; }
-.lpm { cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 7px; border-left-color: var(--pc, #3a3320);
+.lpm { cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 7px; border-color: var(--pc, #3a3320);
   background: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(0, 0, 0, .25)); transition: border-color .3s, box-shadow .3s; }
 .lpm > div { min-width: 0; }
 .lpm.sel { border-color: #fff; box-shadow: 0 0 0 1px #fff inset, 0 0 12px rgba(255, 255, 255, .28); }
 .lpm.stale { opacity: .5; } .lpm.stale .lp-r2 .gauge i { transition: none; }
 .lpm.dead { filter: grayscale(.65); }
 .lpm.stuck { border-color: #e0483c; }
-.lpm.aggro2 { border-left-color: #ff5a45; }
+.lpm.aggro2 { border-color: #ff5a45; }
 /* 1 who */
 .lpm .lp-r1 { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
 .lpm .lp-r1 .gi.role { width: 30px; height: 30px; }
@@ -81,7 +81,7 @@
 .lpm .lp-tg, .lpm .lp-rt { display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, 38%) auto; gap: 6px; align-items: center; font-size: var(--fs-cap); }
 .lpm .lp-tg .tn, .lpm .lp-rt .tn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #ffb38a; }
 .lpm .lp-rt .tn { color: #9ff5b0; } .lpm .lp-tg.raid .tn { color: #f0c040; }
-.lpm .tb { position: relative; height: 12px; background: #1d1310; border: 1px solid #000; border-radius: 2px; overflow: hidden; }
+.lpm .tb { position: relative; height: 12px; background: #1d1310; border: 1px solid #000; border-radius: var(--r-s); overflow: hidden; }
 .lpm .tb i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#e0483c, #8f1f16); transition: width .6s ease-out; }
 .lpm .lp-rt .tb i { background: linear-gradient(#5fe08a, #23874a); }
 .lpm .tb em { position: relative; display: block; text-align: center; font: 700 var(--fs-mini)/12px Consolas, monospace; font-style: normal; color: #fff; text-shadow: 0 0 2px #000; }
@@ -92,7 +92,7 @@
 /* 6 buffs / debuffs with a time bar */
 .lpm .lp-bfs { display: flex; flex-wrap: wrap; gap: 2px 3px; align-items: center; min-width: 0; }
 .lp-bf { position: relative; width: 20px; height: 22px; flex: none; }
-.lp-bf img { width: 20px; height: 20px; display: block; border: 1px solid #000; border-radius: 2px; }
+.lp-bf img { width: 20px; height: 20px; display: block; border: 1px solid #000; border-radius: var(--r-s); }
 .lp-bf i { position: absolute; left: 0; bottom: 0; height: 2px; background: #7fd0ff; transition: width .8s linear; }
 .lp-bf.deb img { border-color: #c03a2c; box-shadow: 0 0 0 1px #c03a2c; } .lp-bf.deb i { background: #ff6a55; }
 .lp-bf.low i { background: #ffb020; } .lp-bf.low img { animation: lpBlink 1s ease-in-out infinite; }
@@ -117,11 +117,11 @@
 /* EXP DELTA (user 2026-10-09 09:20): "+1,234 exp (+0.01%)" left of the exp %, green float-up for gains, red for losses; ~6 s then gone.
    Also used in the Parties tab member rows (index.html memberRow .xp). Absolutely placed: the row layout never jumps. */
 .mem2 .xp { position: relative; }
-.xpd { position: absolute; right: calc(100% + 4px); top: -1px; white-space: nowrap; font: 700 var(--fs-mini) Consolas, monospace; padding: 0 4px; border-radius: 3px;
+.xpd { position: absolute; right: calc(100% + 4px); top: -1px; white-space: nowrap; font: 700 var(--fs-mini) Consolas, monospace; padding: 0 4px; border-radius: var(--r-s);
   pointer-events: none; z-index: 3; animation: xpd-float 6s ease-out forwards; }
 .xpd.gain { color: #9ff59a; background: rgba(10, 40, 12, .88); border: 1px solid #3f9a4f; text-shadow: 0 0 4px rgba(80, 255, 90, .45); }
 .xpd.loss { color: #ffb0a3; background: rgba(50, 10, 8, .9); border: 1px solid #b33a2c; text-shadow: 0 0 4px rgba(255, 70, 50, .45); }
-.xpd.lvl { color: #fff3b0; border-color: #e3c27a; background: rgba(60, 45, 5, .92); }
+.xpd.lvl { color: #fff3b0; border-color: var(--gold, #e3c27a); background: rgba(60, 45, 5, .92); }
 /* on the cards (live view, character page) the pop-up takes the class line, in the flow: the name stays readable */
 .lpc .h .xslot { text-align: right; overflow: visible; }
 .xpd.inl { position: static; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; right: auto; top: auto; animation-name: xpd-pop; }

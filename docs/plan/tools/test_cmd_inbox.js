@@ -160,8 +160,12 @@ function window(me, inParty) {
   for (let i = 0; i < 60 && !PORT; i++) await new Promise(r => timers.setTimeout(r, 50));
   const dry = await call('/api/command', { cmd: '!level', dryRun: true });
   const leader = dry.j && dry.j.sends && dry.j.sends[0] && dry.j.sends[0].to;
-  const member = (() => { try { return fs.readdirSync(path.join(ROOT, 'Logs')).filter(f => /^swarm_state_.+\.json$/.test(f)).map(f => f.slice(12, -5)).find(n => n !== leader); } catch (e) { return null; } })();
+  // a teammate the dashboard itself knows (its own dry run for the leader's party), never just any Logs/swarm_state_*.json file:
+  // the tester package's Logs hold state files of characters its neutralised swarm.config.json does not list -> "unknown character"
+  const dryP = leader ? await call('/api/command', { cmd: '/stopcombat', target: 'party:' + leader, dryRun: true }) : null;
+  const member = ((dryP && dryP.j && dryP.j.sends) || []).map(s => s.to).find(n => n && n !== leader) || null;
   check(!!leader, `dry run plan: !level -> ${leader} (${dry.j && dry.j.sends && dry.j.sends[0].via})`);
+  check(!!member, `dry run plan: the leader's party has a teammate for the per-character sends (${member})`);
   const wins = [leader, member].filter(Boolean).map(n => window(n, true));
   const pump = timers.setInterval(() => wins.forEach(w => { try { w(); } catch (e) { } }), 200);
 

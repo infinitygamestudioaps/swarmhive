@@ -27,7 +27,7 @@
       .ccl-top h2 { margin: 0; display: flex; gap: 8px; align-items: center; }
       .ccl-top input { flex: 1 1 200px; min-width: 0; }
       .ccl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-      .ccl-chip { border: 1px solid #5a4a2e; background: transparent; color: inherit; border-radius: 3px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+      .ccl-chip { border: 1px solid #5a4a2e; background: transparent; color: inherit; border-radius: 3px; padding: 4px 9px; cursor: pointer; font-size: max(12px, var(--fs-floor, 0px)); }
       .ccl-chip.on { background: #6b5632; color: #fff; }
       .ccl-help { opacity: .85; font-size: 13px; margin: 0; }
       .ccl-groups { display: grid; gap: 14px; }
@@ -35,45 +35,45 @@
       .ccl-card { display: grid; gap: 4px; padding: 9px 11px; border: 1px solid #4a3f2c; border-radius: 4px; background: rgba(0,0,0,.18); text-decoration: none; color: inherit; min-width: 0; }
       .ccl-card:hover, .ccl-card:focus-visible { border-color: #b08a4a; outline: none; }
       .ccl-card b { font-size: 14px; }
-      .ccl-tiers { font-size: 12px; opacity: .85; line-height: 1.5; }
+      .ccl-tiers { font-size: max(12px, var(--fs-floor, 0px)); opacity: .85; line-height: 1.5; }
       .ccl-tiers span { white-space: nowrap; }
-      .ccl-cnt { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #3d6b4a; color: #fff; font-size: 11px; text-align: center; margin-left: 2px; }
+      .ccl-cnt { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: #3d6b4a; color: #fff; font-size: max(11px, var(--fs-floor, 0px)); text-align: center; margin-left: 2px; }
       .ccl-chars { display: flex; flex-wrap: wrap; gap: 6px; }
-      .ccl-char { font-size: 12px; padding: 3px 7px; border-radius: 3px; border: 1px solid #4a3f2c; text-decoration: none; color: inherit; }
+      .ccl-char { font-size: max(12px, var(--fs-floor, 0px)); padding: 3px 7px; border-radius: 3px; border: 1px solid #4a3f2c; text-decoration: none; color: inherit; }
       .ccl-char.off { opacity: .55; }
       .ccl-tier { border: 1px solid #4a3f2c; border-radius: 4px; background: rgba(0,0,0,.15); }
       .ccl-tier > summary { cursor: pointer; padding: 9px 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; list-style: none; }
       .ccl-tier > summary b { font-size: 15px; }
-      .ccl-band { font-family: monospace; font-size: 12px; padding: 1px 6px; border: 1px solid #6b5632; border-radius: 3px; }
+      .ccl-band { font-family: monospace; font-size: max(12px, var(--fs-floor, 0px)); padding: 1px 6px; border: 1px solid #6b5632; border-radius: 3px; }
       .ccl-body { padding: 0 12px 12px; display: grid; gap: 10px; min-width: 0; }
       .ccl-tw { overflow-x: auto; border: 1px solid #3a3226; border-radius: 3px; }
-      .ccl-t { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 12.5px; }
+      .ccl-t { border-collapse: collapse; width: 100%; min-width: 760px; font-size: max(12.5px, var(--fs-floor, 0px)); }
       .ccl-t th, .ccl-t td { text-align: left; vertical-align: top; padding: 5px 7px; border-bottom: 1px solid #3a3226; }
-      .ccl-t th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; opacity: .8; background: rgba(0,0,0,.25); position: sticky; top: 0; }
+      .ccl-t th { font-size: max(11px, var(--fs-floor, 0px)); text-transform: uppercase; letter-spacing: .05em; opacity: .8; background: rgba(0,0,0,.25); position: sticky; top: 0; }
       .ccl-t tr.off td { opacity: .55; }
       .ccl-ic { width: 22px; height: 22px; vertical-align: middle; margin-right: 5px; display: inline-block; }
-      .ccl-asp { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,.08); white-space: nowrap; }
+      .ccl-asp { font-size: max(11px, var(--fs-floor, 0px)); padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,.08); white-space: nowrap; }
       .ccl-asp.bad { background: rgba(170,60,50,.35); } .ccl-asp.warn { background: rgba(190,140,40,.35); } .ccl-asp.ok { background: rgba(60,140,80,.35); }
-      .ccl-when { display: block; margin-top: 3px; font-size: 11px; opacity: .8; font-family: monospace; }
-      .ccl-tog { border: 1px solid #6b5632; background: transparent; color: inherit; border-radius: 3px; padding: 3px 8px; cursor: pointer; font-size: 12px; min-width: 44px; }
+      .ccl-when { display: block; margin-top: 3px; font-size: max(11px, var(--fs-floor, 0px)); opacity: .8; font-family: monospace; }
+      .ccl-tog { border: 1px solid #6b5632; background: transparent; color: inherit; border-radius: 3px; padding: 3px 8px; cursor: pointer; font-size: max(12px, var(--fs-floor, 0px)); min-width: 44px; }
       .ccl-tog.on { background: #3d6b4a; border-color: #3d6b4a; color: #fff; }
       .ccl-tog.user { box-shadow: 0 0 0 1px #d4a74a; }
-      .ccl-src { font-family: monospace; font-size: 11px; opacity: .7; }
+      .ccl-src { font-family: monospace; font-size: max(11px, var(--fs-floor, 0px)); opacity: .7; }
       .ccl-live { display: grid; gap: 8px; }
-      .ccl-lc { border: 1px dashed #4a3f2c; border-radius: 4px; padding: 8px 10px; display: grid; gap: 5px; font-size: 12.5px; min-width: 0; }
+      .ccl-lc { border: 1px dashed #4a3f2c; border-radius: 4px; padding: 8px 10px; display: grid; gap: 5px; font-size: max(12.5px, var(--fs-floor, 0px)); min-width: 0; }
       .ccl-lc .row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-      .ccl-lc .lab { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; opacity: .7; min-width: 70px; }
-      .ccl-pill { font-size: 11.5px; padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,.07); white-space: nowrap; }
+      .ccl-lc .lab { font-size: max(11px, var(--fs-floor, 0px)); text-transform: uppercase; letter-spacing: .05em; opacity: .7; min-width: 70px; }
+      .ccl-pill { font-size: max(11.5px, var(--fs-floor, 0px)); padding: 1px 6px; border-radius: 3px; background: rgba(255,255,255,.07); white-space: nowrap; }
       .ccl-rules { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
       .ccl-msg { padding: 6px 10px; border-radius: 3px; background: rgba(60,140,80,.3); font-size: 13px; }
       .ccl-msg.bad { background: rgba(170,60,50,.35); }
-      .ccl-notes { margin: 0; padding-left: 18px; font-size: 12.5px; opacity: .9; }
+      .ccl-notes { margin: 0; padding-left: 18px; font-size: max(12.5px, var(--fs-floor, 0px)); opacity: .9; }
       .ccl-guide { font-size: 13px; line-height: 1.5; }
       .ccl-guide .tw { overflow-x: auto; border: 1px solid #3a3226; border-radius: 3px; margin: 6px 0; }
-      .ccl-guide table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 12.5px; }
+      .ccl-guide table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: max(12.5px, var(--fs-floor, 0px)); }
       .ccl-guide th, .ccl-guide td { text-align: left; vertical-align: top; padding: 5px 7px; border-bottom: 1px solid #3a3226; }
-      .ccl-guide th { background: rgba(0,0,0,.25); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-      .ccl-guide code { font-size: 12px; background: rgba(255,255,255,.07); padding: 0 3px; border-radius: 2px; }
+      .ccl-guide th { background: rgba(0,0,0,.25); font-size: max(11px, var(--fs-floor, 0px)); text-transform: uppercase; letter-spacing: .04em; }
+      .ccl-guide code { font-size: max(12px, var(--fs-floor, 0px)); background: rgba(255,255,255,.07); padding: 0 3px; border-radius: 2px; }
       @media (max-width: 560px) { .ccl-grid { grid-template-columns: 1fr; } }
       /* phones: every row is a card (type + on/off on top, the skill, learned + weapon, the rule as its own line, why) - nothing to swipe sideways */
       @media (max-width: 760px) {
@@ -87,17 +87,17 @@
         .ccl-t tr.off { opacity: .6; } .ccl-t tr.off td { opacity: 1; }
         .ccl-t td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
         .ccl-t td:empty { display: none; }
-        .ccl-t td[data-l]::before { content: attr(data-l); display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; opacity: .6; }
+        .ccl-t td[data-l]::before { content: attr(data-l); display: block; font-size: max(10.5px, var(--fs-floor, 0px)); text-transform: uppercase; letter-spacing: .05em; opacity: .6; }
         .ccl-t .c-asp { grid-area: asp; } .ccl-t .c-skill { grid-area: skill; font-size: 14px; font-weight: 600; }
         .ccl-t .c-skill .ccl-src { font-weight: 400; }
         .ccl-t .c-lrn { grid-area: lrn; } .ccl-t .c-wpn { grid-area: wpn; }
         .ccl-t .c-rule { grid-area: rule; padding-top: 5px; border-top: 1px solid #3a3226; }
         .ccl-t .c-auto { grid-area: auto; text-align: right; align-self: start; }
-        .ccl-t .c-why { grid-area: why; font-size: 12px; opacity: .75; }
+        .ccl-t .c-why { grid-area: why; font-size: max(12px, var(--fs-floor, 0px)); opacity: .75; }
         .ccl-tog { min-height: 36px; min-width: 58px; font-size: 13px; }
         .ccl-pill { white-space: normal; }
         .ccl-lc .lab { min-width: 0; flex-basis: 100%; }
-        .ccl-guide .tw::before { content: 'swipe sideways for the whole table →'; display: block; font-size: 11px; opacity: .6; padding: 3px 6px; }
+        .ccl-guide .tw::before { content: 'swipe sideways for the whole table →'; display: block; font-size: max(11px, var(--fs-floor, 0px)); opacity: .6; padding: 3px 6px; }
       }`;
     document.head.appendChild(st);
   }
@@ -153,7 +153,7 @@
     const badge = (s) => `<span class="ccl-asp ${s === 'fixed' || s === 'live' || s === 'answered' ? 'ok' : 'warn'}">${h({ fixed: 'fixed', live: 'live', answered: 'answered', data: 'from the game data' }[s] || s)}</span>`;
     const block = (title, items, open, row) => `<details class="ccl-tier"${open ? ' open' : ''}><summary><b>${h(title)}</b><span class="muted">${items.length}</span></summary><div class="ccl-body"><ol class="ccl-rules">${items.map(row).join('')}</ol></div></details>`;
     return `<div class="ccl-lc" style="border-style:solid"><div class="row"><b>What is going on</b><span class="muted">${h(T.classes || '?')} classes · ${h(T.rows || '?')} guide rows · ${S.idx.chars.filter(c => c.guide).length} of ${S.idx.chars.length} characters already use the class guide · updated ${h(st.updated || '')}</span></div>
-      <div class="muted" style="font-size:12px">Every character whose class has guide rows casts exactly those rows: the guide's order, only with the weapon each skill needs, each rule checked before the cast; never / obsolete rows and rows you switch off are never cast by Hive. A character that is not ✓ below has not reported the new plan yet (it needs the swarm.js deploy) or has Hive skills switched off (then its own L2Swarm profile casts).</div></div>
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">Every character whose class has guide rows casts exactly those rows: the guide's order, only with the weapon each skill needs, each rule checked before the cast; never / obsolete rows and rows you switch off are never cast by Hive. A character that is not ✓ below has not reported the new plan yet (it needs the swarm.js deploy) or has Hive skills switched off (then its own L2Swarm profile casts).</div></div>
       ${block('Why the bots used wrong skills, and what is fixed', st.why || [], false, (w) => `<li>${badge(w.state)} <b>${h(w.t)}</b><br><span class="muted">Was:</span> ${h(w.was)}<br><span class="muted">Now:</span> ${h(w.now)}</li>`)}
       ${(st.afterLive || []).length ? block('Found and fixed after going live', st.afterLive, true, (w) => `<li>${badge(w.state)} <b>${h(w.t)}</b><br><span class="muted">Was:</span> ${h(w.was)}<br><span class="muted">Now:</span> ${h(w.now)}</li>`) : ''}
       ${block('The 8 proposals of the guide', st.proposals || [], false, (p) => `<li>${badge(p.state)} <b>${h(p.t)}</b><br>${h(p.now)}</li>`)}
@@ -175,7 +175,7 @@
         const n = l.tiers.reduce((s, t) => s + t.chars, 0), rows = l.tiers.reduce((s, t) => s + t.rows, 0);
         return `<a class="ccl-card" href="#/combat/line/${encodeURIComponent(l.name)}"><b>${h(l.name)}${n ? ` <span class="ccl-cnt" title="our characters">${n}</span>` : ''}</b>
           <div class="ccl-tiers">${l.tiers.map(t => `<span>${h(t.name)} <span class="muted">${h(t.band)}</span>${t.chars ? ` <span class="ccl-cnt">${t.chars}</span>` : ''}</span>`).join(' → ')}</div>
-          <div class="muted" style="font-size:11px">${rows} guide rows</div></a>`; }).join('')}</div></div>`).join('')}
+          <div class="muted" style="font-size:max(11px, var(--fs-floor, 0px))">${rows} guide rows</div></a>`; }).join('')}</div></div>`).join('')}
       ${!mineFirst.length && !ours.length ? '<div class="muted">Nothing matches.</div>' : ''}</div>`;
   }
   // ---------------------------------------------------------------- one line
@@ -207,7 +207,7 @@
             <td class="c-skill">${sicon(r.skill)}${h(r.name)} <span class="ccl-src">${h(r.skill == null ? '' : r.skill)}</span></td>
             <td class="c-lrn" data-l="Learned">${h(r.learn || '')}</td><td class="c-wpn" data-l="Weapon">${(r.weapon || []).map(w => h(W[w] || w)).join(', ') || '<span class="muted">any</span>'}</td>
             <td class="c-rule" data-l="When">${h(r.trigger || '')}${r.whenText ? `<span class="ccl-when">${h(r.whenText)}</span>` : ''}${r.when && r.when.text ? `<span class="ccl-when">not checkable: ${h(r.when.text)}</span>` : ''}</td>
-            <td class="c-auto">${r.skill == null ? '' : `<button type="button" class="ccl-tog${r.auto ? ' on' : ''}${r.user ? ' user' : ''}" aria-pressed="${!!r.auto}" data-ccltog="${t.cid}|${h(r.key)}|${r.auto ? 0 : 1}" title="${r.user ? 'your choice (guide: ' + (r.def ? 'on' : 'off') + ') — long text: tap again to change' : 'the guide says ' + (r.def ? 'on' : 'off')}">${r.auto ? 'On' : 'Off'}</button>${r.auto && r.manual ? '<br><span class="ccl-when" title="Hive cannot check this rule, so the row is not cast by itself">not by itself</span>' : ''}${r.user ? `<br><button type="button" class="ccl-chip" style="margin-top:3px;font-size:10px" data-ccldef="${t.cid}|${h(r.key)}">guide</button>` : ''}`}</td>
+            <td class="c-auto">${r.skill == null ? '' : `<button type="button" class="ccl-tog${r.auto ? ' on' : ''}${r.user ? ' user' : ''}" aria-pressed="${!!r.auto}" data-ccltog="${t.cid}|${h(r.key)}|${r.auto ? 0 : 1}" title="${r.user ? 'your choice (guide: ' + (r.def ? 'on' : 'off') + ') — long text: tap again to change' : 'the guide says ' + (r.def ? 'on' : 'off')}">${r.auto ? 'On' : 'Off'}</button>${r.auto && r.manual ? '<br><span class="ccl-when" title="Hive cannot check this rule, so the row is not cast by itself">not by itself</span>' : ''}${r.user ? `<br><button type="button" class="ccl-chip" style="margin-top:3px;font-size:max(10px, var(--fs-floor, 0px))" data-ccldef="${t.cid}|${h(r.key)}">guide</button>` : ''}`}</td>
             <td class="c-why">${h(r.why || '')} <span class="ccl-src" title="where the row comes from">${h(SRC_TEXT[r.src] || r.src || '')}</span></td></tr>`).join('')}
         </tbody></table></div>` : '<div class="muted">No rows for this class yet.</div>'}
         ${t.inherited && t.inherited.length ? `<details><summary class="muted" style="cursor:pointer">Also used from the classes before (${t.inherited.filter(r => r.auto).length} auto of ${t.inherited.length}) — Hive drops an old one when this class has a newer skill of the same kind for the same weapon</summary>

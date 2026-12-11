@@ -81,7 +81,9 @@ const ht = piece('const huntSkip = {', '/** Mob i passende') + piece('function h
 const mobs = [];
 const mk = (id, x, y) => { const m = { objId: id, X: x, Y: y, Z: -3100, IsDead: false, Name: 'Ol Mahum Commander', NpcId: 20438, HpPercent: 100 }; m.ref = m; return m; };
 const autoLvl = { spot: Object.assign({}, sp) };
-const envH = { now: () => T, num: Number, Me: { Level: 22 }, soloChar: () => false, soloMobList: () => [], soloRaidSpots: () => [], snapMobs: () => mobs,
+// MOBLOW-2026-12-11: huntTarget's low-level skip = the real MOBLOW-PURE block with the default setting (8 below, as before)
+const MOBLOW = (() => { const a = src.indexOf('// MOBLOW-PURE-BEGIN'), b = src.indexOf('// MOBLOW-PURE-END'); return new Function(src.slice(a, b) + '\nreturn { mobTooLow, MOBLOW };')(); })();
+const envH = { mobTooLow: MOBLOW.mobTooLow, mobLowBelow: () => MOBLOW.MOBLOW.def, now: () => T, num: Number, Me: { Level: 22 }, soloChar: () => false, soloMobList: () => [], soloRaidSpots: () => [], snapMobs: () => mobs,
   ignoredMob: () => false, huntBlacklisted: () => false, pairs: { on: false, taken: new Set() }, meSnap: () => ({ X: C.x, Y: C.y, Z: -3100 }), CONFIG: { rest: { zLimit: 500 } },
   // HPUNKNOWN-2026-10-27: the pickers use the real hpZeroKnown (HP 0 with MaxHP 0 = never targeted, alive)
   hpZeroKnown: (() => { const s = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'Scripts_dev', 'swarm.js'), 'utf8'), i = s.indexOf('function hpZeroKnown(m)'), j = s.indexOf('\n', i); return new Function('num', s.slice(i, j) + '\nreturn hpZeroKnown;')((v) => Number(v) || 0); })(),

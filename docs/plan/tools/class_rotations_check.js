@@ -6,7 +6,7 @@ const CS = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'class_ski
 const ASPECTS = ['single', 'opener', 'aoe', 'aoe-self', 'burst', 'debuff', 'cc', 'toggle', 'selfbuff', 'partybuff', 'heal', 'groupheal', 'recharge', 'cure', 'res', 'summon', 'pet', 'spoil', 'sweep', 'mp', 'emergency', 'never', 'obsolete'];
 const WEAPONS = ['SWORD', 'BLUNT', '2H_SWORD', '2H_BLUNT', 'DAGGER', 'DUALDAGGER', 'DUAL', 'POLE', 'BOW', 'CROSSBOW', 'FIST', 'RAPIER', 'ANCIENT', 'SHIELD', 'NOT_BOW'];
 const WHEN = ['onCooldown', 'mobsMin', 'mobsMax', 'hpBelow', 'hpAbove', 'mpBelow', 'mpAbove', 'cpAbove', 'targetHpAbove', 'targetHpBelow', 'distMin', 'distMax', 'targetHas', 'targetLacks', 'behind', 'bigTarget', 'raidOnly', 'notRaid',
-  'soloOnly', 'partyOnly', 'fightOnly', 'outOfCombat', 'always', 'alliesBelow', 'allyBelow', 'tankBelow', 'mobsOnMe', 'onTank', 'boardMissing', 'item', 'corpse', 'noSpoiler', 'summonOut', 'noFrenzyWindow', 'afterSkill', 'charges', 'souls', 'mobType', 'text'];
+  'soloOnly', 'partyOnly', 'fightOnly', 'noPull', 'outOfCombat', 'always', 'alliesBelow', 'allyBelow', 'tankBelow', 'mobsOnMe', 'onTank', 'boardMissing', 'item', 'corpse', 'noSpoiler', 'summonOut', 'noFrenzyWindow', 'afterSkill', 'charges', 'souls', 'mobType', 'text'];
 const BANDS = ['1-19', '20-39', '40-75', '76-85'];
 // every class id -> the skills it and its parents learn; the band of each class id
 const own = {}, band = {}, lineOf = {};

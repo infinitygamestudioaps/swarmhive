@@ -74,7 +74,11 @@ t('A13 onlineOf keeps only logged-in accounts with a character (a hooked / not-i
   t('D5 the bar (renderFull) gets memAlert + hiveGap and shows the pagefile / restart / not-in-Hive lines', /renderFull\(Object\.assign\(\{\}, STATE\.full, \{ mem: STATE\.memAlert, gap: STATE\.hiveGap \}\)\)/.test(IDX) && /Windows pagefile too small/.test(IDX) && /L2Swarm was restarted: the PC ran out of memory/.test(IDX) && /Logged in but not in Hive/.test(IDX));
   t('D6 PC tab New engine lists every gap row; attach / restarts reuse the existing data-eng buttons (asks first)', /id="pcEngineGap"/.test(IDX) && /renderEngineGap\(g\.gap\)/.test(IDX) && /fix === 'attach'\) return `<button data-eng="move"/.test(IDX) && /data-eng="dashrestart"/.test(IDX) && /data-eng="bhrestart"/.test(IDX));
   t('D7 PC tab MemWatch text = the new rule (hard limit, RAM plenty, pagefile = warning, never a restart); the old "below 3 GB" sentence is gone', /while less than \$\{gbTxt\(/.test(IDX) && /pagefile is too small: a warning, never a restart/.test(IDX) && !/nearly out of memory \(free commit memory below \$\{Math\.round\(L\.minCommitMB/.test(IDX));
-  const PG = fs.readFileSync(path.join(ROOT, 'docs', 'requirements', 'pages.md'), 'utf8');
-  t('D8 pages.md (#/pc) names the gap list and the MemWatch bar', /ONLINEGAP-2026-11-10/.test(PG) && /memwatch_alert\.json/.test(PG));
+  // PKGSKIP-2026-12-11: the public package ships without docs/requirements (the owner's specification) -> only D8 is skipped there
+  const PGF = path.join(ROOT, 'docs', 'requirements', 'pages.md');
+  if (fs.existsSync(PGF)) {
+    const PG = fs.readFileSync(PGF, 'utf8');
+    t('D8 pages.md (#/pc) names the gap list and the MemWatch bar', /ONLINEGAP-2026-11-10/.test(PG) && /memwatch_alert\.json/.test(PG));
+  } else console.log('skip D8: needs docs/requirements/pages.md (the public package ships without docs/requirements)');
   console.log(`onlinegap: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -18,8 +18,12 @@ const P = new Function(`const npcString = (id) => String(id);\n${fnSrc('cleanByp
 // R1 words -> letters (the four words Louie's page offers)
 const L = P.L2DAY_LETTER;
 t(Object.keys(L).length === 14 && L.A === 3875 && L.II === 3888, '14 letters, A = 3875 .. II = 3888');
-const items = JSON.parse(fs.readFileSync(path.join(ROOT, 'Dashboard', 'data', 'items.json'), 'utf8'));
-t(Object.entries(L).every(([k, id]) => (items[id] || [])[0] === 'L2Day - ' + k), 'every letter id has the item name "L2Day - <letter>" (checked by NAME)');
+// PKGSKIP-2026-12-11: Dashboard/data/items.json comes from the user's client data (SETUP -Images makes it; not in the public package) -> only this check is skipped there
+const ITEMSF = path.join(ROOT, 'Dashboard', 'data', 'items.json');
+if (fs.existsSync(ITEMSF)) {
+  const items = JSON.parse(fs.readFileSync(ITEMSF, 'utf8'));
+  t(Object.entries(L).every(([k, id]) => (items[id] || [])[0] === 'L2Day - ' + k), 'every letter id has the item name "L2Day - <letter>" (checked by NAME)');
+} else console.log('skip letter item names: needs Dashboard/data/items.json (made by SETUP -Images from your client; not in the public package)');
 t(Object.entries(P.L2DAY_WORDS).every(([w, ls]) => ls.join('').replace('II', 'II') === w.toUpperCase().replace(/^LIITOGGLE$/, 'LIITOGGLE')), 'each word is spelled by its letters', JSON.stringify(P.L2DAY_WORDS));
 t(P.l2dayWord('lineageii') === 'LineageII' && P.l2dayWord('ncsoft') === 'NCSoft' && P.l2dayWord('foo') === null, 'the word is matched case-insensitively, unknown = null');
 const n1 = P.l2dayNeed('LineageII', 1);
@@ -41,12 +45,16 @@ t(d.used.length === 1 && d.used[0].id === L.T && d.used[0].count === 1, 'a lette
 t(P.l2dayDiff({ 57: 5 }, { 57: 5 }).got.length === 0, 'no change = no reward (the run stops: refused)');
 
 // R4 the right link on Louie's real page (x5 / x10 repeat in every row)
-const page = fs.readFileSync(path.join(__dirname, 'fixtures', 'louie_the_cat.html'), 'utf8');
+// PKGSKIP-2026-12-11: the public package ships only fixtures/qdialog (release_build.js) -> without fixtures/louie_the_cat.html these 3 checks are skipped
+const LOUIEF = path.join(__dirname, 'fixtures', 'louie_the_cat.html');
+if (fs.existsSync(LOUIEF)) {
+const page = fs.readFileSync(LOUIEF, 'utf8');
 const rows = page.split(/<tr\b/i).slice(1).map(r => P.npcLinks(r));
 const pick = (w, m) => (P.l2dayLink(rows, w, m) || {}).cmd;
 t(pick('LineageII', 'x1') === '00' && pick('LineageII', 'x5') === '01' && pick('LineageII', 'x10') === '02', 'LineageII x1/x5/x10 = 00/01/02');
 t(pick('LIIToggle', 'x5') === '04' && pick('NCSoft', 'x10') === '08' && pick('Throne', 'x5') === '0a' && pick('Throne', 'x1') === '09', 'LIIToggle x5 = 04, NCSoft x10 = 08, Throne x1/x5 = 09/0a');
 t(P.l2dayLink(rows, 'Nope', 'x1') === null, 'a word not on the page = no link');
+} else console.log("skip Louie page link checks (3): needs docs/plan/tools/fixtures/louie_the_cat.html (not in the public package)");
 
 // R5 the run: Giran, warehouse first, owner order stops it, every exchange logged, refusals stop, queue waits in order
 const run = fnSrc('l2dayRun');
@@ -78,7 +86,9 @@ const API = require(path.join(ROOT, 'Dashboard', 'l2day_api.js'));
 const info = API.info({ DIR: path.join(ROOT, 'Dashboard'), DATA, LOGS });
 t(info.collector === 'Dagger1', 'collector = the letters receiver (stash_rules.json letters.to)');
 t(info.stock.total[L.N] === 116 && info.stock.bag[L.N] === 1 && info.stock.clanWh[L.N] === 115, 'stock = collector bag + clan warehouse (N 1 + 115 = 116)');
-t(info.letters.length === 14 && info.letters.every(x => /^icon\/etc_alphabet_/.test(x.icon)), 'every letter comes with its icon');
+// PKGSKIP-2026-12-11: the icons come from Dashboard/data/items.json (client data, not in the public package) -> skipped without it
+if (fs.existsSync(ITEMSF)) t(info.letters.length === 14 && info.letters.every(x => /^icon\/etc_alphabet_/.test(x.icon)), 'every letter comes with its icon');
+else console.log('skip letter icons: needs Dashboard/data/items.json (not in the public package)');
 const w = Object.fromEntries(info.words.map(x => [x.word, x]));
 t(w.LineageII.alone === 35 && w.LIIToggle.alone === 46 && w.NCSoft.alone === 26 && w.Throne.alone === 32, 'each word made alone from the stock (35 / 46 / 26 / 32)');
 // PRIORITY-2026-10-31 (owner: "Always calculate based on top pick. LineageII is best, then L2Toggle and so on"): 'possible' = in that order
@@ -90,7 +100,8 @@ t(info.queue.length === 1 && info.queue[0].cmd === '!l2day Throne 3 x5', 'the qu
 const R = info.rewards;
 t(R.exchanges === 3 && R.history[0].word === 'NCSoft', '3 exchanges read (a broken line skipped), newest first');
 t(R.total[0].name === 'Quick Healing Potion' && R.total[0].times === 2 && R.total[0].count === 7, 'rewards summed, most frequent first (Quick Healing Potion 2x, 7)');
-t(R.total.every(x => /^icon\//.test(x.icon)) && R.history.every(r => r.rewards.every(g => g.id === L.A || /^icon\//.test(g.icon))), 'every reward comes with its item icon (no "?" icons)');
+if (fs.existsSync(ITEMSF)) t(R.total.every(x => /^icon\//.test(x.icon)) && R.history.every(r => r.rewards.every(g => g.id === L.A || /^icon\//.test(g.icon))), 'every reward comes with its item icon (no "?" icons)');
+else console.log('skip reward icons: needs Dashboard/data/items.json (not in the public package)');   // PKGSKIP-2026-12-11
 t(!R.total.some(x => x.id === L.A),'letters coming back are not shown as a reward');
 t(R.byWord.Throne.exchanges === 2 && R.byWord.NCSoft.words === 5, 'per word: exchanges and words (x5 = 5 words)');
 t(JSON.stringify(API.L2DAY_LETTER) === JSON.stringify(P.L2DAY_LETTER) && JSON.stringify(API.L2DAY_WORDS) === JSON.stringify(P.L2DAY_WORDS), 'the API tables equal swarm.js L2DAY-PURE');

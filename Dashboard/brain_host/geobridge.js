@@ -17,6 +17,16 @@ parentPort.on('message', ({ n, req }) => {
     if (req.op === 'flee') {
       const r = geo.fleeSpot(req.from, req.dangers || [], { polys: req.polys || [], safeSpots: req.safeSpots || [], margin: req.margin, maxWalk: req.maxWalk, maxSafeWalk: req.maxSafeWalk });
       res = { id: req.id, flee: true, ok: !!r.ok, kind: r.kind || '', name: r.name || '', spot: r.spot || null, clearance: r.clearance, points: r.points || [], reason: r.reason || '', ms: r.ms, lengthUnits: r.lengthUnits || 0 };
+    } else if (req.nav === 'hive' || req.nav === 'hive-near') {
+      // HIVENAV-2026-12-10 (towns.md R6 / walls.md R17): the same as geopath_service.js - Hive's navigation (hivenav.js); 'hive-near' = its
+      // next_step search; a town walk Hive finds no way for = the old finder once more
+      const hn = require(workerData.hive);
+      const r = hn.findPath(req.from, req.to, req.nav === 'hive-near' ? { avoid: req.avoid || [], maxNodes: 60000, margin: 40 } : { avoid: req.avoid || [] });
+      res = { id: req.id, ok: !!r.ok, nav: 'hive', points: r.points || [], reason: r.reason || '', ms: r.ms, lengthUnits: r.lengthUnits || 0, near: !!r.near };
+      if (!r.ok && req.nav === 'hive') {
+        const r2 = geo.findPath(req.from, req.to, { maxLeg: req.maxLeg || 1000, maxMs: 15000, avoid: req.avoid || [] });
+        if (r2.ok) res = { id: req.id, ok: true, nav: 'geopath', points: r2.points || [], reason: 'hive nav: ' + (r.reason || 'no way'), ms: (r.ms || 0) + (r2.ms || 0), lengthUnits: r2.lengthUnits || 0 };
+      }
     } else {
       const r = geo.findPath(req.from, req.to, { maxLeg: req.maxLeg || 1000, maxMs: 15000, avoid: req.avoid || [] });
       res = { id: req.id, ok: !!r.ok, points: r.points || [], reason: r.reason || '', ms: r.ms, lengthUnits: r.lengthUnits || 0 };
@@ -29,7 +39,7 @@ class GeoBridge {
   constructor(opts) {
     this.o = Object.assign({ vfs: null, log: null }, opts || {});
     this.inflight = new Map(); this.n = 0; this.st = { requests: 0, answered: 0, ms: 0 };
-    this.w = new Worker(WORKER_SRC, { eval: true, workerData: { geo: GEO } });
+    this.w = new Worker(WORKER_SRC, { eval: true, workerData: { geo: GEO, hive: path.resolve(__dirname, '..', '..', 'docs', 'plan', 'tools', 'hivenav.js') } });
     this.w.unref();
     this.w.on('message', ({ n, res }) => {
       const j = this.inflight.get(n); if (!j) return; this.inflight.delete(n);

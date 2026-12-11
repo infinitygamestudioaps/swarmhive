@@ -22,7 +22,7 @@
 #tab-runner .rnp-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px;margin:3px 0}
 #tab-runner .rnp-row button{min-height:32px}
 #tab-runner .rnp-steps{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
-#tab-runner .rnp-step{padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);font-size:12px}
+#tab-runner .rnp-step{padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.06);font-size:max(12px, var(--fs-floor, 0px))}
 #tab-runner .rnp-step.on{background:#5b4a1e;color:#ffe9a8}
 #tab-runner .rnp-scroll{overflow-x:auto;max-width:100%}
 #tab-runner table{border-collapse:collapse;font-size:13px;width:100%}
@@ -31,7 +31,7 @@
 #tab-runner .rnp-bar{display:inline-block;width:60px;height:6px;background:rgba(255,255,255,.1);border-radius:3px;vertical-align:middle;overflow:hidden}
 #tab-runner .rnp-bar i{display:block;height:100%;background:#c9a45a}
 #tab-runner .rnp-msg{margin:6px 0;padding:6px;border-radius:4px;background:rgba(120,200,120,.15)}#tab-runner .rnp-msg.bad{background:rgba(230,120,90,.2)}
-@media (max-width:600px){#tab-runner td,#tab-runner th{padding:3px 4px;font-size:12px}}`;
+@media (max-width:600px){#tab-runner td,#tab-runner th{padding:3px 4px;font-size:max(12px, var(--fs-floor, 0px))}}`;
   function section() {
     let s = $id(SEC); if (s) return s;
     if (!$id('rnp-css')) { const st = document.createElement('style'); st.id = 'rnp-css'; st.textContent = CSS; document.head.appendChild(st); }
@@ -80,7 +80,7 @@
       ${Q.map((c, i) => `<tr><td>${i + 1}</td><td>${h(c.party)}</td><td>${h(c.why || (c.out ? 'out of shots' : 'bag / low supplies'))}</td><td>${h(hm(c.at))} <span class="muted">(${h(ago(c.at))})</span></td>
         <td>${i ? `<button type="button" data-rnpup="${h(c.party)}">Move up</button> ` : ''}<button type="button" data-rnpskip="${h(c.party)}">Skip</button></td></tr>`).join('')}</table></div>` : '<div class="muted">No party is calling the runner. With rotation ON it visits the farming parties by itself.</div>'}</div>`;
     const rot = `<h3>Rotation ${R.rotateOn ? `<span class="muted" style="font-weight:normal">(no call waiting: each party at most every ${h(R.rotateMin)} min)</span>` : '<span class="muted" style="font-weight:normal">(OFF)</span>'}</h3><div class="rnp-box">
-      ${L.next.length ? `<div class="rnp-scroll"><table><tr><th>Next</th><th>Party</th><th>For the runner</th><th>Last visit</th></tr>${L.next.map((r, i) => `<tr><td>${i + 1}</td><td>${h(r.party)}${r.raid ? `<div class="rnp-raid" style="font-size:11px;opacity:.75">${h(r.raid)}</div>` : ''}</td><td>${fmt(r.kinds)} kinds · ${bar(r.bagPct)}</td><td>${r.lastMin == null ? 'never' : h(r.lastMin) + ' min ago'}${!R.rotateOn ? ' <span class="muted">· rotation is OFF</span>' : r.dueInMin ? ' <span class="muted">· due in ' + h(r.dueInMin) + ' min</span>' : ' <b>· due</b>'}</td></tr>`).join('')}</table></div>` : '<div class="muted">No party is due for a visit.</div>'}
+      ${L.next.length ? `<div class="rnp-scroll"><table><tr><th>Next</th><th>Party</th><th>For the runner</th><th>Last visit</th></tr>${L.next.map((r, i) => `<tr><td>${i + 1}</td><td>${h(r.party)}${r.raid ? `<div class="rnp-raid" style="font-size:max(11px, var(--fs-floor, 0px));opacity:.75">${h(r.raid)}</div>` : ''}</td><td>${fmt(r.kinds)} kinds · ${bar(r.bagPct)}</td><td>${r.lastMin == null ? 'never' : h(r.lastMin) + ' min ago'}${!R.rotateOn ? ' <span class="muted">· rotation is OFF</span>' : r.dueInMin ? ' <span class="muted">· due in ' + h(r.dueInMin) + ' min</span>' : ' <b>· due</b>'}</td></tr>`).join('')}</table></div>` : '<div class="muted">No party is due for a visit.</div>'}
       ${L.skipped.length ? `<details><summary class="muted">Skipped (${L.skipped.length})</summary>${L.skipped.map(x => `<div class="rnp-row"><b>${h(x.party)}</b><span class="muted">${h(x.why)}</span></div>`).join('')}</details>` : ''}</div>`;
     const P = d.parties || [];
     const par = `<h3>What the parties have for the runner</h3><div class="rnp-box"><div class="rnp-scroll"><table><tr><th>Party</th><th>Members (kinds to take · bag)</th><th></th></tr>

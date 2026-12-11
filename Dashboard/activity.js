@@ -149,7 +149,7 @@
   function member(c, d) {
     d = d || {};
     const D = c.doing || {}, t = String(c.task || ''), now = srvNow();
-    if (!live(c)) return { ic: UI.idle, cls: 'bad', h: `<b>not reporting</b> for ${fmtAge(c.ageSec)} — offline or its script stopped` };
+    if (!live(c)) return { ic: UI.idle, cls: 'off', h: `offline · ${fmtAge(c.ageSec)}` };   // TRUSTSTATUS-2026-12-10 (pages.md D1, critique F21): grey per member, the party line says it once
     if (c.dead) return { ic: UI.dead, cls: 'bad', h: '<b>dead</b>' + ((d.members || []).some(m => m !== c && live(m) && !m.dead && /bishop|saint|healer|elder|cleric|oracle/i.test(m.role || '')) ? ' — waiting for a resurrection' : ' — no healer alive') };
     const e = c.escape;
     if (e && e.on) {

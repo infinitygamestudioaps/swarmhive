@@ -85,7 +85,8 @@ check(P.purseCardRows(R0, { name: 'JadeLeader', adena: 2000000 }, mem).length ==
 
 // ---- 2) the dashboard copy of the card rule ----------------------------------------------------------------------------------
 {
-  const win = {}, doc = { addEventListener() { }, querySelectorAll: () => [], getElementById: () => null, documentElement: { classList: { add() { }, remove() { } } } };
+  // ESCBACK-2026-12-10 (pages.md D2): partysettings.js now also listens on window (popstate / hashchange close the popup) -> the stub window has it too
+  const win = { addEventListener() { } }, doc ={ addEventListener() { }, querySelectorAll: () => [], getElementById: () => null, documentElement: { classList: { add() { }, remove() { } } } };
   const ctx = vm.createContext({ window: win, document: doc, console, setTimeout, clearTimeout, fetch: () => Promise.reject(new Error('no')) });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'Dashboard', 'partysettings.js'), 'utf8'), ctx);
   const PC = win.PurseCard;

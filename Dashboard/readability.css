@@ -6,7 +6,7 @@
   .cp-mapwrap:not(.mg-on), #lpMap:not(.mg-on), .redmap:not(.mg-on), .redmap:not(.mg-on) svg, #zeMap:not(.mg-on), #zeMap:not(.mg-on) svg { touch-action: pan-y !important; }
 }
 .cp-mapwrap.mg-on, #lpMap.mg-on, .redmap.mg-on, #zeMap.mg-on, #map.mg-on { outline: 2px solid rgba(227, 194, 122, .75); outline-offset: -2px; }
-.mg-hint { position: fixed; z-index: 90; transform: translateX(-50%); max-width: min(360px, 90vw); padding: 6px 12px; border-radius: 4px; pointer-events: none;
+.mg-hint { position: fixed; z-index: 90; transform: translateX(-50%); max-width: min(360px, 90vw); padding: 6px 12px; border-radius: var(--r-s); pointer-events: none;
   background: rgba(0, 0, 0, .82); color: #fff; font-size: var(--fs-cap); text-align: center; opacity: 0; transition: opacity .2s; }
 .mg-hint.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .mg-hint { transition: none; } }

@@ -274,8 +274,8 @@ const line = (n, y) => Array.from({ length: n }, (_, k) => ({ x: k * 1000, y: y 
     ok(cStuck >= 0, 'C noticed it was stuck');
     ok(!S.errs.length, 'no errors' + (S.errs.length ? ': ' + S.errs[0] : ''));
   }
-  // D) RUNON-2026-10-18 (owner: run to the waypoint, group up, kill what followed, move on): a fight on a LEG does not stop the team; at the
-  //    next waypoint it groups up and fights; the walk then goes on to the end
+  // D) PULLHELP-2026-12-10 (safety.md S4; replaces RUNON-2026-10-18 for a teammate being hit, owner 2026-12-10): a member hit on a LEG stops
+  //    the team there, it fights, then the walk goes on to the end
   {
     const pts = line(6);
     const { S, win, run } = sim({ leader: 'Lead', pts });
@@ -289,11 +289,13 @@ const line = (n, y) => Array.from({ length: n }, (_, k) => ({ x: k * 1000, y: y 
     const g0 = L.ctx.state.mt.i, pos0 = { x: L.me.X, y: L.me.Y };
     let sawGateFight = false, sawLegFight = false;
     for (let k = 0; k < 30; k++) { await run(500); const ln = L.ctx.state.mt.line || ''; if (/grouped up/.test(ln)) sawGateFight = true; if (/fighting on the way/.test(ln)) sawLegFight = true; }
-    ok(L.ctx.state.mt.i > g0 || Math.hypot(L.me.X - pos0.x, L.me.Y - pos0.y) > 60, 'run on: a fight on the leg does not stop the leader (it walks on to the next waypoint)');
-    ok(!sawLegFight, 'run on: no "fighting on the way" stop on a leg');
-    ok(sawGateFight || L.notes.some(n => /grouped up|killing everything/.test(n)), 'at the waypoint: grouped up, killing what followed');
+    // PULLHELP-2026-12-10 (safety.md S4, owner 2026-12-10 chose S4 over RUNON): a teammate hit on a leg stops the team there - nobody walks on
+    const legLine = L.notes.concat([L.ctx.state.mt.line || '']).find(n => /teammate is being hit|monsters? on us/.test(n)) || '';
+    ok(!!legLine || sawLegFight, `S4: A is hit on the leg -> the team stops and fights there ("${legLine.slice(0, 100)}")`);
+    ok(!sawGateFight || sawLegFight || !!legLine, 'S4: not first running on to the waypoint while A is hit');
+    void g0; void pos0;
     await run(400000, () => res !== null);
-    ok(res === true && L.ctx.state.mt.act === 'done', 'after the fight at the waypoint: on to the end');
+    ok(res === true && L.ctx.state.mt.act === 'done', 'after the fight: on to the end');
     ok(!S.errs.length, 'no errors' + (S.errs.length ? ': ' + S.errs[0] : ''));
   }
   // E) a slow walker: the max wait (here 20 s) runs out while it is still walking -> the team goes on, it trails on the same points and is waited

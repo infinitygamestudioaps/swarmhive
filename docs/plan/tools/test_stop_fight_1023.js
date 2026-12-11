@@ -86,7 +86,11 @@ check(/nohitStepDist\(nohitSteps\.n\+\+/.test(SD), 'stalemate step uses nohitSte
 const HP = fnBody(/App\.on\('swarm\.attacked', \(event\) => \{\s*\n\s*const d = event\.data;/, 9000);
 check(/defendHow\(\{ stopped: stopCalmStopped\(\)/.test(HP), 'helping a teammate: a stopped party hits only that monster');
 const G = src.slice(src.indexOf('// STOPCALM-PURE-END'), src.indexOf('let lastDefend = 0'));
-check(/stopCalmDecide\(\{ stopped: stopCalmStopped\(\), busy: stopCalmBusy\(\)/.test(G) && /stopCombatG\(\)/.test(G) && /\}, 1000\);/.test(G), 'the stop guard runs every second and switches L2Swarm combat off');
+// RUNNERNOFIGHT-2026-12-03 (test_runner_nofight.js): the guard's stopped / busy now go through runnerCalmView (the runner never hunts); for
+// everyone else runnerCalmView passes stopCalmStopped() / stopCalmBusy() through unchanged, so the same two inputs still decide
+check(/const rv = runnerCalmView\(runnerNoFightMe\(\), stopCalmStopped\(\), stopCalmBusy\(\), runnerOwnerFight\(\)\);/.test(G) && /stopCalmDecide\(\{ stopped: rv\.stopped, busy: rv\.busy/.test(G)
+  && /function runnerCalmView\(runner, stopped, busy, ownerBusy\) \{ return runner \? \{ stopped: true, busy: !!ownerBusy \} : \{ stopped: !!stopped, busy: !!busy \}; \}/.test(src)
+  && /stopCombatG\(\)/.test(G) && /\}, 1000\);/.test(G), 'the stop guard runs every second and switches L2Swarm combat off (stopped / busy via runnerCalmView: unchanged for everyone but the runner)');
 check(/inRaid\(\)/.test(G) && /questRun\.active/.test(G) && /state\.portPrep/.test(G) && /raidclear/.test(G), 'the guard leaves raids / quests / teleport holds alone');
 const AL = fnBody(/async function autoLevelLoop\(solo\)/, 60000);
 check(/const lvlStopNow = \(\) => !!autoLvl\.stop/.test(AL), 'autolevel: lvlStopNow');

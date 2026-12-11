@@ -80,8 +80,14 @@ check(M.roomTripWhy({ status: 'unverified', why: ['walk not on the geodata from 
 // ---- 3) the geodata: landing -> walk-in point -> rooms (bots' path finder) -------------------------------------------------------------
 console.log('-- 3) geodata');
 const geo = require('./geopath');
+// PKGSKIP-2026-12-11: the public package ships no Geodata (it comes from the user's L2Swarm install) -> the checks that search / walk the
+// geodata are skipped there (same pattern as test_swim_routes.js / test_raid_routes_all.js)
+const HAS_GEO = (() => { try { return fs.readdirSync(process.env.GEO_DIR || path.join(ROOT, 'Geodata')).some(f => /\.(l2j|l2sg)$/.test(f)); } catch (e) { return false; } })();
+const noGeo = (what) => console.log(`  skipped: ${what} needs Geodata (your L2Swarm install)`);
 const enter = M.rgPlan(RG, { start: 'outside' }, { room: TOP[0].id }).steps[0];
 check(enter && enter.do === 'enter' && enter.floor === 0, `the room graph's way in to the Top level: ${enter && enter.x},${enter && enter.y},${enter && enter.z}`);
+if (!HAS_GEO) noGeo('section 3 geodata walks (landing -> walk-in point, the 29 room walks, maxRoomWalk sum, the Lower level reach: 4 checks)');
+else {
 { const r = geo.findPath(LAND, { x: enter.x, y: enter.y, z: enter.z }, { maxLeg: 1000, maxMs: 15000 });
   const last = r.points && r.points[r.points.length - 1];
   check(r.ok && r.lengthUnits < 25000 && last && Math.abs(last.z - enter.z) < 300, `landing -> walk-in point on the geodata (the geopath service): ${r.ok ? r.lengthUnits + ' units, ' + r.points.length + ' waypoints, ends at z ' + (last && last.z) : 'NO PATH ' + r.reason}`); }
@@ -105,13 +111,18 @@ check(11543 + worst <= M.FOGREACH.maxRoomWalk, `walk-in (~11.5k) + the longest r
 { const lowPt = { x: 180260, y: -111913, z: -5851 };   // the datapack 'Forge of the Gods - Lower Level' landing
   const p = geo.findPath(LAND, lowPt, { maxLeg: 1000, maxMs: 15000 });
   check(!p.ok || p.lengthUnits > M.FOGREACH.maxRoomWalk, `the Lower level is out of reach for a hunting trip: ${p.ok ? p.lengthUnits + ' units' : 'NO PATH (' + p.reason + ')'} (geopath_fast with drops 2026-10-13: 59-64 km incl. falls of 680-1,400 = fall damage)`); }
+}
 
 // ---- 4) the old failure: the landing in the Hall of Flames band --------------------------------------------------------------------------
 console.log('-- 4) old failure');
 { const w = EP.dzFloor(D0, LAND.x, LAND.y, LAND.z);
   check(!!(w && w.d && w.d.key === 'forge' && w.fi === 2), `the landing counts as "inside FoG, ${w && w.f ? w.f.name : '?'}" by bbox + height (the normalized bbox holds the entrance, z -2432 is within 300 of the Hall of Flames band)`);
   const old = M.rgPlan(RG, LAND, { room: TOP[0].id });
-  check(!old.ok && /Hall of Flames/.test(old.why), `the old plan from the landing: "${old.why}" = the tester's "no path"`);
+  // FARROOM-FOG-2026-12-10 (Grigory 2026-12-07 "bots who farm fog just afk at entrance"): rgPlan itself now treats a point near a walk-in
+  // entrance as OUTSIDE too (rgNearEntrance) -> the plan from the landing walks in to the Top level, never "no walkable way from Hall of Flames"
+  const ss = (old.steps || []);
+  check(old.ok && ss.length > 1 && ss[0].do === 'enter' && ss[0].floor === 0 && ss.every(s => s.floor === 0 && s.do !== 'npc') && !/Hall of Flames/.test(old.why || ''),
+    `the plan from the landing (FARROOM-FOG): ${old.ok ? 'walk in to the ' + (ss[0] && ss[0].floorName) + ', ' + ss.length + ' steps all on the Top level, no floor teleporter' : 'FAILED: "' + old.why + '" = the tester\'s "no path"'}`);
   check(!M.rgGraphNear(RG, LAND) && M.rgGraphNear(RG, { x: enter.x, y: enter.y, z: enter.z }), `rgGraphNear: the landing is NOT inside (nearest hallway ${Math.round((M.rgLocate(RG, LAND)[0] || {}).near)} away), the walk-in point is`);
   const nw = M.rgPlan(RG, { start: 'outside' }, { room: TOP[0].id });
   check(nw.ok, `planned from outside instead: ${nw.text}`); }
@@ -143,6 +154,9 @@ async function runTrip(start, room, opt) {
   return { res, W, me, state };
 }
 (async () => {
+  // PKGSKIP-2026-12-11: walkTo in runTrip is the REAL geodata path finder -> without Geodata the host trips cannot get inside (skipped)
+  if (!HAS_GEO) noGeo('section 5 host trips on the geodata (rgRoomTrip into a Top-level room + its walk-in + its log, the Lower-level trip: 4 checks)');
+  else {
   const room = TOP.slice().sort((a, b) => (a.routeLength || 0) - (b.routeLength || 0))[0];
   const t = await runTrip(LAND, room);
   const inRoom = Math.hypot(t.me.X - room.center[0], t.me.Y - room.center[1]) < 800 && Math.abs(t.me.Z - room.center[2]) < 300;
@@ -153,6 +167,7 @@ async function runTrip(start, room, opt) {
   // the Top level, then goes down by Chandra (the mock teleporter refuses here -> the trip fails with that reason, no 60 km walk)
   const t2 = await runTrip(LAND, LOW[0]);
   check(t2.res === false && t2.W.walkTo.length === 1 && Math.hypot(t2.W.walkTo[0][0] - enter.x, t2.W.walkTo[0][1] - enter.y) < 5 && t2.W.tps.includes('Chandra'), 'a Lower-level room: walk-in to the Top level only, then Chandra (never a direct walk to the Lower level)');
+  }
 
   // ---- 6) pickRoom / zoneSpot for team levels 74-79 ---------------------------------------------------------------------------------------
   console.log('-- 6) the leveling pick');

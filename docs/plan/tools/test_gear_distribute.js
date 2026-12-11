@@ -41,6 +41,18 @@ r = P.gpassRoute(RING, cfg, [Object.assign({}, dists[0], { town: 'Dion' }), null
 ok(r.to === '' && r.wait && /DistD is not in Giran/.test(r.why) && /DistD2 does not answer/.test(r.why), 'D distributors away / offline -> waits, says why', r);
 r = P.gpassRoute(RING, cfg, [Object.assign({}, dists[0], { dead: true }), Object.assign({}, dists[1], { busy: 'fighting' })], me);
 ok(r.to === '' && /dead/.test(r.why) && /busy \(fighting\)/.test(r.why), 'dead / fighting distributor: never handed to', r);
+// DISTFULL-2026-12-10 (gear.md R6, WORKPLAN P3.3; Vykaax: stuck queuing for the full S-grade mule, never tries the others)
+r = P.gpassRoute(RING, cfg, [dists[0], Object.assign({}, dists[1], { full: '120 of 125 slots' }), dists[2]], me);
+ok(r.to === 'DistD', 'DISTFULL: the nearest D distributor is full -> the other D distributor gets it', r);
+r = P.gpassRoute(RING, cfg, [dists[0], Object.assign({}, dists[1], { skipUntil: 5000 }), dists[2]], Object.assign({ now: 1000 }, me));
+ok(r.to === 'DistD', 'DISTFULL: the last hand-over to the nearest one did not finish (30 min skip) -> the other one', r);
+r = P.gpassRoute(RING, cfg, [dists[0], Object.assign({}, dists[1], { skipUntil: 500 }), dists[2]], Object.assign({ now: 1000 }, me));
+ok(r.to === 'DistD2', 'DISTFULL: the skip ran out -> the nearest one again', r);
+r = P.gpassRoute(RING, cfg, [Object.assign({}, dists[0], { full: 'weight 85 %' }), Object.assign({}, dists[1], { full: 'bag full' })], me);
+ok(r.to === '' && r.wait && /DistD is full/.test(r.why) && /DistD2 is full/.test(r.why), 'DISTFULL: every D distributor full -> stays with the collector, the reason names them', r);
+{ const SRC2 = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8');
+  ok(/if \(FULLW\.lvl === 'full'\) o\.full = /.test(SRC2), 'DISTFULL: a full receiver says so in its hand-over "here" answer');
+  ok(/if \(stay\.length && !done\.length\) \{ GPASS\.skip\[R\.to\] = now\(\) \+ 30 \* 60000/.test(SRC2) && /skipUntil: num\(GPASS\.skip\[n\]\)/.test(SRC2), 'DISTFULL: a hand-over that gave nothing passes that distributor over for 30 min'); }
 // piece rules: never +10 / worn / quest / unmarked
 const M = { ids: new Set([100, 101, 102, 103]), queued: {} };
 const pc = (o) => Object.assign({ objId: 1, id: 100, name: 'Mithril Ring', info: RING, enchant: 0, equipped: false, quest: false, prot: false, notrade: false }, o);

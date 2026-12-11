@@ -13,10 +13,10 @@ How a command travels (server.js `commandPlan`):
 - **@login / @logout**: MCP open_account (the character's config) / close_account.
 - Passwords are never read or set (any / command naming a password is refused); `/config save` never takes a file name (it would re-point the account).
 
-Counts: 219 catalog entries — 177 swarm (118 distinct !words = every !command swarm.js handles except the internal !ready),
+Counts: 221 catalog entries — 179 swarm (119 distinct !words = every !command swarm.js handles except the internal !ready),
 34 L2Swarm chat-box (32 distinct /words), 8 dashboard actions.
 Hidden (not offered in the command center, still typed by hand): return, clancreate, b_runmacro, farm, camp, go, raidold, career, escort, queststop_old, gear, shop, kamaold.
-Safety: 37 safe, 159 confirm, 20 destructive.
+Safety: 38 safe, 160 confirm, 20 destructive.
 
 ## Move / Travel
 
@@ -170,6 +170,8 @@ Safety: 37 safe, 159 confirm, 20 destructive.
 |---|---|---|---|---|---|---|
 | `!subclass probe {name}` | <name>: char | each character for itself ([name] = only that one) | one character | safe | palette · character sheet | Subclass: read the class list (read only): Only the named character. Not unlocked yet: opens Alt+B -> Career -> Subclass and saves the pages (Logs/subclass_<n>_<name>.html); "Activate Subclass" only when it cannot pay the 100M (so nothing is charged). Already unlocked: opens the race master's Subclass -> Add pages (Logs/subclass_<name>_npc_<n>.html) and lists the classes; never clicks a class. |
 | `!subclass {name} {cls}` | <name>: char, <cls>: text | each character for itself ([name] = only that one) | one character | **destructive** (confirm + typed YES; server refuses without it) | palette · character sheet | Subclass: activate (100M adena): Owner order only. The named character (in Giran): 1) the board unlock (Career -> Subclass -> Activate Subclass, 100,000,000 adena; only once, remembered in Logs/subclass_<name>.json; short of adena the bank sends it by an adena trade order), 2) the race master in Giran adds exactly that class (Subclass -> Add -> the class), verified class + level 40, then a board rebuff. |
+| `!noble status {name}` | <name>: char | each character for itself ([name] = only that one) | one character | safe | palette · character sheet | Noblesse: what is next (read only): The named character says which Noblesse quest comes next (241 -> 242 -> 246 -> 247) or why it cannot start (no active subclass / below level 50 / already Noblesse). |
+| `!noble {name}[ {mode}]` | <name>: char, <mode>: select | each character for itself ([name] = only that one) | one character | needs confirm | palette · character sheet | Noblesse: run the quest chain: The named character runs Possessor of a Precious Soul 1-4 (quests 241, 242, 246, 247) one after another with the quest engine; finished ones are skipped, a quest that does not finish stops the chain with its reason. 241 / 242 need an active subclass at level 50+ (add one with Subclass first). party = its party leader drives, the party joins (raid kills in 246). |
 | `!level` | — | party leader acts, party follows | party, all parties, clan | needs confirm | palette · party sheet | Level (Giran -> hunting spot): Regroup in Giran, the leader picks a spot for the lowest level (or the party spot chosen on the Parties tab) and teleports the team. |
 | `!autolevel` | — | party leader acts, party follows | party, all parties, clan | needs confirm | palette · party sheet | Auto-level (same as Level): In leader mode = !level. |
 | `!autolevel solo` | — | every window that hears it | one character, several characters | needs confirm | palette · character sheet | Auto-level solo: This character levels on its own (no party logic). Only for a character WITHOUT a party: a party member / leader answers why not (CMDFIX2 2026-10-12: it used to send the whole party solo). |

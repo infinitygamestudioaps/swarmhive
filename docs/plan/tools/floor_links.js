@@ -70,7 +70,7 @@ function autoLinks(d, live) {
   const near = SP.filter(s => isNpc(s.id) && ((inBox(d, s, 1500) && s.z >= z0 && s.z <= z1) || (door && Math.hypot(s.x - door.x, s.y - door.y) < 2500)));
   const out = [];
   near.forEach(s => {
-    const m = MENUS.menuOf(s.id), nf = inBox(d, s, 300) ? zFloor(d, s.z) : -1;
+    const m = MENUS.menuAt(s.id, s.x, s.y), nf = inBox(d, s, 300) ? zFloor(d, s.z) : -1;   // MITHRILDEEP-2026-12-10: this spawn's own page
     const all = m.teleports.map(t => ({ text: t.text, tpId: t.tpId || null, ev: t.ev || null, dest: t.dest, desc: t.desc, price: t.price, needs: t.needs || null, page: t.page }))
       .concat(m.scripted.filter(x => x.dest).map(x => ({ text: x.text, tpId: null, ev: x.script, dest: x.dest, desc: x.script, price: 0, needs: x.needs || null, page: 'ai/' + x.script })));
     all.forEach(t => {
@@ -88,6 +88,7 @@ function autoLinks(d, live) {
 function buildLinks(d, live) {
   const K = KNOWN[d.name] || [];
   const fl = d.floors || [];
+  const before = { floors: fl.map(f => (f.links || []).slice()), entry: (d.entryLinks || []).slice() };   // FLOORLINKKEEP-2026-12-11
   fl.forEach(f => { f.links = (f.links || []).filter(l => l.source && l.source !== 'datapack-npc' && l.source !== 'datapack-auto'); });
   d.entryLinks = (d.entryLinks || []).filter(l => l.source !== 'datapack-auto');
   let n = 0;
@@ -126,9 +127,28 @@ function buildLinks(d, live) {
     if (L.from >= 0) { (fl[L.from].links = fl[L.from].links || []).push(L); n++; }
     else if (L.to >= 0) { const E = Object.assign({}, L); (d.entryLinks = d.entryLinks || []).push(E); n++; }
   });
+  fl.forEach((f, i) => { if (f.links) f.links = keepLinks(before.floors[i] || [], f.links); });
+  if (d.entryLinks) d.entryLinks = keepLinks(before.entry, d.entryLinks);
   return n;
 }
+/** FLOORLINKKEEP-2026-12-11: the 2026-12-10 run over every dungeon re-ordered the links (room graphs address them by index: FoG's lava
+ *  stairs took Klein's slot -> the Lower level unreachable) and replaced live-tested links with datapack values, because the live pages
+ *  (Logs/floor_*.html) are gone from this PC (Cruma: Ponti / Penelope / the Core cubic). Now: every link keeps the slot of its old copy
+ *  (same kind + target floor + NPC, or same id), new ones go to the end; an old copy that was live-tested (verified truthy) and whose new
+ *  copy is not stays as it was. */
+function linkKey(l) { return l.id ? 'id:' + l.id : [l.kind || '', String(l.to), l.npc && l.npc.id ? l.npc.id : '', l.npc ? '' : JSON.stringify(l.at || '')].join('|'); }
+function keepLinks(old, now) {
+  const left = now.slice(), out = [];
+  old.forEach(o => {
+    const k = linkKey(o), i = left.findIndex(x => linkKey(x) === k); if (i < 0) return;
+    const nw = left.splice(i, 1)[0];
+    out.push(o.verified && !nw.verified ? o : nw);
+  });
+  return out.concat(left);
+}
+module.exports = { keepLinks, linkKey };
 
+if (require.main === module) {   // FLOORLINKKEEP: require() for the tests never runs / writes
 const D = rd(FILE), live = livePages();
 let total = 0;
 D.forEach(d => { const n = buildLinks(d, live); if (n) { total += n; console.log(`${d.name}: ${n} floor links`); d.floors.forEach((f, i) => console.log(`  ${i} ${f.name}: enter ${f.enter && f.enter.npc ? f.enter.npc.name + ' "' + f.enter.npc.link + '"' : f.enter && f.enter.how} | links ${(f.links || []).map(l => `${l.npc ? l.npc.name : l.kind} -> ${l.to}${l.verified ? ' (live)' : ''}`).join(', ')}`)); } });
@@ -137,3 +157,4 @@ const bak = path.join(ROOT, 'Settings', 'backup', `dungeon_rooms_before_floorlin
 fs.copyFileSync(FILE, bak);
 G.writeGuarded(FILE, D, 'room', { who: 'floor_links.js' });
 console.log(`written: ${total} links, backup ${path.relative(ROOT, bak)}`);
+}

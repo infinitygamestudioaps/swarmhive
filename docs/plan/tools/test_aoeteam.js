@@ -14,7 +14,9 @@ const gb = A.cleanGround({ route: [{ x: 1, y: 1 }] });
 check(!gb.ok && gb.errors.some(e => /name/.test(e)) && gb.errors.some(e => /Here we all stand/.test(e)) && gb.errors.some(e => /at least 2 points/.test(e)), 'refused: no name, no camp, a 1-point route');
 const tb = A.cleanTeam({ ground: 'nope', pullers: ['Nobody'] }, ['Tank1'], { 'varka-train': g.cfg });
 check(!tb.ok && tb.errors.some(e => /choose an AOE ground/.test(e)) && tb.errors.some(e => /not in this party/.test(e)), 'a team needs a real ground and pullers from its own party');
-check(A.norm({ teams: { Tank1: { on: true, mode: 'tank', camp: { x: 1, y: 2 }, route: [{ x: 1, y: 1 }, { x: 2, y: 2 }], pullers: ['Tank1'] } } }).teams.Tank1.ground === 'shaded-ground', 'the first version (places inside the team) is read as a ground');
+// the leader name comes from one variable: the tester package renames 'Tank1' (case-sensitive) but not a lower-case 'shaded-ground' literal
+{ const LDR = 'Tank1', nv = A.norm({ teams: { [LDR]: { on: true, mode: 'tank', camp: { x: 1, y: 2 }, route: [{ x: 1, y: 1 }, { x: 2, y: 2 }], pullers: [LDR] } } }), gid = LDR.toLowerCase() + '-ground';
+  check(nv.teams[LDR].ground === gid && !!nv.grounds[gid] && nv.grounds[gid].camp.x === 1 && nv.grounds[gid].route.length === 2, `the first version (places inside the team) is read as a ground (${gid})`); }
 const sp = A.spotFor({ DATA: path.join(ROOT, 'Scripts', 'data') }, g.cfg);
 check(sp && sp.body.mode === 'manual' && sp.body.kind === 'field' && /varka/.test(sp.body.region), '"Send team": the camp of the ground -> the hunting spot it lies in (here a Varka field area)');
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'aoe_')); fs.mkdirSync(path.join(T, 'data')); fs.mkdirSync(path.join(T, 'Logs'));

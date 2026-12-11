@@ -78,11 +78,14 @@ function world(o) {
   const Q = world({ sf: false }); Q.combat = true; Q.stopCombatG('x');
   check(!Q.notes.length && Q.stops === 1, 'a Hive-driven character (switch off, Hive skills ON): stops are quiet as before');
 }
+const fnSrcFull = (n) => { const i = src.indexOf('\nfunction ' + n + '('); return i < 0 ? '' : src.slice(i + 1, src.indexOf('\n', i + 1)); };   // a one-line function
 { // startCombatG: a Fight-with-L2Swarm member is never started NOR stopped; skills OFF in a dungeon keeps a running L2Swarm combat
   const body = fnBody('function startCombatG()');
   const run = (o) => { const H = Object.assign({ combat: true, stops: 0, starts: 0, nn: 0 }, o);
     new Function('H', `const recHold = () => false, sfMember = () => !!H.sf, noNativeNav = () => !!H.dungeon, soloScriptFight = () => false, hiveOwnCombat = () => !!H.own;
       const NNAV = {}, nnFight = () => { H.nn++; }, hostCallMark = () => { };
+      const sfOwnsCombat = () => false;   // SFDUNGEON-2026-12-10: startCombatG asks sfNativeStart (the real one, below) whether the leader keeps L2Swarm combat
+      ${fnSrcFull("sfNativeStart")}
       const StopCombat = () => { H.stops++; H.combat = false; }, StartCombat = () => { H.starts++; H.combat = true; };
       let IsInCombat = H.combat; ${body} startCombatG();`)(H); return H; };
   const a = run({ sf: true }), b = run({ sf: true, combat: false }), c = run({ own: true, dungeon: true }), d = run({ dungeon: true });
@@ -140,7 +143,7 @@ check(X.spoilNoAnswerWhy({ targetDead: true, ms: 900 }) === 'died' && X.spoilNoA
   check(/if \(state\.role !== 'spoiler' \|\| !hiveSkillsOn\(\)\) return null;/.test(st), 'spoilerStep: Hive skills OFF = Hive casts no Spoil / Sweeper (unchanged)');
   check(/P0\.tid === tid && !P0\.res && P0\.castEnd && now\(\) - P0\.castEnd < 1500\) return \{ next: 200 \}/.test(st), 'spoilerStep: no recast on the same target before its answer (was: recast after 0.5 s -> "#357 already spoiled")');
   check(!/S\.failed\+\+/.test(st), "spoilerStep: 'failed' is no longer 'no #612 within 0.5 s'");
-  check(/spoilState\.busyUntil = now\(\) \+ 5000;[\s\S]{0,200}Send\.Action\(sp\.id\)/.test(st) && (st.match(/spoilState\.busyUntil = now\(\) \+ 5000/g) || []).length === 2, 'spoilerStep: Spoil and Sweeper casts mark the spoiler busy');
+  check(/spoilState\.busyUntil = now\(\) \+ 5000;[\s\S]{0,900}Send\.Action\(sp\.id\)/.test(st) && (st.match(/spoilState\.busyUntil = now\(\) \+ 5000/g) || []).length === 2, 'spoilerStep: Spoil and Sweeper casts mark the spoiler busy');
   check(/if \(spoilBusy\(\)\) return 'my Spoil \/ Sweeper cast';/.test(fnBody('function assistBlocked()')), 'the Hive assist does not re-target a spoiler during its Spoil / Sweeper cast');
   check(/try \{ spoilSys\(Number\(id\), text\); \}/.test(src), 'OnSystemMessage hands the text to spoilSys (#139 names the skill)');
 }

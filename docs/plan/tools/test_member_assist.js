@@ -12,12 +12,13 @@
 //   node docs/plan/tools/test_member_assist.js [--swarm <swarm.js copy>] [--report]   (--report = numbers only, no pass/fail)
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
+const HN = require('./hivenav.js');   // SEESEL: the same sight + walkable-straight test as swarm.js canSee / wallApproach
 const T1 = require('./test_brain_host.js');
 const { World, Clock, Runner, run, mkTmp, GIRAN, ROOT, AGENT2, setCur } = T1;
 const arg = (k, d) => (process.argv.includes(k) ? path.resolve(process.argv[process.argv.indexOf(k) + 1]) : d);
 const SWARM = arg('--swarm', path.join(ROOT, 'Scripts_dev', 'swarm.js'));
 const REPORT = process.argv.includes('--report');
-const LEADER = 'Tank1', MELEE = ['Destroyer1', 'Destroyer2', 'Doombringer1', 'Inspector1'], CASTER = 'Necro1', HEALER = 'Bishop1', HEALERS = ['Bishop1', 'Saint1'], NAMES = [LEADER].concat(MELEE, [CASTER, 'Chanter1'], HEALERS);
+const LEADER = 'Tank1', MELEE = ['Destroyer1', 'Destroyer2', 'Doombringer1'],   /* owner 2026-12-11: Inspector1 leads her own duo (swarm.config.json party Inspector1), not a member of Tank1's party */ CASTER = 'Necro1', HEALER = 'Bishop1', HEALERS = ['Bishop1', 'Saint1'], NAMES = [LEADER].concat(MELEE, [CASTER, 'Chanter1'], HEALERS);
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (REPORT) { console.log('  ..   ' + m); return; } if (c) pass++; else fail++; console.log((c ? '  ok   ' : '  FAIL ') + m); };
 const med = (a) => { const s = a.filter(x => x !== null && isFinite(x)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
@@ -40,7 +41,7 @@ async function main() {
   const mk = (n, cls, ct, name, skills, o) => { const c = world.addChar(n, 57, 52, GIRAN.x, GIRAN.y, Object.assign({ skills }, o || {})); c.me.ClassId = cls; c.me.ClassName = name; c.me.ClassType = ct; return c; };
   const L = mk(LEADER, 33, 'TANK', 'ShillienKnight', [[1216, 'Self Heal', 1, 'SELF'], [28, 'Aggression', 10, 'ENEMY'], [984, 'Shield Strike', 10, 'ENEMY']], { leader: true });
   ['Destroyer1', 'Destroyer2'].forEach(n => mk(n, 46, 'FIGHTER', 'Destroyer', [[255, 'Power Smash', 10, 'ENEMY']]));
-  mk('Doombringer1', 127, 'FIGHTER', 'Berserker', [[478, 'Double Thrust', 10, 'ENEMY']]); mk('Inspector1', 128, 'FIGHTER', 'MaleSoulbreaker', [[1516, 'Soul Strike', 10, 'ENEMY']]);
+  mk('Doombringer1', 127, 'FIGHTER', 'Berserker', [[478, 'Double Thrust', 10, 'ENEMY']]);
   mk('Chanter1', 52, 'MAGE', 'Warcryer', [[1001, 'Soul Cry', 5, 'SELF']]); mk('Saint1', 43, 'MAGE', 'ShillienElder', [[1011, 'Heal', 18, 'ONE'], [1015, 'Battle Heal', 15, 'ONE']]);
   const N = mk(CASTER, 13, 'MAGE', 'Necromancer', [[1148, 'Death Spike', 10, 'ENEMY'], [1234, 'Vampiric Claw', 10, 'ENEMY']]);
   mk(HEALER, 16, 'MAGE', 'Bishop', [[1011, 'Heal', 18, 'ONE'], [1015, 'Battle Heal', 15, 'ONE'], [1217, 'Greater Heal', 10, 'ONE']]);
@@ -94,7 +95,7 @@ async function main() {
     const lt = L.target && L.flags.IsAttacking ? world.mobs.find(m => m.objId === L.target && !m.IsDead) : null;
     if (lt && (!cur || cur.id !== lt.objId)) {
       cur = { id: lt.objId, t0: t, x: lt.X, y: lt.Y, deadAt: 0, m: {} };
-      NAMES.slice(1).forEach(n => { cur.m[n] = { sel: null, move: null, hit: null, cast: null, deadWalk: 0, d0: Math.round(Math.hypot(world.chars.get(n).me.X - lt.X, world.chars.get(n).me.Y - lt.Y)) }; });
+      NAMES.slice(1).forEach(n => { cur.m[n] = { sel: null, seen: null, move: null, hit: null, cast: null, deadWalk: 0, d0: Math.round(Math.hypot(world.chars.get(n).me.X - lt.X, world.chars.get(n).me.Y - lt.Y)) }; });
       eng.push(cur);
     }
     for (const e of eng) {
@@ -104,6 +105,8 @@ async function main() {
         const c = world.chars.get(n), r = e.m[n]; if (!r) continue;
         if (!e.deadAt) {
           if (r.sel === null && c.target === e.id) r.sel = t - e.t0;
+          // SEESEL-2026-12-11 (owner OK): walls.md R17 - a member selects only what it can see (line of sight, or a hill it can walk straight over: HILLSELECT)
+          if (r.seen === null && mob) { try { const a = { x: c.me.X, y: c.me.Y, z: c.me.Z }, b = { x: mob.X, y: mob.Y, z: mob.Z }; if (HN.sight(a, b) || HN.clearLine(a, b, 0) === true) r.seen = t - e.t0; } catch (x) { } }
           if (r.move === null && c.move && !c.move.follow && Math.hypot(c.move.x - e.x, c.move.y - e.y) < 250) r.move = t - e.t0;
           if (r.hit === null && c.target === e.id && c.flags.IsAttacking && Math.hypot(c.me.X - e.x, c.me.Y - e.y) <= 100) r.hit = t - e.t0;
           if (r.cast === null && casts.some(k => k.who === n && k.target === e.id && k.at >= e.t0)) r.cast = casts.find(k => k.who === n && k.target === e.id && k.at >= e.t0).at - e.t0;
@@ -125,8 +128,13 @@ async function main() {
   const healerNuke = casts.filter(k => HEALERS.includes(k.who) && [1011, 1015, 1217].indexOf(Number(k.id)) < 0).length;
 
   ok(done.length >= 3, `at least 3 kills in ${T_END / 1000} s simulated (${done.length})`);
-  ok(selM !== null && selM <= 1500, `melee members select the leader's monster within 1.5 s (median ${fmt(selM)})`);
-  ok(moveM !== null && moveM <= 2000, `melee members start walking to it within 2 s (median ${fmt(moveM)}) — while the leader is still on his way`);
+  // SEESEL-2026-12-11 (owner: "start running within 1.5 s, then select as soon as the monster can be seen" -> Yes): a monster behind a wall / an
+  // uncrossable hill is never selected before it can be seen (walls.md R17), so the select is timed from the moment the member sees it
+  const seeSel = []; eng.forEach(e => MELEE.forEach(n => { const r = e.m[n]; if (r && r.sel !== null && r.seen !== null) seeSel.push(Math.max(0, r.sel - r.seen)); }));
+  const seeSelM = med(seeSel);
+  console.log(`melee: select after first seeing it: median ${fmt(seeSelM)} (${seeSel.length} selects)`);
+  ok(seeSelM !== null && seeSelM <= 1500, `melee members select the leader's monster within 1.5 s of first seeing it (median ${fmt(seeSelM)}; from the leader's pick ${fmt(selM)})`);
+  ok(moveM !== null && moveM <= 1500, `melee members start running to it within 1.5 s (median ${fmt(moveM)}) — while the leader is still on his way`);
   ok(meleeHits >= Math.ceil(meleeN * 0.6), `melee members reach + hit the monster before it dies in >= 60 % of the engagements (${meleeHits}/${meleeN})`);
   const castHits = col([CASTER], 'cast').filter(v => v !== null).length;
   // limits loosened 2026-10-15 (v1.7.4 publish): the sim's fights differ per build (public seeds) - 0.3-2.7 s select, melee often kills first; was 15.4 s

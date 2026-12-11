@@ -9,7 +9,7 @@
 .pe .bar > * { pointer-events: auto; }
 .pe .top { top: 0; padding-top: max(6px, env(safe-area-inset-top)); background: linear-gradient(#000d, #0008 75%, #0000); flex-wrap: nowrap; }
 .pe .bottom { bottom: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); background: linear-gradient(#0000, #000c 25%, #000e); flex-direction: column; align-items: stretch; gap: 4px; }
-.pe button, .pe select, .pe input, .pe textarea { font: inherit; color: #f2ead2; background: #1d2a24ee; border: 1px solid #5d6b55; border-radius: 6px; padding: 6px 9px; min-height: 36px; box-sizing: border-box; }
+.pe button, .pe select, .pe input, .pe textarea { font: inherit; color: #f2ead2; background: #1d2a24ee; border: 1px solid #5d6b55; border-radius: var(--r-m); padding: 6px 9px; min-height: 36px; box-sizing: border-box; }
 .pe textarea { min-height: 60px; width: 100%; resize: vertical; }
 .pe input[type=checkbox] { min-height: 0; width: 20px; height: 20px; padding: 0; }
 .pe button { cursor: pointer; white-space: nowrap; }
@@ -40,13 +40,13 @@
 .pe .panel input.wide { flex: 1 1 160px; min-width: 0; }
 .pe .panel .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 6px 0; }
 .pe .panel .muted, .pe .muted { color: #9aa39e; font-size: var(--fs-cap); }
-.pe .panel .live { border: 1px solid #3b5a46; background: #0f2a1d; border-radius: 6px; padding: 6px 8px; font-size: var(--fs-cap); color: #cfe8d6; margin: 8px 0; }
-.pe .toast { position: absolute; left: 50%; top: calc(58px + env(safe-area-inset-top)); transform: translateX(-50%); background: #000e; border: 1px solid #f0c040; border-radius: 8px;
+.pe .panel .live { border: 1px solid #3b5a46; background: #0f2a1d; border-radius: var(--r-m); padding: 6px 8px; font-size: var(--fs-cap); color: #cfe8d6; margin: 8px 0; }
+.pe .toast { position: absolute; left: 50%; top: calc(58px + env(safe-area-inset-top)); transform: translateX(-50%); background: #000e; border: 1px solid #f0c040; border-radius: var(--r-m);
   padding: 8px 12px; width: max-content; max-width: min(92vw, 560px); z-index: 4; font-size: var(--fs-body); line-height: 1.35; -webkit-user-select: text; user-select: text; pointer-events: auto; }
 .pe .toast.bad { border-color: #ff6b6b; }
 .pe .toast .x { float: right; min-height: 28px; padding: 0 8px; margin: -4px -6px 0 8px; }
-.pe .legend { position: absolute; left: 8px; top: calc(60px + env(safe-area-inset-top)); font-size: var(--fs-mini); background: #000a; border-radius: 6px; padding: 4px 6px; pointer-events: none; line-height: 1.6; z-index: 1; }
-.pe .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
+.pe .legend { position: absolute; left: 8px; top: calc(60px + env(safe-area-inset-top)); font-size: var(--fs-mini); background: #000a; border-radius: var(--r-m); padding: 4px 6px; pointer-events: none; line-height: 1.6; z-index: 1; }
+.pe .legend i { display: inline-block; width: 10px; height: 10px; border-radius: var(--r-s); margin: 0 3px 0 6px; vertical-align: -1px; }
 @media (max-width: 700px) { .pe .legend { display: none; } .pe button, .pe select { padding: 6px 8px; } .pe .hideS { display: none; } }
 @media (pointer: coarse) { .pe .bar button { min-width: 40px; min-height: 40px; } .pe .panel label { min-height: 38px; } .pe input[type=checkbox] { width: 24px; height: 24px; } }
 /* the boxes polyedit.js adds to the Rooms / Spots / Zones tabs */

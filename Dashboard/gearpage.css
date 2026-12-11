@@ -11,11 +11,17 @@
 .gp-clsbtn .dd { color: var(--muted); font-size: var(--fs-cap); }
 .gp-grades { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; max-width: 100%; flex: 1 1 auto; }
 .gp-grades::-webkit-scrollbar { display: none; }
+/* GRADEFADE-2026-12-10 (pages.md DESIGN2026 D2, critique F23: the grade bar scrolled with no sign that more grades follow): on a phone
+   the right edge fades out (more to the right) and each grade snaps into place */
+@media (max-width: 760px) {
+  .gp-grades { scroll-snap-type: x proximity; padding-right: 28px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+  .gp-grades button { scroll-snap-align: start; }
+}
 .gp-grades button { position: relative; flex: none; min-height: 34px; padding: 0 9px; display: inline-grid; justify-items: center; line-height: 1.1; font-size: var(--fs-body); font-weight: 700; }
 .gp-grades button small { font-size: var(--fs-mini); font-weight: 400; color: var(--muted); }
 .gp-grades button.on { color: var(--gold); }
 .gp-grades .dot { position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-.gp-msg { font-size: var(--fs-cap); padding: 5px 8px; margin-bottom: 8px; border-left: 3px solid var(--ok); background: rgba(134, 207, 110, .08); }
+.gp-msg { font-size: var(--fs-cap); padding: 5px 8px; margin-bottom: 8px; border: 1px solid var(--ok); background: rgba(134, 207, 110, .08); }
 .gp-msg.bad { border-color: var(--bad); background: rgba(236, 106, 85, .09); }
 
 /* layout: phone = one column (the class list is a drawer); desktop = list on the left */
@@ -36,12 +42,12 @@
 .gp-cl { display: flex; width: 100%; min-height: 30px; padding: 2px 6px 2px calc(4px + var(--d, 0) * 12px); gap: 6px; justify-content: flex-start; text-align: left;
   border: 0; border-image: none; background: none; border-bottom: 1px solid rgba(59, 56, 47, .5); font-size: var(--fs-cap); white-space: nowrap; }
 .gp-cl:hover { border-image: none; background: url('/icons/L2UI_CT1/ListCtrl_DF_Highlight.png') 0 0 / 100% 100%; }
-.gp-cl.on { border-image: none; background: rgba(227, 194, 122, .14); color: var(--gold); box-shadow: inset 3px 0 0 var(--gold); }
+.gp-cl.on { border-image: none; background: rgba(227, 194, 122, .14); color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 .gp-cl .gi.role { width: 20px; height: 20px; flex: none; }
 .gp-cl .n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gp-cl .n small { color: var(--muted); font-size: var(--fs-mini); }
 .gp-who { font-size: var(--fs-mini); color: var(--run); max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
-.gp-pn { font-size: var(--fs-mini); font-weight: 700; color: #c9f5c9; background: #1f5c2a; border-radius: 8px; padding: 0 6px; }
+.gp-pn { font-size: var(--fs-mini); font-weight: 700; color: #c9f5c9; background: #1f5c2a; border-radius: var(--r-m); padding: 0 6px; }
 
 /* plan box */
 .gp-plan > h3, .gp-ours > h3 { flex-wrap: wrap; }
@@ -58,14 +64,14 @@
 .gp-cell:hover { border-image: none; border-color: var(--gold); }
 .gp-cell.gp-blank { border: 0; background: none; }
 .gp-cell.off { opacity: .45; }
-.gp-cell .lbl { font: var(--fs-mini)/1.1 Tahoma, sans-serif; color: #5b5546; font-style: normal; text-align: center; }
+.gp-cell .lbl { font: var(--fs-mini)/1.1 Tahoma, sans-serif; color: var(--line2, #5b5546); font-style: normal; text-align: center; }
 .gp-cell .plus { position: absolute; right: 2px; bottom: 0; font-style: normal; font-size: var(--fs-cap); color: var(--muted); }
 .gp-cell.has { border-color: #8a7444; box-shadow: inset 0 0 6px rgba(227, 194, 122, .2); }
 .gp-cell.has.buy { border-color: #b8962a; } .gp-cell.has.man { border-color: #6a6a6a; } .gp-cell.inh { border-style: dashed; }
 .gp-cell img { width: 40px; height: 40px; display: block; }
 .gp-gr { font: 700 var(--fs-mini) Consolas, monospace; font-style: normal; color: #ccc; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .gp-cell .gp-gr { position: absolute; right: 1px; top: 0; }
-.gp-gr.g-none { color: #8e8879; } .gp-gr.g-d { color: #8fd18f; } .gp-gr.g-c { color: #7fb6e8; } .gp-gr.g-b { color: #d1a0ff; } .gp-gr.g-a { color: #ffb36b; } .gp-gr.g-s, .gp-gr.g-s80, .gp-gr.g-s84 { color: #ff7a7a; }
+.gp-gr.g-none { color: var(--muted, #a39d8c); } .gp-gr.g-d { color: #8fd18f; } .gp-gr.g-c { color: var(--run, #7fb6e8); } .gp-gr.g-b { color: #d1a0ff; } .gp-gr.g-a { color: #ffb36b; } .gp-gr.g-s, .gp-gr.g-s80, .gp-gr.g-s84 { color: #ff7a7a; }
 .gp-cell .gp-gr.g-none { display: none; }
 .gp-rows { display: grid; gap: 2px; min-width: 0; }
 .gp-row { display: grid; grid-template-columns: 28px 92px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; width: 100%; min-height: 34px; padding: 2px 4px; text-align: left; white-space: normal;
@@ -84,7 +90,7 @@
   .gp-row.empty { grid-template-columns: 28px 74px minmax(0, 1fr); grid-template-areas: "ic sl nm"; min-height: 32px; }   /* an empty slot = one line */
   .gp-row.empty > .gp-ic { align-self: center; }
 }
-.gp-c { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-mini); font-weight: 400; padding: 1px 6px; border: 1px solid var(--line2); border-radius: 2px; background: rgba(0, 0, 0, .35); color: var(--ink); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.gp-c { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-mini); font-weight: 400; padding: 1px 6px; border: 1px solid var(--line2); border-radius: var(--r-s); background: rgba(0, 0, 0, .35); color: var(--ink); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .gp-c.buy { color: #ffd98a; border-color: #8a6d12; background: rgba(138, 109, 18, .22); }
 .gp-c.man { color: #b9b4a6; border-color: #555; background: rgba(80, 80, 80, .25); }
 .gp-c.auto { color: var(--muted); }
@@ -105,7 +111,7 @@
 .gp-strip { display: flex; flex-wrap: wrap; gap: 3px; }
 .gp-s { width: 30px; height: 30px; border: 2px solid; background: #0c0c0a; display: flex; align-items: center; justify-content: center; }
 .gp-s img { width: 24px; height: 24px; display: block; }
-.gp-s i { font-style: normal; font-size: var(--fs-mini); color: #5b5546; }
+.gp-s i { font-style: normal; font-size: var(--fs-mini); color: var(--line2, #5b5546); }
 .gp-sum { font-size: var(--fs-cap); }
 .gp-help summary, .gp-auto summary { cursor: pointer; list-style: none; } .gp-help summary::-webkit-details-marker, .gp-auto summary::-webkit-details-marker { display: none; }
 .gp-help summary h3, .gp-auto summary h3 { margin: 0; border: 0; padding: 0; }
@@ -138,7 +144,7 @@ html.gp-modal { overflow: hidden; }
 .gp-list { display: grid; gap: 2px; }
 .gp-it { border-bottom: 1px solid var(--line); }
 .gp-it.nofit .gp-ir { opacity: .72; }
-.gp-it.sel { background: rgba(30, 60, 30, .22); } .gp-it.first { box-shadow: inset 3px 0 0 var(--ok); }
+.gp-it.sel { background: rgba(30, 60, 30, .22); } .gp-it.first { box-shadow: inset 0 0 0 1px var(--ok); }
 .gp-it.open { background: rgba(227, 194, 122, .06); }
 .gp-ir { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 5px 4px; cursor: pointer; }
 .gp-ir:hover { background: url('/icons/L2UI_CT1/ListCtrl_DF_Highlight.png') 0 0 / 100% 100%; }
@@ -199,7 +205,7 @@ html.gp-modal { overflow: hidden; }
 /* D8 2026-10-12: missing planned gear that a warehouse holds (Our characters) + "Take from warehouse" */
 .gp-s { position: relative; }
 .gp-s.wh { box-shadow: 0 0 0 1px #4fb3d9 inset; }
-.gp-whdot { position: absolute; right: -3px; bottom: -3px; min-width: 13px; height: 13px; line-height: 13px; font-size: 11px; font-weight: 700; text-align: center; color: #001018; background: #4fb3d9; border-radius: 6px; padding: 0 2px; }
+.gp-whdot { position: absolute; right: -3px; bottom: -3px; min-width: 13px; height: 13px; line-height: 13px; font-size: max(11px, var(--fs-floor, 0px)); font-weight: 700; text-align: center; color: #001018; background: #4fb3d9; border-radius: var(--r-m); padding: 0 2px; }
 .gp-whdot.k { position: static; display: inline-block; margin: 0 3px 0 6px; vertical-align: middle; }
 .gp-c.wh { color: #9fdcf2; border-color: #2f6f8a; background: rgba(40, 110, 140, .22); }
 .gp-whrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-cap); }
@@ -208,7 +214,7 @@ html.gp-modal { overflow: hidden; }
 
 /* MASTERWORK 2026-10-12 (forum topic 430): MW chip + the corner dot on a worn masterwork weapon */
 .gp-c.mwk { color: #ffd76a; border-color: #8a6a1f; background: rgba(150, 110, 20, .22); white-space: normal; }
-.gp-mwdot { position: absolute; left: -3px; top: -3px; height: 12px; line-height: 12px; font-size: 9px; font-weight: 700; color: #1a1200; background: #ffd76a; border-radius: 5px; padding: 0 2px; }
+.gp-mwdot { position: absolute; left: -3px; top: -3px; height: 12px; line-height: 12px; font-size: max(9px, var(--fs-floor, 0px)); font-weight: 700; color: #1a1200; background: #ffd76a; border-radius: var(--r-m); padding: 0 2px; }
 /* TESTERS-2026-10-12: replaced starter gear select in the auto box (wraps on phones) */
 .gp-autoopt { flex-wrap: wrap; max-width: 100%; }
 .gp-autoopt select { max-width: 100%; min-height: 32px; }

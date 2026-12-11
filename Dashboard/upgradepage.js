@@ -40,7 +40,7 @@
       .upg .u-doll{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
       .upg .u-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;min-height:84px;padding:6px 8px;white-space:normal}
       .upg .u-tile.planned{outline:2px solid var(--good,#6c6)}.upg .u-tile.on{outline:2px solid var(--gold,#c9a54a)}
-      .upg .u-tl{font-size:12px;opacity:.7}.upg .u-tn{font-size:14px;line-height:1.2}.upg .u-tg{font-size:12px;opacity:.7}.upg .u-tp{font-size:12px;color:var(--good,#6c6)}
+      .upg .u-tl{font-size:max(12px, var(--fs-floor, 0px));opacity:.7}.upg .u-tn{font-size:14px;line-height:1.2}.upg .u-tg{font-size:max(12px, var(--fs-floor, 0px));opacity:.7}.upg .u-tp{font-size:max(12px, var(--fs-floor, 0px));color:var(--good,#6c6)}
       .upg .u-cand{padding:8px 0;border-top:1px solid rgba(255,255,255,.08)}.upg .u-srcs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
       .upg .u-srcs button{min-height:38px;font-size:13px;padding:3px 8px}.upg .u-s-shop{opacity:.9}.upg .u-s-craft{font-style:italic}
       .upg .u-card{padding:8px 0;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:4px;min-width:0}.upg .u-card:first-of-type{border-top:0}
@@ -144,7 +144,7 @@
       : A.mode === 'pick' ? `<b>${h(A.set.name)}</b> set (${h(A.set.grade)}): every piece of ONE set, for the set bonus${A.set.gain ? ' · ' + (A.set.gain > 0 ? '+' : '') + A.set.gain + ' P.Def in all' : ''}${A.set.buy ? ' · ' + A.set.buy + ' to buy (about ' + kmb(A.set.cost) + ' adena)' : ' · everything is owned'}`
       : `No armor set can be completed for ${h(S.cur)} right now. Closest: <b>${h(A.set.name)}</b> (${h(A.set.grade)}). No single armor pieces are suggested, they would break the set bonus.`;
     const alts = (A.alts || []).length ? `<div style="margin-top:4px"><span class="muted">Choose another set:</span> <select data-uset="1"><option value="">${A.mode === 'keep' ? 'keep ' : ''}${h(A.set.name)}</option>${A.alts.map(a => `<option value="${h(a.name)}">${h(a.name)} (${h(a.grade)}${a.buy ? ', ' + a.buy + ' to buy, ' + kmb(a.cost) : ', all owned'})</option>`).join('')}</select></div>` : '';
-    return `<div class="box"><h3>Armor set</h3><div style="font-size:14px">${head}</div>${rows}${alts}<div class="muted" style="font-size:12px;margin-top:4px">Jewelry has no set bonus, it is picked piece by piece.</div></div>`;
+    return `<div class="box"><h3>Armor set</h3><div style="font-size:14px">${head}</div>${rows}${alts}<div class="muted" style="font-size:max(12px, var(--fs-floor, 0px));margin-top:4px">Jewelry has no set bonus, it is picked piece by piece.</div></div>`;
   }
   function recHtml() {
     const R = S.rec; if (!S.cur || !R || R.name !== S.cur) return '';

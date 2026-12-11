@@ -206,7 +206,7 @@
 .tp-tg svg{width:16px;height:12px;flex:none}.tp-tg.on{opacity:1;color:#cfe6ff;border-color:#4da3ff;background:rgba(77,163,255,.16)}
 .tp-mapbar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%}.tp-mapbar select{max-width:min(230px,100%)}
 .tp-mapbar .tp-info{font-size:var(--fs-mini,11px)}.tp-legend{min-height:0}.tp-tg.tp-icon .tp-l{display:none}.tp-tg.tp-icon{justify-content:center;padding:0;min-width:30px;min-height:30px}.tp-tg.tp-icon svg{width:18px;height:14px}
-.leaflet-tooltip.tp-tip{font-size:11px;padding:1px 4px}`;
+.leaflet-tooltip.tp-tip{font-size:max(11px, var(--fs-floor, 0px));padding:1px 4px}`;
     (document.head || document.documentElement).appendChild(st);
   }
   window.TownPaths = { isOn, setOn, layer, svg, activeOf, toggleHtml, legendHtml, pickerHtml, attach, townsIn, town, ensureIndex, COL, _s: S, version: '2026-10-12' };

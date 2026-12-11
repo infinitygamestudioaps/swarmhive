@@ -15,12 +15,14 @@ t('attacking / casting = in combat', F.combatInfoPure(Object.assign({}, quiet, {
 t('a stale combat flag (nothing for 60 s) does not hold it', !F.combatInfoPure(Object.assign({}, quiet, { flag: true })).in);
 const T = 1e6, P = F.partyCombatPure({ name: 'A', info: { in: false } }, [{ name: 'B', at: T - 2000, fight: true }, { name: 'C', at: T - 20000, fight: true }, { name: 'D', at: T - 1000, fight: false }], T);
 t('party: B fighting (fresh report) = party in combat; C (report 20 s old) and D clear', P.in && P.who.join() === 'B' && P.clear.join() === 'A,C,D');
-t('.townname waits for waitCombatClear(120000, 2000) and is NOT sent while still in combat', SRC.includes('const cw = await waitCombatClear(120000, 2000);') && SRC.includes('for (const c of (cw.ok ? cands : [])) {'));
+// RUNNERHOME-2026-12-11: the same wait, with the runner's no-fight option as the third argument (combat.md / crafter.md RUNNERHOME)
+const CW_RE = /const cw = await waitCombatClear\(120000, 2000(?:, opts\.runnerHome \? \{ noFight: true, stayNear: opts\.stayNear \} : null)?\);/;
+t('.townname waits for waitCombatClear(120000, 2000) and is NOT sent while still in combat', CW_RE.test(SRC) && SRC.includes('for (const c of (cw.ok ? cands : [])) {'));
 { const P2 = new Function(grab('fightOffPick') + '\nreturn fightOffPick;')();
   t('FIGHTOFF: the monster hitting me first, else the nearest targeting me; crowd-controlled ones wait; nobody on me = null',
     P2([{ id: 1, targetsMe: true, dist: 100 }, { id: 2, hitMe: true, dist: 600 }, { id: 3, targetsMe: true, cc: 'sleep', dist: 50 }]).id === 2 && P2([{ id: 1, targetsMe: true, dist: 300 }, { id: 4, targetsMe: true, dist: 100 }]).id === 4 && P2([{ id: 5, dist: 100 }]) === null); }
 t('FIGHTOFF: waitCombatClear fights the monsters on me (healers never attack) - never stands still under attack, no 8 s give-up',
-  /if \(foe\) \{[\s\S]{0,80}if \(!isHealerRole\(\)\) \{[^\n]*srvAttack\(foe\.id\)/.test(SRC) && !/bfHitMe\(3000\)\) return \{ ok: false/.test(SRC) && SRC.includes('const cw = await waitCombatClear(120000, 2000);'));
+  /if \(foe\) \{[\s\S]{0,80}if \(!isHealerRole\(\)\) \{[^\n]*srvAttack\(foe\.id\)/.test(SRC) && !/bfHitMe\(3000\)\) return \{ ok: false/.test(SRC) && CW_RE.test(SRC));
 t('FIGHTOFF: the party port waits while a teammate is still in combat in the server\'s view (cb)', SRC.includes("(lp.cb !== undefined ? !!lp.cb : lp.fight) && !lp.IsDead && sameArea(lp, me)"));
 t('every position report carries cb (combatInfo), partyCombatInfo uses it', SRC.includes('cb: (() => { try { const c = combatInfo();') && SRC.includes("fight: lp.cb !== undefined ? !!lp.cb : !!lp.fight"));
 t('!combat command + catalog entry', SRC.includes("case '!combat': {") && fs.readFileSync(path.join(ROOT, 'Dashboard', 'commands.js'), 'utf8').includes("tpl: '!combat {name}'"));

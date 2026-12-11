@@ -291,7 +291,9 @@ const M = new Function(blk('// MULTISPOT-PURE-BEGIN', '// MULTISPOT-PURE-END') +
   check(moves >= 3, `simulation: the leader moved on ${moves} times in 15 min (${W.log.slice(0, 6).join(', ')})`);
   check(W.log.every(l => !/->area:b/.test(l) || +l.split('s')[0] < 300), 'simulation: never back into area b after another party claimed it (300 s)');
   const firstMove = W.log[0] ? +W.log[0].split('s')[0] : 0;
-  check(firstMove >= 42 + M.MULTI.emptyMs / 1000 && firstMove <= 42 + M.MULTI.emptyMs / 1000 + 10, `simulation: the first move came ~emptyMs after the area was cleared (last kill at 42 s, moved at ${firstMove} s)`);
+  // AREAWAIT60-2026-12-10: after the empty wait (60 s) the move also needs another area expecting more monsters, which can take up to one
+  // respawn window (MULTI.windowSec) longer; with 150 s the expectation was already there, so 10 s was enough
+  check(firstMove >= 42 + M.MULTI.emptyMs / 1000 && firstMove <= 42 + M.MULTI.emptyMs / 1000 + M.MULTI.windowSec,`simulation: the first move came ~emptyMs after the area was cleared (last kill at 42 s, moved at ${firstMove} s)`);
 }
 
 // ---- 5) the real host code in a sandbox -------------------------------------------------------------------------------------------

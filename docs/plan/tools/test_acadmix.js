@@ -12,14 +12,14 @@ const SLOTS = [{ role: 'tank', race: 2, classId: 31, classPlan: [32, 33] }, { ro
   { role: 'nuker', race: 2, classId: 38, classPlan: [39, 40] }, { role: 'nuker', race: 2, classId: 38, classPlan: [39, 40] }, { role: 'nuker', race: 2, classId: 38, classPlan: [39, 40] }];
 const CFG = Object.assign({}, LIVE, { groups: { on: true, size: 5, slots: SLOTS } });
 const NOSLOT = Object.assign({}, LIVE, { groups: { on: true, size: 5 } });
-const accs = [11, 12, 13, 14, 15, 6, 7, 8, 9, 10].map(n => ({ login: 'igs' + n, character: 'C' + n, party: n <= 10 ? 'C6' : 'C11', role: 'nuker', academyMage: true }));
+const accs = [11, 12, 13, 14, 15, 6, 7, 8, 9, 10].map(n => ({ login: 'acl' + n, character: 'C' + n, party: n <= 10 ? 'C6' : 'C11', role: 'nuker', academyMage: true }));
 
 // 1) pure slot logic
-const s11 = AL.academySlot(CFG, accs, 'mylogin92'), s12 = AL.academySlot(CFG, accs, 'Mylogin93'), s13 = AL.academySlot(CFG, accs, 'mylogin94'), s6 = AL.academySlot(CFG, accs, 'mylogin87');
+const s11 = AL.academySlot(CFG, accs, 'acl11'), s12 = AL.academySlot(CFG, accs, 'ACL12'), s13 = AL.academySlot(CFG, accs, 'acl13'), s6 = AL.academySlot(CFG, accs, 'acl6');
 t('place 1 (lowest login = the group leader) = tank: Dark Fighter 31 -> Palus Knight 32 -> Shillien Knight 33', s11.role === 'tank' && s11.classId === 31 && s11.classPlan.join() === '32,33' && s11.place === 0, s11);
 t('place 2 = healer: Dark Mystic 38 -> Shillien Oracle 42 -> Shillien Elder 43', s12.role === 'healer' && s12.classId === 38 && s12.classPlan.join() === '42,43' && s12.place === 1, s12);
 t('places 3-5 = nukers (Dark Wizard -> Spellhowler); every group has its own places', s13.role === 'nuker' && s13.classPlan.join() === '39,40' && s6.role === 'tank', { s13, s6 });
-t('no slots = every member the academy mage (the old pipeline)', ['mylogin92', 'mylogin93', 'mylogin96'].every(l => { const s = AL.academySlot(NOSLOT, accs, l); return s.role === 'nuker' && s.classId === 38 && s.classPlan.join() === '39,40'; }));
+t('no slots = every member the academy mage (the old pipeline)', ['acl11', 'acl12', 'acl15'].every(l => { const s = AL.academySlot(NOSLOT, accs, l); return s.role === 'nuker' && s.classId === 38 && s.classPlan.join() === '39,40'; }));
 t('a bad slot entry falls back to the mage (never an unknown role / class)', (() => { const s = AL.academySlots(Object.assign({}, LIVE, { groups: { on: true, size: 5, slots: [{ role: 'pirate', classId: 'x' }] } }))[0]; return s.role === 'nuker' && s.classId === 38 && s.classPlan.join() === '39,40'; })());
 t('academyMixed: only with a tank / healer place', AL.academyMixed(CFG) && !AL.academyMixed(NOSLOT));
 
@@ -46,13 +46,13 @@ t('source: doSetup approves the slot plan; the manager passes its state; next / 
     const a = AM.makeCreate(ctx, accs[0], AL.academyCfg(CFG), new Set(), []), mkA = fs.readFileSync(path.join(tmp, 'Scripts', a.mk), 'utf8');
     const b = AM.makeCreate(ctx, accs[1], AL.academyCfg(CFG), new Set(), []), mkB = fs.readFileSync(path.join(tmp, 'Scripts', b.mk), 'utf8');
     const c = AM.makeCreate(ctx, accs[0], AL.academyCfg(NOSLOT), new Set(), []), mkC = fs.readFileSync(path.join(tmp, 'Scripts', c.mk), 'utf8');
-    t('create: mylogin92 (tank place) makes a Dark Elven Fighter (31), mylogin93 (healer place) a Dark Elven Mystic (38)', /CharacterCreate\(NAME, 2, [01], 31,/.test(mkA) && a.slot.role === 'tank' && /CharacterCreate\(NAME, 2, [01], 38,/.test(mkB) && b.slot.role === 'healer');
+    t('create: acl11 (tank place) makes a Dark Elven Fighter (31), acl12 (healer place) a Dark Elven Mystic (38)', /CharacterCreate\(NAME, 2, [01], 31,/.test(mkA) && a.slot.role === 'tank' && /CharacterCreate\(NAME, 2, [01], 38,/.test(mkB) && b.slot.role === 'healer');
     t('create without slots: the Dark Elven Mystic as before', /CharacterCreate\(NAME, 2, [01], 38,/.test(mkC) && c.slot.role === 'nuker');
-    AM.rosterRename(ctx, 'mylogin92', 'C11', 'Kael12', 'tank');
-    const j = JSON.parse(fs.readFileSync(CF, 'utf8')), r11 = j.accounts.find(x => x.login === 'mylogin92'), r12 = j.accounts.find(x => x.login === 'mylogin93');
+    AM.rosterRename(ctx, 'acl11', 'C11', 'Kael12', 'tank');
+    const j = JSON.parse(fs.readFileSync(CF, 'utf8')), r11 = j.accounts.find(x => x.login === 'acl11'), r12 = j.accounts.find(x => x.login === 'acl12');
     t('roster: the new character gets its slot role before the account opens; its members follow the new leader name', r11.character === 'Kael12' && r11.role === 'tank' && r12.party === 'Kael12' && r12.role === 'nuker', { r11, r12 });
-    AM.rosterRename(ctx, 'mylogin93', 'C12', 'Ash33', 'pirate');
-    t('roster: an unknown role is never written', JSON.parse(fs.readFileSync(CF, 'utf8')).accounts.find(x => x.login === 'mylogin93').role === 'nuker');
+    AM.rosterRename(ctx, 'acl12', 'C12', 'Ash33', 'pirate');
+    t('roster: an unknown role is never written', JSON.parse(fs.readFileSync(CF, 'utf8')).accounts.find(x => x.login === 'acl12').role === 'nuker');
   } catch (e) { t('temp install run: ' + e.message, false); }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
 

@@ -72,7 +72,7 @@
     const st = document.createElement('style'); st.id = 'rzCss';
     st.textContent = `.rz-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:2px 10px;border:1px solid #8a6d3b;border-radius:3px;background:#3a2412;color:#ffd98a;font-weight:700;cursor:pointer;font-size:var(--fs-mini,12px);white-space:nowrap}
 .rz-btn:hover,.rz-btn:focus-visible{background:#55331a;outline:2px solid #ffd98a;outline-offset:1px}.rz-btn.sm{min-height:26px;padding:1px 8px}
-.rz-card{margin:4px 0;padding:6px 8px;border:1px solid #9b3b2b;border-left:4px solid #e0533a;background:rgba(80,20,14,.45);border-radius:3px}
+.rz-card{margin:4px 0;padding:6px 8px;border:1px solid #9b3b2b;border: 1px solid #e0533a;background:rgba(80,20,14,.45);border-radius:3px}
 .rz-card h3{margin:0 0 4px;font-size:var(--fs-body,14px);color:#ffb3a3}.rz-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:3px 0;border-top:1px solid rgba(255,255,255,.06)}
 .rz-row:first-of-type{border-top:0}.rz-row .rz-n{font-weight:700;color:#f1e7cb}.rz-row .rz-s{flex:1 1 180px;min-width:0;color:var(--muted,#bbb);font-size:var(--fs-mini,12px)}
 .rz-row.ok .rz-n{color:#9be59b}.rz-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}@media (max-width:640px){.rz-btn{min-height:36px}}`;

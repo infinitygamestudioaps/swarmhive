@@ -18,12 +18,12 @@
     const st = document.createElement('style'); st.textContent = `
       #accItems .ai-acc{border-top:1px solid rgba(255,255,255,.08);padding:2px 0}#accItems .ai-acc:first-of-type{border-top:0}
       #accItems .ai-row{display:flex;gap:8px;align-items:baseline;min-height:40px;padding:6px 4px;cursor:pointer;flex-wrap:wrap}#accItems .ai-row:hover{background:rgba(255,255,255,.04)}
-      #accItems .ai-tw{width:14px;flex:none;opacity:.7}#accItems .ai-lg{flex:0 0 auto;min-width:90px}#accItems .ai-cs{flex:1 1 160px;min-width:0;opacity:.85}#accItems .ai-cs i{opacity:.7}#accItems .ai-ct{flex:none;font-size:12px}
+      #accItems .ai-tw{width:14px;flex:none;opacity:.7}#accItems .ai-lg{flex:0 0 auto;min-width:90px}#accItems .ai-cs{flex:1 1 160px;min-width:0;opacity:.85}#accItems .ai-cs i{opacity:.7}#accItems .ai-ct{flex:none;font-size:max(12px, var(--fs-floor, 0px))}
       #accItems .ai-ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:4px 0}#accItems .ai-n{flex:1 1 160px;min-width:0}
       #accItems button{min-height:42px;font-size:15px}#accItems input[type=search]{width:100%;min-height:42px;font-size:16px}
       #accItems .ai-items{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 6px}#accItems .ai-it{font-size:13px;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,.07)}
       #accItems .ai-it.eq{outline:1px solid rgba(201,162,58,.5)}#accItems .ai-job{font-size:13px}#accItems .ai-bad{color:var(--bad,#e66)}#accItems .ai-ok{color:var(--good,#6c6)}
-      #accItems pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:12px}`;
+      #accItems pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:max(12px, var(--fs-floor, 0px))}`;
     b.appendChild(st);
     const inner = document.createElement('div'); inner.id = 'accItemsIn'; b.appendChild(inner);
     sec.insertBefore(b, sec.querySelector('.scroll') || sec.firstChild.nextSibling);
@@ -54,9 +54,9 @@
         return `<div class="ai-acc"><div class="ai-row" role="button" tabindex="0" data-aiacc="${h(a.login)}"><span class="ai-tw">${op ? '▾' : '▸'}</span><b class="ai-lg">${h(a.login)}</b><span class="ai-cs">${a.chars.map(c => h(c.name) + (c.alt ? ' <i>(alt)</i>' : '')).join(', ')}</span><span class="muted ai-ct">${nb} bag${nw ? ' · ' + nw + ' wh' : ''}</span></div>
         ${op ? a.chars.filter(hit).map(c => `<div class="ai-ch"><span class="ai-n"><b>${h(c.name)}</b> <span class="muted">${c.alt ? 'other character on this account' : (c.level ? 'lvl ' + c.level + ' ' + h(c.cls || '') : '') + (c.online ? ' · online' : ' · offline')}</span></span>
             ${c.alt ? `<button data-aicensus="${h(c.name)}" ${running ? 'disabled' : ''}>Read bag + warehouse</button><button data-aigive="${h(c.name)}" ${running ? 'disabled' : ''}>Give everything to…</button>` : ''}</div>
-          <div class="muted" style="font-size:12px">Bag (${c.bag ? ago(c.bag.at) : 'never read'}):</div>${c.bag ? itemsHtml(c.bag.items, true) : ''}
-          <div class="muted" style="font-size:12px">Warehouse (${c.wh ? ago(c.wh.at) : 'never read'}):</div>${c.wh ? itemsHtml(c.wh.items) : ''}${jobHtml(c.job)}`).join('') : ''}</div>`; }).join('') || '<div class="muted">nothing matches</div>'}
-      <div class="muted" style="font-size:12px;margin-top:6px">An alt job switches its account to the alt for a few minutes (its playing character is offline meanwhile), then back. One at a time.</div>`;
+          <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">Bag (${c.bag ? ago(c.bag.at) : 'never read'}):</div>${c.bag ? itemsHtml(c.bag.items, true) : ''}
+          <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">Warehouse (${c.wh ? ago(c.wh.at) : 'never read'}):</div>${c.wh ? itemsHtml(c.wh.items) : ''}${jobHtml(c.job)}`).join('') : ''}</div>`; }).join('') || '<div class="muted">nothing matches</div>'}
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px));margin-top:6px">An alt job switches its account to the alt for a few minutes (its playing character is offline meanwhile), then back. One at a time.</div>`;
     if (keepFocus) { const i = $id('aiQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   }
   async function run(body, title, txt) {

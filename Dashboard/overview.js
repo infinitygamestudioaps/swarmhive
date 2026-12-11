@@ -252,7 +252,9 @@
     const box = $id('ovKpis');
     // OVDRILL-2026-10-29: every tile is a button that opens the rows behind it (openSheet)
     if (box.children.length !== K.length) box.innerHTML = K.map(([k], i) => `<div class="ov-k" data-k="${k}" data-ovk="${k}" role="button" tabindex="0" aria-haspopup="dialog" style="animation-delay:${i * 60}ms"><span class="more" aria-hidden="true">›</span><div class="l"></div><div class="v"></div><div class="s"></div></div>`).join('');
-    K.forEach(([k, l, ic, v, fmt, c, s], i) => { const el = box.children[i]; el.className = 'ov-k ' + c; el.querySelector('.l').innerHTML = IC(ic) + h(l); countUp(el.querySelector('.v'), Number(v) || 0, fmt); el.querySelector('.s').textContent = s;
+    // TRUSTSTATUS-2026-12-10 (pages.md D1): nobody reports = the rates are old, show '—' (was 'Kills/h 14k' with 0/89 online)
+    const stale = !T.online, RATE = { profitH: 1, expH: 1, lootH: 1, costH: 1, killsH: 1 };
+    K.forEach(([k, l, ic, v, fmt, c, s], i) => { const el = box.children[i]; if (stale && RATE[k]) { c = ''; s = 'nobody reports right now'; } el.className = 'ov-k ' + c; el.querySelector('.l').innerHTML = IC(ic) + h(l); if (stale && RATE[k]) el.querySelector('.v').textContent = '—'; else countUp(el.querySelector('.v'), Number(v) || 0, fmt); el.querySelector('.s').textContent = s;
       el.setAttribute('aria-label', `${l}: ${fmt(Number(v) || 0)}, ${s}. Show where it comes from`); });
     morph($id('ovSoon'), d.soon.length ? d.soon.map(c => `<div class="ov-chip" data-ovc="${h(c.name)}" title="${h(c.party)}">${cls(c)}<b>${h(c.name)}</b> → ${c.level + 1} <span class="t" data-at="${c.at}"></span></div>`).join('') : '<span class="ov-note">No estimate yet — needs a few minutes of hunting.</span>');
     morph($id('ovUps'), d.ups.length ? d.ups.map(c => `<div class="ov-chip ${d.at - c.at < 15 * 60000 ? 'up' : ''}" data-ovc="${h(c.name)}">${cls(c)}<b>${h(c.name)}</b> reached ${c.level} <span class="t">${ago(c.at)}</span></div>`).join('') : '<span class="ov-note">No level-up in the last 6 hours.</span>');
@@ -329,7 +331,7 @@
     return 'no exp in the last minutes';
   }
   function partyCard(p, i) {
-    const a = actOf(p.activity, p.task), lvlUp = p.members.some(m => m.lastUp && S.d.at - m.lastUp < 15 * 60000);
+    const a = !p.online ? { ic: 'icon/action006', n: 'No data' } : actOf(p.activity, p.task), lvlUp = p.members.some(m => m.lastUp && S.d.at - m.lastUp < 15 * 60000);
     const nx = p.next && p.next.status === 'ok' && p.next.at ? `<span>Party level ${p.next.next} in <b data-at="${p.next.at}"></b>${p.next.who ? ' (' + h(p.next.who) + ')' : ''}</span>` : `<span>Lowest level ${p.minLevel} · ${p.next && p.next.status === 'max' ? 'max' : noEta(p)}</span>`;
     const N = (l, v, c) => `<div class="ov-n"><div class="l">${l}</div><div class="v ${c || ''}">${v}</div></div>`;
     return `<div class="ov-p ${lvlUp ? 'lvl' : ''}" style="animation-delay:${Math.min(i, 20) * 35}ms">
@@ -435,7 +437,7 @@
         ${tot(`Deaths in the ${hrs === 1 ? 'last hour' : 'last 24 h'}`, `<span class="${rows.length ? 'bad' : ''}">${rows.length}</span>`)}
         ${rows.length ? `<h3>Who died (most first)</h3><div class="ovs-chips">${d.byChar.map(c => `<span>${h(c.name)} <b>${c.n}</b> <small>${h(c.party)}</small></span>`).join('')}</div>
         <h3>Every death (newest first)</h3><ul class="ovs-l">${rows.map(r => row(ICO.dead, `${who(r.name)} <small>lvl ${r.level || '?'} · ${h(r.party)}</small>`,
-          `${place(r)}${r.killer ? ` · killed by <b class="bad">${h(r.killer)}</b>` : ' · killer not logged'}${r.resBy ? ` · raised by ${h(r.resBy)}` : r.town ? ' · got up in town' : r.revivedAt ? '' : ' · not revived yet'}`,
+          `${place(r)}${r.killer ? ` · killed by <b class="bad">${h(r.killer)}</b>` : ' · killer not logged'}${r.resBy ? ` · raised by ${h(r.resBy)}` : r.town ? ' · got up in town' : r.revivedAt ? '' : ' · not revived yet'}${r.cause ? `<br><small class="ovs-cause">${h(r.cause)}</small>` : ''}`,
           (r.approx ? '~' : '') + hm(r.at), r.revivedAt ? 'up ' + hm(r.revivedAt) : '')).join('')}</ul>`
         : '<p class="ovs-note">Nobody died in this window.</p>'}
         <h3>Kills per hour by party</h3><ul class="ovs-l">${P.parties.slice().sort((a, b) => b.killsH - a.killsH).map(p => row(ICO.kills, h(p.leader), `${p.n} characters${p.deaths ? ` · <span class="bad">${p.deaths} deaths</span>` : ''}`, full(p.killsH))).join('')}</ul>

@@ -27,7 +27,7 @@
       .bstp .bs-tbl{width:100%;border-collapse:collapse;font-size:13px}.bstp .bs-tbl td,.bstp .bs-tbl th{padding:4px;border-bottom:1px solid rgba(255,255,255,.07);text-align:left}
       .bstp .bs-tbl tr.sel{background:rgba(201,165,74,.15)}.bstp .bs-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
       .bstp .bs-go{width:100%;padding:12px;font-size:17px;margin:8px 0}.bstp .bs-go.stop{color:#ff6b6b}.bstp .bs-go.start{color:#6bd46b}
-      .bstp .bs-log{font-family:monospace;font-size:12px;white-space:pre-wrap;max-height:220px;overflow:auto;opacity:.9}
+      .bstp .bs-log{font-family:monospace;font-size:max(12px, var(--fs-floor, 0px));white-space:pre-wrap;max-height:220px;overflow:auto;opacity:.9}
       @media (max-width:520px){.bstp .bs-grid{grid-template-columns:minmax(0,1fr)}}
     </style><div class="whead"><h2>Boost</h2><span class="muted" id="bsSub"></span></div><div id="bsBody"></div>`;
     (document.querySelector('main') || document.body).appendChild(s);
@@ -91,7 +91,7 @@
       <div class="bs-grid"><button data-bs="add">Add</button><button data-bs="del" ${S.sel < 0 ? 'disabled' : ''}>Delete</button></div>
       <button id="bsGo" class="bs-go start" data-bs="go">Start</button>
       <div id="bsLive">${liveHtml()}</div>
-      <div class="muted" style="font-size:12px;margin-top:6px">The rule whose range holds the item's + level picks the scroll (e.g. 0 - 3 normal scroll, 3 - 16 blessed: a blessed fail drops to +0 and the 0 - 3 rule takes over). Enchant all = every item with that ID in the bag. It stops by itself when a scroll runs out or every item is at the top of its range. Works while you play ${h(S.name)} in the client.</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px));margin-top:6px">The rule whose range holds the item's + level picks the scroll (e.g. 0 - 3 normal scroll, 3 - 16 blessed: a blessed fail drops to +0 and the 0 - 3 rule takes over). Enchant all = every item with that ID in the bag. It stops by itself when a scroll runs out or every item is at the top of its range. Works while you play ${h(S.name)} in the client.</div>`;
   }
   // ---- BOOSTTABS-2026-11-05: Enchant skills / Augment items / Attribute items ----
   const goBtn = () => `<button id="bsGo" class="bs-go ${S.live && S.live.on ? 'stop' : 'start'}" data-bs="go2">${S.live && S.live.on ? 'Stop' : 'Start'}</button><div id="bsLive">${liveHtml()}</div>`;
@@ -104,7 +104,7 @@
       <div class="bs-row"><label>Branch <select id="bsRoute">${[1, 2, 3, 4, 5, 6].map(n => `<option>${n}</option>`).join('')}</select></label><label><input type="checkbox" id="bsSafe"> Bless (safe)</label></div></div>
       <div class="bs-row"><span>Range</span><input type="number" id="bsFrom" min="0" max="30" value="0"> – <input type="number" id="bsTo" min="1" max="30" value="15"></div>
       <div class="bs-grid"><button data-bs="addsk">Add</button><button data-bs="delsk" ${S.sel < 0 ? 'disabled' : ''}>Delete</button></div>${goBtn()}
-      <div class="muted" style="font-size:12px">The rule whose + range holds the skill's + level picks normal or Bless (safe: Giant's Codex - Mastery, a fail keeps the level). A normal fail drops the skill to its base level and the 0 - N rule takes over. Needs SP, adena and the codex.</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">The rule whose + range holds the skill's + level picks normal or Bless (safe: Giant's Codex - Mastery, a fail keeps the level). A normal fail drops the skill to its base level and the 0 - N rule takes over. Needs SP, adena and the codex.</div>`;
   }
   function augHtml() {
     const c = cfgOf(S.name), a = c.aug || {}, E = equip().filter(b => /Weapon/i.test(String(b.type || '')) || /weapon/i.test(String(b.slot || ''))), ST = S.bag.filter(b => /Life Stone/i.test(b.name)), GM = S.bag.filter(b => /^Gemstone/i.test(b.name));
@@ -115,14 +115,14 @@
       <div class="bs-row"><label>Gems per try <input type="number" id="bsAugGc" min="1" value="${a.gemCount || 20}"></label><label>Max tries <input type="number" id="bsAugMax" min="1" max="500" value="${a.max || 50}"></label></div></div>
       <div class="bs-row"><label>Weapon type <select id="bsAugType"><option value="warrior" ${a.type !== 'mage' ? 'selected' : ''}>fighter</option><option value="mage" ${a.type === 'mage' ? 'selected' : ''}>mage</option></select></label><button data-bs="augload">Show the bonuses of this stone</button></div>
       <div style="max-height:260px;overflow:auto">${opts || '<div class="muted">pick the stone and press "Show the bonuses" - then tick the ones you want</div>'}</div>${goBtn()}
-      <div class="muted" style="font-size:12px">Augments the weapon; not one of the ticked bonuses = the bonus is removed (adena) and the next stone goes in, until a wanted one comes, max tries or no stones. Gems per try: C 20, B 30, A 20, S 25 (H5).</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">Augments the weapon; not one of the ticked bonuses = the bonus is removed (adena) and the next stone goes in, until a wanted one comes, max tries or no stones. Gems per try: C 20, B 30, A 20, S 25 (H5).</div>`;
   }
   function attrHtml() {
     const c = cfgOf(S.name), a = c.attr || {}, E = equip().filter(b => /Weapon|Armor/i.test(String(b.type || ''))), ST = S.bag.filter(b => Number(b.id) >= 9546 && Number(b.id) <= 9569);   // BOOSTATTR-2026-11-22: by id ("Fire Stone" ... "Divine Energy"; the old name filter matched none), armor too
     return delayRow(c) + `<div class="bs-grid"><label>Weapon or armor<br><select id="bsAtItem">${E.map(b => `<option value="${b.objId}" ${a.objId === b.objId ? 'selected' : ''}>${h(itemLabel(b))}</option>`).join('') || '<option value="">(no weapon or armor in the bag)</option>'}</select></label>
       <label>Attribute stone<br><select id="bsAtStone">${ST.map(b => `<option value="${b.id}" ${a.stone === b.id ? 'selected' : ''}>${h(b.name)} (${b.count})</option>`).join('') || '<option value="">(no attribute stone / crystal in the bag)</option>'}</select></label></div>
       <div class="bs-row"><label>Up to attribute value <input type="number" id="bsAtTo" min="1" max="450" value="${a.to || 150}"></label></div>${goBtn()}
-      <div class="muted" style="font-size:12px">Uses the stone on the item again and again until its attribute reaches the value, no stone is left or Stop. Weapon: stones to 150, crystals to 300. Armor: 60 and 120, as defence against the opposite element (Fire Stone = Water defence).</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">Uses the stone on the item again and again until its attribute reaches the value, no stone is left or Stop. Weapon: stones to 150, crystals to 300. Armor: 60 and 120, as defence against the opposite element (Fire Stone = Water defence).</div>`;
   }
   // ---- BOOSTTALIS-2026-11-06: Buy talismans (Giran Accessory Merchant Sandra / Ellie, multisell 300900001, 12,000 adena each) ----
   const TALIS = [[10533, 'Blue Talisman - P. Atk.'], [10534, 'Blue Talisman - Shield Defense'], [10535, 'Yellow Talisman - P. Def.'], [10536, 'Yellow Talisman - M. Atk.'],
@@ -135,7 +135,7 @@
     const rows = TALIS.map(([id, n]) => `<tr><td>${h(n)}</td><td class="muted">${bagN(id) || ''}</td><td><input type="number" min="0" max="200" data-bstalis="${id}" value="${Number(q[id]) || 0}"></td></tr>`).join('');
     return `<table class="bs-tbl"><tr><th>Talisman</th><th>In bag</th><th>Buy</th></tr>${rows}</table>
       <div class="bs-row"><b>${total} talisman(s) · ${(total * TALIS_PRICE).toLocaleString('en')} adena</b>${bagN(57) ? `<span class="muted">${h(S.name)} has ${bagN(57).toLocaleString('en')} adena</span>` : ''}</div>${goBtn()}
-      <div class="muted" style="font-size:12px">${h(S.name)} must be in Giran. He walks up to the Accessory Merchant Sandra ("Buy a bracelet or talisman.") and buys the numbers above, 12,000 adena each. Nothing is bought automatically - only when you press Start.</div>`;
+      <div class="muted" style="font-size:max(12px, var(--fs-floor, 0px))">${h(S.name)} must be in Giran. He walks up to the Accessory Merchant Sandra ("Buy a bracelet or talisman.") and buys the numbers above, 12,000 adena each. Nothing is bought automatically - only when you press Start.</div>`;
   }
   async function loadSkills() { try { const d = await get('/api/char?name=' + encodeURIComponent(S.name)); S.skills = (d && d.skills) || []; } catch (e) { S.skills = []; } render(); }
   async function augLoad() {

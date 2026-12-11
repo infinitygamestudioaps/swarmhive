@@ -17,7 +17,7 @@
 .cp-back { min-width: 34px; }
 .cp-avatar { position: relative; flex: none; }
 .cp-avatar .gi.role { width: 40px; height: 40px; }
-.cp-lv { position: absolute; right: -6px; bottom: -4px; font: 700 var(--fs-mini)/1 Consolas, monospace; color: #1a1406; background: var(--gold); border: 1px solid #000; border-radius: 8px; padding: 1px 4px; }
+.cp-lv { position: absolute; right: -6px; bottom: -4px; font: 700 var(--fs-mini)/1 Consolas, monospace; color: #1a1406; background: var(--gold); border: 1px solid #000; border-radius: var(--r-m); padding: 1px 4px; }
 .cp-id { min-width: 0; flex: 1 1 180px; }
 .cp-id h2 { font-size: var(--fs-page); display: flex; align-items: center; gap: 6px; line-height: 1.15; }
 .cp-sub { color: var(--muted); font-size: var(--fs-cap); }
@@ -43,11 +43,11 @@
 .cp-peers { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 .cp-peer { position: relative; flex: none; padding: 2px 10px 5px; font-size: var(--fs-cap); }
 .cp-peer i { position: absolute; left: 6px; bottom: 2px; height: 2px; background: #d23b2b; max-width: calc(100% - 12px); transition: width .7s; }
-.cp-peer.dead { color: #ff8a7a; } .cp-peer.stale { opacity: .55; }
+.cp-peer.dead { color: #ff8a7a; } .cp-peer.stale { color: var(--muted); border-style: dashed; }   /* ONESKIN-2026-12-10 (D5, F19): offline = muted + dashed, still >= 4.5:1, never faded */
 
 /* ---------------------------------------------------------------- right now */
 .cp-age { margin-left: auto; font: var(--fs-mini) Consolas, monospace; font-weight: 400; }
-.cp-act { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-em); line-height: 1.4; color: #f6ecd2; padding: 6px 8px; border-left: 3px solid var(--gold); background: rgba(227, 194, 122, .06); }
+.cp-act { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-em); line-height: 1.4; color: #f6ecd2; padding: 6px 8px; border: 1px solid var(--gold); background: rgba(227, 194, 122, .06); }
 .cp-act b { color: #ffd98a; } .cp-act.bad { border-color: var(--bad); } .cp-act.bad b { color: #ff8a7a; }
 .cp-act .gi { flex: none; }
 .cp-act.cp-new { animation: cp-new .9s ease-out; }
@@ -56,8 +56,8 @@
 /* cast: the progress ring + sweep are drawn ON TOP of the skill icon (user 2026-10-09 10:05: "the casting animation is behind the icon") */
 .cp-cast { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
 .cp-ci { position: relative; width: 48px; height: 48px; flex: none; isolation: isolate; }
-.cp-ci img { position: absolute; inset: 4px; width: 40px; height: 40px; border: 1px solid #000; border-radius: 6px; z-index: 0; display: block; }
-.cp-ci .cp-sweep { position: absolute; inset: 4px; z-index: 1; border-radius: 6px; pointer-events: none;
+.cp-ci img { position: absolute; inset: 4px; width: 40px; height: 40px; border: 1px solid #000; border-radius: var(--r-m); z-index: 0; display: block; }
+.cp-ci .cp-sweep { position: absolute; inset: 4px; z-index: 1; border-radius: var(--r-m); pointer-events: none;
   background: conic-gradient(rgba(255, 207, 77, .18) var(--p, 0%), rgba(0, 0, 0, .58) 0); }
 .cp-ci .cp-ring { position: absolute; inset: 0; width: 48px; height: 48px; z-index: 2; pointer-events: none; transform: rotate(-90deg); }
 .cp-ci .cp-ring circle { fill: none; stroke-width: 4; }
@@ -98,7 +98,7 @@
 .cp-zoom { position: absolute; right: 6px; top: 6px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
 .cp-zoom button { min-width: 34px; min-height: 34px; padding: 0 6px; font-size: var(--fs-em); font-weight: 700; }
 .cp-zoom button.on { color: var(--ok); }
-.cp-info { position: absolute; left: 6px; bottom: 6px; right: 50px; z-index: 2; font-size: var(--fs-cap); color: #f1e7cb; text-shadow: 0 1px 2px #000; background: rgba(0, 0, 0, .55); padding: 3px 6px; border-radius: 3px; pointer-events: none; }
+.cp-info { position: absolute; left: 6px; bottom: 6px; right: 50px; z-index: 2; font-size: var(--fs-cap); color: #f1e7cb; text-shadow: 0 1px 2px #000; background: rgba(0, 0, 0, .55); padding: 3px 6px; border-radius: var(--r-s); pointer-events: none; }
 .cp-info:empty { display: none; }
 .cp-where { font-size: var(--fs-cap); font-weight: 400; color: var(--muted); }
 .cp-legend { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: var(--fs-mini); color: var(--muted); margin-top: 5px; }
@@ -112,13 +112,13 @@
 @media (max-width: 420px) { .cp-gearwrap { grid-template-columns: minmax(0, 1fr); } }
 .cp-doll { display: grid; grid-template-columns: repeat(3, 46px); gap: 4px; padding: 6px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line); justify-content: center; }
 .cp-slot { position: relative; width: 46px; height: 46px; border: 1px solid #4a4436; background: linear-gradient(#1a1a16, #0c0c0a); display: flex; align-items: center; justify-content: center; }
-.cp-slot .lbl { font: var(--fs-mini)/1.1 Tahoma, sans-serif; color: #5b5546; font-style: normal; text-align: center; }
+.cp-slot .lbl { font: var(--fs-mini)/1.1 Tahoma, sans-serif; color: var(--muted);   /* ONESKIN (D5, F26): was #5b5546, 2.5:1 */ font-style: normal; text-align: center; }
 .cp-slot.has { cursor: pointer; border-color: #8a7444; box-shadow: inset 0 0 6px rgba(227, 194, 122, .2); }
 .cp-slot.has:hover { border-color: var(--gold); }
 .cp-slot img { width: 40px; height: 40px; display: block; }
 .cp-slot .en, .cp-it .en { position: absolute; left: 1px; top: 0; font: 700 var(--fs-mini) Consolas, monospace; color: #9fd4ff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .gr { position: absolute; right: 1px; top: 0; font: 700 var(--fs-mini) Consolas, monospace; font-style: normal; text-shadow: 0 0 2px #000, 0 0 2px #000; color: #ccc; }
-.gr.g-d { color: #8fd18f; } .gr.g-c { color: #7fb6e8; } .gr.g-b { color: #d1a0ff; } .gr.g-a { color: #ffb36b; } .gr.g-s, .gr.g-s80, .gr.g-s84 { color: #ff7a7a; }
+.gr.g-d { color: #8fd18f; } .gr.g-c { color: var(--run, #7fb6e8); } .gr.g-b { color: #d1a0ff; } .gr.g-a { color: #ffb36b; } .gr.g-s, .gr.g-s80, .gr.g-s84 { color: #ff7a7a; }
 .cp-wpn .gr, .cp-eqrow .gr, .cp-ph .gr { position: static; margin-left: 4px; }
 .cp-gearinfo { display: grid; gap: 3px; font-size: var(--fs-cap); min-width: 0; }
 .cp-wpn { font-size: var(--fs-body); margin-bottom: 2px; } .cp-wpn b { color: #f1e7cb; } .cp-wpn .en { color: #9fd4ff; font-weight: 700; }
@@ -136,7 +136,7 @@
 .cp-seg { display: flex; flex-wrap: wrap; gap: 2px; }
 .cp-seg button { min-height: 28px; padding: 0 8px; font-size: var(--fs-cap); }
 .cp-igrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 3px; max-height: 360px; overflow: auto; padding-right: 2px; }
-.cp-it { position: relative; aspect-ratio: 1; min-height: 0; padding: 0; border: 1px solid #3d382b; border-image: none; background: #0c0c0a; display: block; }
+.cp-it { position: relative; aspect-ratio: 1; min-height: 0; padding: 0; border: 1px solid var(--line, #3d382b); border-image: none; background: #0c0c0a; display: block; }
 .cp-it:hover { border-color: var(--gold); border-image: none; }
 .cp-it img { width: 100%; height: 100%; display: block; }
 .cp-it .n { position: absolute; right: 1px; bottom: 0; font: 700 var(--fs-mini) Consolas, monospace; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }
@@ -223,6 +223,12 @@
   .cp-acts { margin-left: 0; width: 100%; flex-wrap: wrap; }
   .cp-acts > button { flex: 1 1 calc(33% - 4px); min-width: 96px; overflow: hidden; padding: 2px 8px; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal; }
   .cp-ptl .pwhy { white-space: normal; }
+  /* NOCLIP-2026-12-10 (pages.md DESIGN2026 D2, critique F7: #/char at 390 px stuck out to 525 px): grid / flex children may shrink,
+     the run switch row (Start · HOLD · Hands off ...) and its buttons wrap instead of forcing the header wider than the phone */
+  #cpHead > *, .cp-top, .cp-id, .cp-acts, .cp-acts > * { min-width: 0; max-width: 100%; }
+  .cp-acts .runc, .cp-acts .rcwrap { display: flex; flex-wrap: wrap; width: 100%; margin-right: 0; }
+  .cp-acts .runsw { flex: 1 1 calc(33% - 6px); min-width: 0; white-space: normal; height: auto; }
+  .cp-acts .runct, .cp-acts .psbtn { white-space: normal; max-width: 100%; }
   .cp-id h2 { font-size: var(--fs-title); }
   .cp-quick { grid-template-columns: repeat(auto-fill, minmax(106px, 1fr)); }
   .cp-igrid { max-height: 300px; }
@@ -242,28 +248,28 @@
 .cp-frenzy .fk-sub { margin: 8px 0 2px; color: var(--gold); font-weight: 700; font-size: 13px; }
 .cp-frenzy .fk-sub small { color: var(--muted); font-weight: 400; }
 .cp-frenzy .fk-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.cp-frenzy .fk-chip { font-size: 12px; padding: 2px 6px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
+.cp-frenzy .fk-chip { font-size: max(12px, var(--fs-floor, 0px)); padding: 2px 6px; border-radius: var(--r-s); background: rgba(255, 255, 255, .06); }
 .cp-frenzy .fk-chip.ok { color: var(--ok); } .cp-frenzy .fk-chip.no { color: var(--bad); }
 .cp-frenzy .fk-row { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; border-bottom: 1px dashed rgba(255, 255, 255, .06); }
 .cp-frenzy .fk-st { flex: none; width: 20px; text-align: center; font-weight: 700; }
 .cp-frenzy .fk-st.ok { color: var(--ok); } .cp-frenzy .fk-st.no { color: var(--bad); } .cp-frenzy .fk-st.warn { color: var(--warn); }
 .cp-frenzy .fk-what { display: grid; min-width: 0; font-size: 13px; }
 .cp-frenzy .fk-what small { color: var(--muted); overflow-wrap: anywhere; }
-.cp-frenzy .fk-note { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.cp-frenzy .fk-note { margin-top: 8px; font-size: max(12px, var(--fs-floor, 0px)); color: var(--muted); }
 /* KITBUY 2026-10-15: "Buy what is missing" (a big tap target; never automatic) */
 .cp-frenzy .fk-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 8px; }
 .cp-frenzy .fk-buybtn { min-height: 44px; padding: 6px 14px; font-weight: 700; }
-.cp-frenzy .fk-act small { color: var(--muted); font-size: 12px; flex: 1 1 180px; min-width: 0; }
+.cp-frenzy .fk-act small { color: var(--muted); font-size: max(12px, var(--fs-floor, 0px)); flex: 1 1 180px; min-width: 0; }
 
-.cp-frenzy .fk-ic { width: 32px; height: 32px; flex: none; border: 1px solid rgba(255, 255, 255, .15); border-radius: 3px; }
+.cp-frenzy .fk-ic { width: 32px; height: 32px; flex: none; border: 1px solid rgba(255, 255, 255, .15); border-radius: var(--r-s); }
 .cp-frenzy .fk-ic.miss { opacity: .45; filter: grayscale(.6); }
-.cp-frenzy .fk-sic { width: 18px; height: 18px; vertical-align: -4px; margin-right: 3px; border-radius: 2px; }
+.cp-frenzy .fk-sic { width: 18px; height: 18px; vertical-align: -4px; margin-right: 3px; border-radius: var(--r-s); }
 /* CRYINV-2026-10-22: crystallize from the inventory (dwarves with Crystallize) */
 .cp-crybtn.on { border-color: #c0392b; color: #ffb4a8; }
 .cp-it.cry-no { opacity: .28; filter: grayscale(.8); }
 .cp-it.cry-ok { box-shadow: inset 0 0 0 2px rgba(120, 200, 255, .55); }
 .cp-it.cry-sel { box-shadow: inset 0 0 0 3px #e74c3c; }
-.cp-it.cry-sel::after { content: '✓'; position: absolute; right: 2px; top: 0; font: 700 var(--fs-mini) sans-serif; color: #fff; background: #c0392b; border-radius: 3px; padding: 0 3px; }
+.cp-it.cry-sel::after { content: '✓'; position: absolute; right: 2px; top: 0; font: 700 var(--fs-mini) sans-serif; color: #fff; background: #c0392b; border-radius: var(--r-s); padding: 0 3px; }
 .cp-crybar { margin-top: 8px; padding: 8px; border: 1px solid #5a2a24; background: rgba(60, 20, 16, .35); display: flex; flex-direction: column; gap: 6px; }
 .cp-cryhead { font-size: var(--fs-small, 12px); }
 .cp-crychk { display: flex; gap: 6px; align-items: center; font-size: var(--fs-small, 12px); }
@@ -273,7 +279,7 @@
 
 /* STATECTL-2026-10-22: the State box (character page) + the party card's State section */
 .stc { display: flex; flex-direction: column; gap: 4px; }
-.stc-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 6px; border: 1px solid rgba(255,255,255,.06); border-radius: 6px; background: rgba(0,0,0,.22); }
+.stc-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 3px 6px; border: 1px solid rgba(255,255,255,.06); border-radius: var(--r-m); background: rgba(0,0,0,.22); }
 .stc-row .gi { width: 20px; height: 20px; flex: none; }
 .stc-l { flex: 1; min-width: 0; font-size: var(--fs-cap, 12px); line-height: 1.35; }
 .stc-l small { color: var(--muted, #9a9182); }
@@ -290,24 +296,24 @@ details.stc-party > summary b { color: var(--gold, #e3c27a); }
 .stc-mn { font-weight: 700; color: var(--ink, #e6dcc2); margin-bottom: 3px; }
 @media (min-width: 1100px) { details.stc-party[open] { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 0 12px; } details.stc-party[open] > summary, details.stc-party .stc-btns.party { grid-column: 1 / -1; } }
 /* SELLNOSHOP 2026-10-22: marked for selling, but no shop buys it */
-.cp-nosell { flex-basis: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid #b4533a; border-radius: 6px; background: rgba(180, 83, 58, .14); font-size: 12px; }
+.cp-nosell { flex-basis: 100%; margin-top: 6px; padding: 6px 8px; border: 1px solid #b4533a; border-radius: var(--r-m); background: rgba(180, 83, 58, .14); font-size: max(12px, var(--fs-floor, 0px)); }
 .cp-nosell .cp-pb { margin-top: 6px; }
 .cp-it.selling.nosell { box-shadow: inset 0 0 0 2px rgba(180, 83, 58, .95); }
 
 /* UPGWPN-2026-10-23: the character's own weapon upgrade (Items page job, party to Giran) */
-.cp-upg { display: inline-block; margin-top: 8px; padding: 6px 14px; border: 1px solid #8a6d12; border-radius: 6px; background: #3a2e08; color: #fff3c4; text-decoration: none; font-weight: 600; }
+.cp-upg { display: inline-block; margin-top: 8px; padding: 6px 14px; border: 1px solid #8a6d12; border-radius: var(--r-m); background: #3a2e08; color: #fff3c4; text-decoration: none; font-weight: 600; }
 .cp-upg:hover { background: #4a3a0c; }
 /* JUNKMARK-2026-10-23: items marked to sell show their icon crossed out (dimmed + a red diagonal); "Mark junk" mode toggles the mark by tapping */
 .cp-it.selling img { opacity: .55; filter: grayscale(.5); }
 .cp-it.selling::after { content: ''; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(to top right, transparent calc(50% - 1.5px), rgba(214, 64, 48, .95) calc(50% - 1.5px), rgba(214, 64, 48, .95) calc(50% + 1.5px), transparent calc(50% + 1.5px)); }
 .cp-igrid.junkmode .cp-it { outline: 1px dashed rgba(233, 185, 73, .55); outline-offset: -3px; cursor: pointer; }
-.cp-junkbtn.on { border-color: #e9b949; color: #f5d68a; }
-.cp-junkhint { font-size: 12px; margin: 4px 0; }
+.cp-junkbtn.on { border-color: var(--warn, #e9b949); color: #f5d68a; }
+.cp-junkhint { font-size: max(12px, var(--fs-floor, 0px)); margin: 4px 0; }
 /* EQUIPVIEW-2026-10-30: armor set status + item details (stats, set pieces) */
 .cp-sets { display: grid; gap: 4px; margin-bottom: 8px; font-size: var(--fs-cap); }
-.cp-set { padding: 4px 8px; border-left: 3px solid #6b6250; background: rgba(0, 0, 0, .25); }
-.cp-set.on { border-left-color: #5fd35f; } .cp-set.off { border-left-color: #d9a441; }
+.cp-set { padding: 4px 8px; border: 1px solid #6b6250; background: rgba(0, 0, 0, .25); }
+.cp-set.on { border-color: #5fd35f; } .cp-set.off { border-color: #d9a441; }
 .cp-set b { color: #f1e7cb; } .cp-setn { float: right; font: 700 var(--fs-cap) Consolas, monospace; }
 .cp-set.on .cp-setn { color: #5fd35f; } .cp-set.off .cp-setn { color: #d9a441; }
 .cp-setb { color: #b8ad92; font-size: var(--fs-mini); margin-top: 2px; }
@@ -323,16 +329,16 @@ details.stc-party > summary b { color: var(--gold, #e3c27a); }
 .cp-warn { color: #d9a441; }
 .cp-doll { grid-template-columns: repeat(3, 46px); }
 /* APPROVE-2026-10-30: "A grade and up waits for your OK" (gear rule R7) */
-.cp-apr { border: 1px solid #8a6d12; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: rgba(58,46,8,.35); font-size: var(--fs-cap); display: grid; gap: 6px; }
+.cp-apr { border: 1px solid #8a6d12; border-radius: var(--r-m); padding: 8px 10px; margin-bottom: 8px; background: rgba(58,46,8,.35); font-size: var(--fs-cap); display: grid; gap: 6px; }
 .cp-apr-h b { color: #ffd76a; }
 .cp-apr-sub { font-weight: 700; margin-top: 2px; }
 .cp-apr-row, .cp-apr-set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .cp-apr-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .cp-apr-row .uk-btn, .cp-apr-set .uk-btn { margin-left: auto; min-height: 32px; }
-.cp-apr-set { padding: 4px 6px; border-radius: 4px; background: rgba(255,255,255,.04); }
+.cp-apr-set { padding: 4px 6px; border-radius: var(--r-s); background: rgba(255,255,255,.04); }
 .cp-apr-set.ok { outline: 1px solid #3c8a3c; }
 .cp-apr-slots { display: inline-flex; flex-wrap: wrap; gap: 3px; }
-.cp-apr-slots i { font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: 3px; background: #333; color: #aaa; }
+.cp-apr-slots i { font-style: normal; font-size: max(11px, var(--fs-floor, 0px)); padding: 1px 5px; border-radius: var(--r-s); background: #333; color: #aaa; }
 .cp-apr-slots i.w { background: #24452a; color: #9fe39f; }
 .cp-apr-slots i.a { background: #1f3a55; color: #9fd0ff; }
 .cp-apr-slots i.q { background: #4a3a0c; color: #ffd76a; }

@@ -79,7 +79,12 @@ t('FUNDCOLL: the collector is not stopped by the "my own leveling first" gate; a
   t('FAREFUND: an adena refusal is recognised', fr("clicked 'Giran' at Clarissa but no teleport (REFUSED: not enough adena) — x") && !fr('REFUSED: lands next to level-80 monsters'));
   const gk = fn('gkTeleport');
   t('FAREFUND: the leader collects the fare once (not inside another team task) and tries again', /fareRefused\(gkFail\) && !wanted\._fareTry/.test(gk) && /await leadCollect\('teleport fare'\)/.test(gk) && /_fareTry: true/.test(gk));
-  t('STOPALL: STOP_ALL.cmd / UNINSTALL.cmd + docs/plan/tools/uninstall.ps1 exist and are shipped', ['STOP_ALL.cmd', 'UNINSTALL.cmd', 'docs/plan/tools/uninstall.ps1'].every(f => fs.existsSync(path.join(ROOT, f))) && /\['STOP_ALL\.cmd', 'STOP_ALL\.cmd'\], \['UNINSTALL\.cmd', 'UNINSTALL\.cmd'\]/.test(fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js'), 'utf8')));
+  // PKGCHECK-2026-12-11: release_build.js is the owner's tool (not shipped); inside the package "shipped" is checked on MANIFEST.sha256 instead
+  const RBF = path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js'), STOPF = ['STOP_ALL.cmd', 'UNINSTALL.cmd', 'docs/plan/tools/uninstall.ps1'];
+  let MAN = ''; if (!fs.existsSync(RBF)) { try { MAN = fs.readFileSync(path.join(ROOT, 'MANIFEST.sha256'), 'utf8'); } catch (e) { } }
+  t('STOPALL: STOP_ALL.cmd / UNINSTALL.cmd + docs/plan/tools/uninstall.ps1 exist and are shipped', STOPF.every(f => fs.existsSync(path.join(ROOT, f))) && (fs.existsSync(RBF)
+    ? /\['STOP_ALL\.cmd', 'STOP_ALL\.cmd'\], \['UNINSTALL\.cmd', 'UNINSTALL\.cmd'\]/.test(fs.readFileSync(RBF, 'utf8'))
+    : STOPF.every(f => MAN.includes('  ' + f + '\n') || MAN.includes('  ' + f + '\r\n'))));
   const U = fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'uninstall.ps1'), 'utf8');
   t('STOPALL: stop disables MemWatch + Dashboard keep-alives, uninstall deletes every "L2Swarm *" task, never a file', /'L2Swarm MemWatch', 'L2Swarm Dashboard'/.test(U) && /Unregister-ScheduledTask/.test(U) && !/Remove-Item/.test(U)); }
 
@@ -165,7 +170,10 @@ t('AUDIT M13: an adena-only deposit is not blocked by the supply run', /if \(!bu
 t('AUDIT2 raid revive never re-engages a hands-off character', /if \(Me\.IsDead\) RAIDFIGHT\.diedAt = now\(\);\s*\n\s*if \(RAIDFIGHT\.diedAt && typeof handsOffMe === 'function' && handsOffMe\(\)\) RAIDFIGHT\.diedAt = 0;/.test(SRC));
 t('AUDIT2 the automatic soul-hunt refresh keeps the owner\'s park (no "!" = no order)', /leadLevel\(arg === 'auto' \? 'soul hunt \(auto\)' : '!soul hunt'\)/.test(SRC) && (() => { const lb = eval('(' + fn('levelByUser').replace(/^function levelByUser/, 'function') + ')'); return lb('!soul hunt') === true && lb('soul hunt (auto)') === false; })());
 // NOTESQUOTE: release notes with double quotes reach make_release intact (in-process, named parameters - no child 'powershell -File')
-{ const PUB = fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'publish.ps1'), 'utf8'), W = fs.readFileSync(path.join(ROOT, 'release', 'publish_v1.14.6.ps1'), 'utf8');
+// PKGSKIP-2026-12-11: publish.ps1 / make_release.ps1 / release\ are the owner's publisher (release_build.js TOOLS_EXCLUDE, never shipped): the
+// public package has no publisher to check -> skipped there only when publish.ps1 is absent; the owner tree always runs all three checks
+if (!fs.existsSync(path.join(ROOT, 'docs', 'plan', 'tools', 'publish.ps1'))) console.log('  skip NOTESQUOTE (the owner\'s publisher is not in the public package)');
+else { const PUB = fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'publish.ps1'), 'utf8'), W = fs.readFileSync(path.join(ROOT, 'release', 'publish_v1.14.6.ps1'), 'utf8');
   t('NOTESQUOTE: publish.ps1 calls make_release in-process with named parameters', /& \(Join-Path \$PSScriptRoot 'make_release\.ps1'\) @mkp/.test(PUB) && !/& powershell @mk\b/.test(PUB) && /\$mkp\.Notes = \$Notes/.test(PUB));
   t('NOTESQUOTE: git commit + tag get the notes through a message file (-F), never -m', /& git commit -q -F \$mf/.test(PUB) && /& git tag -a \$tag -F \$tf/.test(PUB) && !/git commit -q -m/.test(PUB) && !/git tag -a \$tag -m/.test(PUB));
   t('NOTESQUOTE: the v1.14.6 wrapper calls publish.ps1 in-process', /& \(Join-Path \$root 'docs\\plan\\tools\\publish\.ps1'\) @p/.test(W) && !/& powershell @a/.test(W)); }

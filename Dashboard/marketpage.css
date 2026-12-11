@@ -17,7 +17,7 @@
 .mkt-row .gi { width: 32px; height: 32px; flex: none; }
 .mkt-nm { display: grid; flex: 1 1 auto; min-width: 0; }
 .mkt-nm b { overflow-wrap: anywhere; font-size: 14px; }
-.mkt-nm small { color: var(--muted, #9aa); overflow-wrap: anywhere; font-size: 12px; }
+.mkt-nm small { color: var(--muted, #9aa); overflow-wrap: anywhere; font-size: max(12px, var(--fs-floor, 0px)); }
 .mkt-c { color: var(--muted, #9aa); white-space: nowrap; font-size: 13px; }
 .mkt-p { white-space: nowrap; font-weight: 700; color: var(--gold, #e3c27a); font-size: 14px; }
 .mkt-p small { font-weight: 400; color: var(--muted, #9aa); }
@@ -29,7 +29,7 @@
 .mkt-shot { display: grid; gap: 4px; padding: 6px; border-bottom: 1px dashed rgba(255, 255, 255, .07); }
 .mkt-shot .mkt-row { border-bottom: 0; padding: 0; min-height: 40px; }
 .mkt-chips { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 42px; }
-.mkt-chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .15); white-space: nowrap; }
+.mkt-chip { font-size: max(12px, var(--fs-floor, 0px)); padding: 2px 8px; border-radius: var(--r-m); border: 1px solid rgba(255, 255, 255, .15); white-space: nowrap; }
 .mkt-chip.ok { border-color: #4caf50; color: #8fd694; }
 .mkt-chip.bad { border-color: #c0504d; color: #f0a09c; }
 .mkt-chip.off { opacity: .6; }

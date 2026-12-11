@@ -98,6 +98,8 @@
     return { name: n, level: (f && f.level) || (st && st.level) || null, cls: (f && f.cls) || (st && st.cls) || '', clan: (s && s.clan) || '' };
   }
 
+  /** SEVENWHY-2026-12-10: the owner's DAWNALL rule is on (/api/sevensigns cfg.everyone, = seven_signs.json without "everyone": false) */
+  const ssEveryone = () => !!(PS.D && PS.D.ss && obj(PS.D.ss.cfg).everyone === true);
   /** the party-relevant part of every source (conflict check: loaded vs. read again before saving) */
   const SLICE = {
     money: (d, L, M) => { const r = obj(d.rules); return { on: r.on, givers: r.givers || null, party: obj(r.parties)[L] || null, chars: M.map(n => obj(r.chars)[n] || null), mk: r.memberKeep || null }; },
@@ -147,7 +149,7 @@
       cbKinds().forEach(k => { cp[k.key] = bool(P[k.key]); });
       M.forEach(n => { const C = obj(obj(d.chars)[n]); cc[n] = {}; cbKinds().forEach(k => { cc[n][k.key] = bool(C[k.key]); }); });
       const RA = obj(P.restAt);   // RESTOPT-2026-10-30: this party's own rest numbers ('' = the built-in 40 / 20 -> 85 / 70)
-      W.combat = { party: cp, chars: cc, allToo: false, restAt: { hpBelow: isSet(RA.hpBelow) ? String(RA.hpBelow) : '', mpBelow: isSet(RA.mpBelow) ? String(RA.mpBelow) : '', hpUntil: isSet(RA.hpUntil) ? String(RA.hpUntil) : '', mpUntil: isSet(RA.mpUntil) ? String(RA.mpUntil) : '' } };   // SPOTLVL-2026-10-23: allToo = the level-check switch for every party without its own
+      W.combat = { party: cp, chars: cc, allToo: false, restAt: { hpBelow: isSet(RA.hpBelow) ? String(RA.hpBelow) : '', mpBelow: isSet(RA.mpBelow) ? String(RA.mpBelow) : '', hpUntil: isSet(RA.hpUntil) ? String(RA.hpUntil) : '', mpUntil: isSet(RA.mpUntil) ? String(RA.mpUntil) : '' }, mobBelow: isSet(P.mobLevelBelow) ? String(P.mobLevelBelow) : '' };   // MOBLOW-2026-12-11   // SPOTLVL-2026-10-23: allToo = the level-check switch for every party without its own
     }
     if (ok(D.res)) {   // RESURRECTION 2026-10-13: this party's own entry (null = not set: the all-parties / built-in default)
       const P = obj(obj(obj(D.res.data).parties)[L]), b = (v) => (typeof v === 'boolean' ? v : null);
@@ -377,6 +379,7 @@
     const lvlAll = K.some(k => k.key === 'spotLevelCheck') ? `<label class="ps-chk"><input type="checkbox" data-pschk="combat.allToo"${c.allToo ? ' checked' : ''}> Also use this party's "Ask me before hunting a chosen spot above our level" choice (${cbParty('spotLevelCheck') ? 'ask' : 'only warn'}) for every party that has none of its own</label>` : '';   // SPOTLVL-2026-10-23
     const body = `
       ${items}
+      ${item(inp('combat.mobBelow', c.mobBelow, 'Lowest monster level when leveling: at most this many levels below me', { ph: '8', hint: 'empty = 8; e.g. 3 at level 20 = no monster below 17', small: true }), 'Leveling (also !level auto) never picks a monster further below the character than this. Monsters that attack the party are still fought.', '')}
       ${lvlAll}
       <details class="ps-more"${ownCh.length ? ' open' : ''}><summary>Per character</summary>${rows}<div class="ps-what">A character's own choice wins over the party's switch. The toggles a character keeps on in fights are chosen on its character page (box "Combat").</div></details>
       ${note('Hive keeps walking, following, resupplying, resurrecting and showing everything here whatever you choose. When you switch something off, set it up in your L2Swarm profile first (account options: Combat Skills / Auto Skills), else nobody casts or heals.', 'info')}
@@ -511,10 +514,16 @@
     } else parts.push(unavailable('daily'));
     if (PS.W.ss) {
       const pi = (PS.D.ss.parties || []).find(p => p.leader === PS.leader), solo = pi ? (pi.members || []).filter(m => m.via === 'char').map(m => m.name) : [];
-      parts.push(item(sw('ss.enrolled', PS.W.ss.enrolled, 'Seven Signs: sign up with Dawn by themselves', 'On — every member signs up with the Priest of Dawn (free)', OFF),
+      // SEVENWHY-2026-12-10 (hunting.md, WORKPLAN P4.1; Vykaax 12-07: "leaving its farming zone to sign up for Seven Signs but it's not even
+      // enabled ... why are there 2 different settings"): the owner's DAWNALL rule (seven_signs.json without "everyone": false = EVERY character
+      // signs up in the competition week) wins over this party list. The switch showed only the list (Off) while the party signed up anyway; now
+      // it shows the real state: On + locked, and says where the rule lives. The party list entry is kept as it is (it counts again with everyone: false).
+      if (ssEveryone()) parts.push(item(sw('ss.enrolled', true, 'Seven Signs: sign up with Dawn by themselves', 'On for every character — the "everyone signs up" rule (owner 2026-11-27)', OFF, { disabled: true }),
+        'Every character of every party signs up with the Priest of Dawn in the competition week (free); a party out in the field goes to Giran for it once, then back. Needed for catacombs and necropolises. This party switch only counts when Scripts/data/seven_signs.json says "everyone": false (7 Signs page).'));
+      else parts.push(item(sw('ss.enrolled', PS.W.ss.enrolled, 'Seven Signs: sign up with Dawn by themselves', 'On — every member signs up with the Priest of Dawn (free)', OFF),
         'Needed for catacombs and necropolises. ' + (solo.length ? `Signed up on their own: ${solo.map(E).join(', ')}.` : '')));
     } else parts.push(unavailable('ss'));
-    const on = [PS.W.daily && PS.W.daily.kamaloka && 'Kamaloka', PS.W.ss && PS.W.ss.enrolled && 'Seven Signs'].filter(Boolean);
+    const on = [PS.W.daily && PS.W.daily.kamaloka && 'Kamaloka', PS.W.ss && (PS.W.ss.enrolled || ssEveryone()) && 'Seven Signs'].filter(Boolean);
     const body = parts.join('') + `<div class="ps-acts">${link('#/kamaloka', 'Kamaloka page')}${link('#/sevensigns', '7 Signs page')}</div>` +
       adv(note('Files: Logs/daily_enabled.json (' + E(PS.leader) + '.kamaloka), Scripts/data/seven_signs.json (parties).'));
     return section('daily', '📅', 'Daily', on.length ? on.join(' + ') : 'Off', body, { dirty: dirtySecs().some(s => s === 'daily' || s === 'ss') });
@@ -564,8 +573,11 @@
       if (t.soloEscape === false) sum += ' · solo: no escape';
       // SPOTEMPTY-2026-10-28 (Hero): several chosen areas / rooms -> how long an empty one is kept
       body += `<div class="ps-sub"><b>Several chosen areas</b></div>
-        ${sel('tactics.spotEmptySec', Number(t.spotEmptySec) || 0, [[0, 'After 150 s (default)'], [10, 'After 10 s'], [20, 'After 20 s'], [30, 'After 30 s'], [60, 'After 1 min'], [300, 'After 5 min']], 'Go to the next area when nothing is left')}
-        <div class="ps-what">With several hunting areas / rooms chosen: when the current one has had no monster for this long (never during a fight), the party moves to the next one.</div>`;
+        ${sel('tactics.spotEmptySec', Number(t.spotEmptySec) || 0, [[0, 'After 60 s (default)'], [10, 'After 10 s'], [20, 'After 20 s'], [30, 'After 30 s'], [150, 'After 150 s'], [300, 'After 5 min']], 'Go to the next area when nothing is left')}
+        <div class="ps-what">With several hunting areas / rooms chosen: when the current one has had no monster for this long (never during a fight), the party moves to the next one.</div>
+        <label class="ps-chk"><input type="checkbox" data-pschk="tactics.nextRoom"${t.nextRoom !== false ? ' checked' : ''}> Also use the room next to my picks</label>
+        <div class="ps-what">${t.nextRoom !== false ? 'On — when every room you chose is taken by other players or skipped, the party hunts in the nearest free room next to them (same floor, within 6000).' : 'Off — the party hunts ONLY in the rooms you chose; when all are taken it waits until one of them is free (never another room).'}</div>`;   // NEXTROOMSW-2026-12-10 (owner, WORKPLAN P2.2)
+      if (t.nextRoom === false) sum += ' · only my rooms';
       if (Number(t.spotEmptySec) > 0) sum += ` · next area after ${t.spotEmptySec} s`;
     } else body += unavailable('tactics');
     body += adv(note('File: Scripts/data/party_tactics.json — ' + E(PS.leader) + ' (hunting pairs, leveling only). Hunting place: Scripts/data/party_spots.json.'));
@@ -896,6 +908,7 @@
   // ============================================================================================ events
   function validate(path, raw) {
     delete PS.bad[path];
+    if (path === 'combat.mobBelow') { if (raw !== '' && !(/^\d{1,2}$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 20)) PS.bad[path] = 'a whole number 1-20'; return; }   // MOBLOW-2026-12-11
     if (/^combat\.restAt\./.test(path)) { if (raw !== '' && !(/^\d{1,3}$/.test(raw) && Number(raw) <= 100)) PS.bad[path] = 'a whole number 0-100'; return; }   // RESTOPT-2026-10-30
     if (/^server./.test(path)) {   // SRVOPT-2026-10-21
       if (raw === '') return; const k = path.slice(7);
@@ -987,6 +1000,8 @@
     if (!PS.openSecs.size) PS.openSecs.add('run');
     if (sec && SEC_NAME[sec]) PS.openSecs.add(sec);
     ov.hidden = false; document.documentElement.classList.add('ps-lock');
+    // ESCBACK-2026-12-10 (pages.md DESIGN2026 D2, critique F8): Back closes the popup - a history marker on open, popped by Back
+    try { if (!(history.state && history.state.psPopup)) history.pushState({ psPopup: 1 }, '', location.href); } catch (e) { }
     render();
     try { ov.querySelector('.ps-x').focus(); } catch (e) { }
     try { if (window.HealSchemes) HealSchemes.load(true); } catch (e) { }   // HEAL SCHEMES: fresh rows for the Healing section
@@ -1000,6 +1015,7 @@
     PS.open = false; PS.gen++;
     const ov = document.getElementById('psOv'); if (ov) ov.hidden = true;
     document.documentElement.classList.remove('ps-lock');
+    try { if (history.state && history.state.psPopup) { PS.popping = true; history.back(); } } catch (e) { }   // ESCBACK: drop our history marker
     try { if (PS.opener && PS.opener.focus) PS.opener.focus(); } catch (e) { }
     return true;
   }
@@ -1153,6 +1169,7 @@
       let rev = fresh.rev; try { const f2 = await fetchSrc('pauto'); if (ok(f2)) rev = f2.rev; } catch (e) { }
       const cbody = { party: PS.leader, values, chars, rev, by: 'party settings' };
       if (J(a.restAt) !== J(b.restAt)) { const R = b.restAt, vals = ['hpBelow', 'mpBelow', 'hpUntil', 'mpUntil'].map(k => String(R[k] || '').trim()); cbody.restAt = vals.every(v => v === '') ? null : { hpBelow: Number(vals[0] || 40), mpBelow: Number(vals[1] || 20), hpUntil: Number(vals[2] || 85), mpUntil: Number(vals[3] || 70) }; }   // RESTOPT-2026-10-30
+      if (String(a.mobBelow || '') !== String(b.mobBelow || '')) { const m = String(b.mobBelow || '').trim(); cbody.mobLevelBelow = m === '' ? null : Number(m); }   // MOBLOW-2026-12-11
       if (b.allToo && cbKinds().some(k => k.key === 'spotLevelCheck')) cbody.defaultValues = { spotLevelCheck: !!cbParty('spotLevelCheck') };
       if (b.defs && Object.keys(b.defs).length) cbody.defaultValues = Object.assign({}, cbody.defaultValues || {}, b.defs);   // ALLPARTIES-2026-10-23   // SPOTLVL-2026-10-23: the all-parties setting
       const d = await call(SRC.pauto, { method: 'POST', body: JSON.stringify(cbody) });
@@ -1262,6 +1279,18 @@
     return `<button type="button" class="psbtn${small ? ' sm' : ''}" data-psopen="${E(leader)}" title="Everything party ${E(leader)} may do by itself: money, supplies, gear, storage, clan, daily, fighting, routes">⚙ ${small ? 'Party settings' : 'Settings'}</button>`;
   }
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-psopen]'); if (!b) return; e.preventDefault(); e.stopPropagation(); open(b.dataset.psopen, b.dataset.psopensec || ''); }, true);   // LOOT RULES: data-psopensec = the section to show
+  // ESCBACK-2026-12-10 (pages.md DESIGN2026 D2 PHONEFIRST, critique F8: "no Esc, survives navigation, Back does not close"):
+  // Esc anywhere (not only with the focus inside), the browser / phone Back button and any page change close the popup
+  // (an unsaved change still asks first, close() above)
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !PS.open || e.defaultPrevented) return;
+      if (document.querySelector('.uid-ov:not([hidden]), .uidialog:not([hidden])')) return;   // a dialog on top closes first
+      e.preventDefault(); close();
+    });
+    window.addEventListener('popstate', () => { if (PS.popping) { PS.popping = false; return; } if (PS.open) close(); });
+    window.addEventListener('hashchange', () => { if (PS.open) close(); });
+  }
   window.PartySettings = { button, open, close, _state: PS, _amt: amt };
 })();
 

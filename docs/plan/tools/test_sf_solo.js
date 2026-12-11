@@ -48,7 +48,8 @@ check(/const sfMode = \(\(\) => \{ try \{ return sfOwnsCombat\(\);/.test(loop) &
 check(/function sfLeaderTick\(\) \{[\s\S]{0,200}sfZoneKeep\(\)/.test(src), 'sfLeaderTick keeps the zone every hunting step');
 const setup = src.slice(src.indexOf('zoneSetup: {'), src.indexOf('autoLvl.zone = { x: Math.round(center.x)'));
 check((setup.match(/sfZoneSet\(\{ kind: 'poly'/g) || []).length === 2 && /sfZoneSet\(\{ kind: 'map'/.test(setup) && (setup.match(/sfZoneSet\(\{ kind: 'square'/g) || []).length === 2, 'every zone the hunting step sets (drawn area, room fallback, zmap, square, same-spot square) is remembered');
-check(/function startCombatG\(\)[\s\S]{0,1400}soloScriptFight\(\) && !hiveOwnCombat\(\)/.test(src), 'startCombatG still asks soloScriptFight (now false with the switch on)');
+check(/function startCombatG\(\)[\s\S]{0,1800}soloScript: soloScriptFight\(\), hiveOwn: hiveOwnCombat\(\)/.test(src),   // SFDUNGEON-2026-12-10: same rule via sfNativeStart
+ 'startCombatG still asks soloScriptFight (now false with the switch on)');
 check(/lvHigh\[String\(mb\.Name\)\] = lvl/.test(src) && /skipSayText\(lvHigh, L, solo, userSpot\)/.test(src), 'huntTarget collects the too-high kinds and says them (SKIPSAY)');
 
 console.log(`\n${n - fails}/${n} ok`);

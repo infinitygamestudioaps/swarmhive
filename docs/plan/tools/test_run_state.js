@@ -190,7 +190,7 @@ has(/CLANHAND_CFG\.startDelayMs \|\| !runOn(?:OrCollector)?\(\)\) return;/, 'aut
 has(/!clanWhDirty\(\) \|\| !runOn(?:OrCollector)?\(\)\) return;/, 'idle clan warehouse look asks the switch');
 has(/now\(\) - clanLvlRun\.last < 15 \* 60000 \|\| !runOn(?:OrCollector)?\(\)\) return;/, 'automatic clan level-up asks the switch');
 has(/clanRun\.tries < 3 && runOn\(\)/, 'automatic clan creation asks the switch');
-has(/if \(!need\.length\) return;\n    if \(!runAuto\('Seven Signs sign-up'\)\) return;/, 'automatic Seven Signs team sign-up asks the switch');
+has(/if \(!due\.go \|\| \(cur\.period === 'unknown' && !ssEnrolled\(Me\.Name\)\)\) return;\n    if \(!runAuto\('Seven Signs sign-up'\)\) return;/, 'automatic Seven Signs team sign-up asks the switch');   // SSIGNUP-2026-12-03 reshaped the line before it (ssAutoDue)
 has(/if \(!runOn(?:OrCollector)?\(\)\) return;          \/\/ RUNSTATE: OFF = no walk to the Priest of Dawn by itself/, 'a character\'s own Seven Signs walk asks the switch');
 has(/if \(!runOn(?:OrCollector)?\(\)\) return;[^\n]*no daily clan skill trip/, 'daily clan skill trip asks the switch');
 has(/inKamaInstance\(\)\) return;\n    if \(!runOn(?:OrCollector)?\(\)\) return;[^\n]*no quest farm start/, 'quest farm start asks the switch');

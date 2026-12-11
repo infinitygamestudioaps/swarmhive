@@ -60,11 +60,16 @@ const live0 = fs.existsSync(LIVE) ? fs.readFileSync(LIVE, 'utf8') : null;
 
   // ---- 2) host ---------------------------------------------------------------------------------------------------------------------
   const HOST = blk('// SRVOPT-PURE-BEGIN', '\nfunction fmtTime(');
+  // ASSASSINBUFF-2026-12-03 (hunting.md, test_tester_1203.js): the station buffer casts single-target buffs only when they fit the guest's class
+  // (rkBuffFits + bpBenefit: 'fighters' buffs only on fighters, 'mages' only on casters). The REAL functions from swarm.js run here; the class
+  // decision (rkMemberCaster, tested in test_tester_1203.js) is stubbed: class id 10 (Human Mystic) = caster, any other class = fighter.
+  const BUFFIT = blk('const BP_FIGHTER =', '\n', true) + blk('const BP_MAGE =', '\n', true) + blk('function bpBenefit(', '\n', true) + blk('function rkBuffFits(', '\n', true);
+  const BF = new Function(BUFFIT + '\nreturn { bpBenefit, rkBuffFits };')();
   function world(o) {
     const W = Object.assign({ t: 1760000000000, files: {}, notes: [], name: 'Tank1', team: 'Tank1', town: '', board: true, buffs: 0, level: 40, X: 0, Y: 0, Z: 0, said: [], party: null, bus: null, live: {}, npcs: [], chars: [] }, o || {});
     W.handlers = {};
     const App = { on: (ev, f) => { (W.handlers[ev] = W.handlers[ev] || []).push(f); }, emit: (ev, data) => { (W.bus || [W]).forEach(w => setTimeout(() => (w.handlers[ev] || []).forEach(f => f({ data, source: { characterName: W.name } })), 0)); } };
-    const Me = { get Name() { return W.name; }, get Level() { return W.level; }, get X() { return W.X; }, get Y() { return W.Y; }, get Z() { return W.Z; }, IsDead: false, objId: 77, MpPercent: 100, IsInCombat: false };
+    const Me = { get Name() { return W.name; }, get Level() { return W.level; }, get X() { return W.X; }, get Y() { return W.Y; }, get Z() { return W.Z; }, get ClassId() { return W.classId === undefined ? 0 : W.classId; }, IsDead: false, objId: 77, MpPercent: 100, IsInCombat: false };
     const party = () => (W.party ? W.party.members : []);
     W.env = {
       File: { ReadAllText: (f) => { if (!W.files[f]) throw new Error('nofile'); return W.files[f].text; } }, __DIR__: 'C:\\L2', SWARM_ROOT: 'C:\\L2', SWARM_CFG: W.cfg || null,
@@ -75,7 +80,7 @@ const live0 = fs.existsSync(LIVE) ? fs.readFileSync(LIVE, 'utf8') : null;
       hostSnap: { buffs: () => null }, BuffsList: { forEach: (f) => (W.buffList || []).forEach(f) }, CharList: { forEach: (f) => W.chars.forEach(f) }, NpcList: { forEach: (f) => W.npcs.forEach(f) },
       PartyList: { forEach: (f) => party().forEach(nm => f({ Name: nm })) }, get IsPartyLeader() { return !!(W.party && W.party.leader === W.name); }, IsEnabled: false, EnableBot: () => { }, DisableBot: () => { },
       SCHED: { clear: (i) => clearInterval(i) }, setInterval: (fn) => setInterval(fn, 1), clearInterval, setTimeout, clearTimeout, standUp: () => { }, stopCombatG: () => { }, bfInCombat: () => false,
-      Send: W.send || {}, rkAllBuffs: (x) => x, rkMyBuffSkills: () => W.myBuffs || { target: [], party: [] }, rkCastBuff: async (s, t) => { (W.cast = W.cast || []).push([s.id, t && t.objId]); if (W.onCast) W.onCast(s, t); },
+      Send: W.send || {}, rkAllBuffs: (x) => ({ party: x.party || [], target: x.target || [] }), rkMyBuffSkills: () => W.myBuffs || { target: [], party: [] }, rkCastBuff: async (s, t) => { (W.cast = W.cast || []).push([s.id, t && t.objId]); if (W.onCast) W.onCast(s, t); },
       npcLinks: (h) => { const out = []; const re = /<a\b[^>]*action="bypass\s+([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi; let m; while ((m = re.exec(h))) out.push({ cmd: String(m[1]).replace(/^-h\s+/, ''), text: m[2] }); return out; }, cleanBypass: (c) => String(c).replace(/^-h\s+/, ''), htmlText: (h) => String(h).replace(/<[^>]+>/g, ''),
       DLG: { open: async (npc) => (W.dlgOpen ? W.dlgOpen(npc) : { ok: false }) }, dlgPage: async (l) => (W.dlgPage ? W.dlgPage(l) : null),
       geoWalk: async (x, y) => { W.X = x; W.Y = y; return true; }, walkDirect: async (x, y) => { W.X = x; W.Y = y; return true; },
@@ -84,6 +89,7 @@ const live0 = fs.existsSync(LIVE) ? fs.readFileSync(LIVE, 'utf8') : null;
       townCommand: async (why, want, o) => { (W.calls = W.calls || []).push('townCmd' + (o && o.soInner ? ':inner' : '')); return !!W.cmdWorks; },
       townByGatekeeper: async () => { (W.calls = W.calls || []).push('gatekeeper'); return false; }, scrollToTown: async () => { (W.calls = W.calls || []).push('soe'); return false; },
       SkillsList: { forEach: (f) => (W.skills || []).forEach(f) }, sendAppearing: () => { }, here: () => '', SWARM_ROOT_: '', FindSkillId: (nm) => (nm === 'Chant of Victory' ? 1363 : 0),
+      bpBenefit: BF.bpBenefit, rkBuffFits: BF.rkBuffFits, classTree: () => null, rkMemberCaster: (role, classId) => { (W.casterAsk = W.casterAsk || []).push([role, classId]); return classId === 10; },
     };
     W.put = (o2) => { W.files['C:\\L2\\Scripts\\data\\server_options.json'] = { text: JSON.stringify(o2), stamp: String(++W.t) }; };
     W.H = new Function('env', 'with (env) {\n' + HOST + '\nreturn { needsBuff, soBuffSource, soMine, gkServerFollow, soBuffOther, soTownGo, soStationBuff, soNewbieBuff, soStoreBuff, soReturnSkill, SOH }; }')(W.env);
@@ -139,12 +145,23 @@ const live0 = fs.existsSync(LIVE) ? fs.readFileSync(LIVE, 'utf8') : null;
     G.env.Send = { RequestWithDrawalParty: () => { log.push('guest leaves ' + (G.party ? G.party.leader : '-')); G.party = null; B.party = B.party && B.party.members.length > 2 ? B.party : (B.party && B.party.members.includes('Guest') ? null : B.party); },
       RequestAnswerJoinParty: () => { if (B.pendingInvite === 'Guest') { B.pendingInvite = null; B.party = { leader: 'Prophet', members: ['Prophet', 'Guest'] }; G.party = B.party; log.push('guest accepts'); } } };
     B.env.Send = { RequestJoinParty: (n) => { log.push('buffer invites ' + n); B.pendingInvite = n; }, RequestOustPartyMember: (n) => { log.push('buffer dismisses ' + n); B.party = null; G.party = null; } };
-    B.myBuffs = { target: [{ id: 1040 }, { id: 1068 }], party: [{ id: 1204 }] };
+    // Shield (PD_UP = everyone), Might (PA_UP = fighters), Acumen (CASTING_TIME_DOWN = mages); the guest is a Human Fighter (class 0)
+    B.myBuffs = { target: [{ id: 1040, ab: 'PD_UP' }, { id: 1068, ab: 'PA_UP' }, { id: 1085, ab: 'CASTING_TIME_DOWN' }], party: [{ id: 1204, ab: 'SPEED_UP' }] };
     B.onCast = () => { G.buffs++; };
     const ok = await G.H.soBuffOther('station', 'test', true);
-    check(ok && G.X === 83000 && G.buffs === 3, `station: walked there and got the buffer's 3 buffs (${G.buffs})`);
+    check(ok && G.X === 83000 && G.buffs === 3, `station: walked there and got the buffer's 3 buffs that fit a fighter (${G.buffs})`);
+    check(!B.notes.some(m => /^ERR /.test(m)) && (B.casterAsk || []).some(a => a[1] === 0), 'station: the buffer decided by the guest\'s class (class 0 sent with the request), no error', (B.notes.filter(m => /^ERR /.test(m)).join('; ') || JSON.stringify(B.casterAsk)));
     check(/^guest leaves Tank1 | buffer invites Guest( | buffer invites Guest)? | guest accepts | (buffer dismisses Guest|guest leaves Prophet)$/.test(log.join(' | ')) && !G.party, `station order: leave own party -> invite -> accept -> buffs -> out of the buffer's party again (${log.join(' | ')})`);
-    check((B.cast || []).map(c => c.join(':')).join() === '1040:77,1068:77,1204:', 'station: target buffs on the guest (its objId), party buffs self-cast');
+    check((B.cast || []).map(c => c.join(':')).join() === '1040:77,1068:77,1204:', 'station: target buffs on the guest (its objId), party buffs self-cast; the mage buff (Acumen) never on a fighter (ASSASSINBUFF)', (B.cast || []).map(c => c.join(':')).join());
+    // the same station for a mystic guest (class 10): Shield + Acumen, never Might
+    { const busM = [], GM = world({ name: 'Mage', team: 'Tank1', town: 'Giran', X: 0, Y: 0, buffs: 0, classId: 10 }), BM = world({ name: 'Prophet', team: 'Prophet', town: 'Giran', X: 83000, Y: 148000 });
+      GM.bus = busM; BM.bus = busM; busM.push(GM, BM); GM.put(opts); BM.put(opts);
+      GM.live.Prophet = { at: GM.t, IsDead: false }; GM.env.livePos = GM.live;
+      GM.env.Send = { RequestWithDrawalParty: () => { GM.party = null; BM.party = null; }, RequestAnswerJoinParty: () => { if (BM.pendingInvite === 'Mage') { BM.pendingInvite = null; BM.party = { leader: 'Prophet', members: ['Prophet', 'Mage'] }; GM.party = BM.party; } } };
+      BM.env.Send = { RequestJoinParty: (nm) => { BM.pendingInvite = nm; }, RequestOustPartyMember: () => { BM.party = null; GM.party = null; } };
+      BM.myBuffs = B.myBuffs; BM.onCast = () => { GM.buffs++; };
+      const okM = await GM.H.soBuffOther('station', 'test', true);
+      check(okM && GM.buffs === 3 && (BM.cast || []).map(c => c.join(':')).join() === '1040:77,1085:77,1204:', 'station: a mystic guest gets Shield + Acumen + the party buff, never Might (ASSASSINBUFF)', (BM.cast || []).map(c => c.join(':')).join()); }
     // a character that is not a station buffer refuses
     const B2 = world({ name: 'Stranger', team: 'Stranger' }); const G2 = world({ name: 'Guest2', team: 'Tank1', town: 'Giran', X: 1, Y: 1, buffs: 0 }); const bus2 = [G2, B2]; G2.bus = bus2; B2.bus = bus2;
     G2.put({ parties: { Tank1: { buffSources: ['station'], station: { town: 'Giran', x: 1, y: 1, buffers: ['Stranger'] } } } }); G2.live.Stranger = { at: G2.t }; G2.env.livePos = G2.live;

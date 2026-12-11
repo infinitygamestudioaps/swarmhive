@@ -44,7 +44,7 @@ t('source: an established member (above level 5) without a done record is seeded
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acadrepeat-'));
 ['Scripts/data', 'Logs', 'Settings/backup', 'Scripts'].forEach(d => fs.mkdirSync(path.join(tmp, d), { recursive: true }));
 const W = (f, j) => fs.writeFileSync(path.join(tmp, f), JSON.stringify(j, null, 2));
-const acc = (i, ch, party) => ({ login: 'igs' + i, character: ch, party, config: 'Igs' + i + '.xml', role: 'nuker', academyMage: true });
+const acc = (i, ch, party) => ({ login: 'acl' + i, character: ch, party, config: 'Acl' + i + '.xml', role: 'nuker', academyMage: true });
 let cfg = { mainLeader: 'Tank1', accounts: [{ login: 'mylogin1', character: 'Tank1', party: 'Tank1', role: 'sk' }] };
 for (let i = 1; i <= 10; i++) cfg.accounts.push(acc(i, (i <= 5 ? 'A' : 'B') + i, i <= 5 ? 'A1' : 'B6'));
 W('swarm.config.json', cfg);
@@ -59,7 +59,7 @@ RS.post = async (ctx, b) => { calls.push(['run', b.party, b.on, b.send]); const 
 PP.post = async (ctx, b) => { calls.push(['plan', b.party, b.plan && b.plan.name]); const F = path.join(tmp, 'Scripts/data/party_plans.json'), j = JSON.parse(fs.readFileSync(F, 'utf8')); j.parties[b.party] = b.plan; fs.writeFileSync(F, JSON.stringify(j)); return { ok: true }; };
 const API = require(path.join(R, 'Dashboard/academy_api.js'));
 const ctx = { ROOT: tmp, DATA: path.join(tmp, 'Scripts/data'), LOGS: path.join(tmp, 'Logs'), SETTINGS: path.join(tmp, 'Settings'), CONFIG_FILE: path.join(tmp, 'swarm.config.json') };
-const M = { accounts: {} }; for (let i = 1; i <= 10; i++) M.accounts['igs' + i] = { setupFor: (i <= 5 ? 'A' : 'B') + i, made: 1 };
+const M = { accounts: {} }; for (let i = 1; i <= 10; i++) M.accounts['acl' + i] = { setupFor: (i <= 5 ? 'A' : 'B') + i, made: 1 };
 const cfgNow = () => JSON.parse(fs.readFileSync(ctx.CONFIG_FILE, 'utf8'));
 const partyOf = (n) => (cfgNow().accounts.find(a => a.character === n) || {}).party;
 const st = (n, s) => fs.writeFileSync(path.join(ctx.LOGS, `academy_${n}.json`), JSON.stringify({ name: n, status: s }));
@@ -76,38 +76,38 @@ const rename = (login, newName) => { API.rosterRename(ctx, login, cfgNow().accou
   for (let i = 1; i <= 5; i++) st('A' + i, 'graduated');
   calls.length = 0; d = await API.groupSync(ctx, M, Cx);
   t('group A graduated: nobody ready -> no moves while the graduates hand over and log out', !calls.length && !d.some(x => / -> /.test(x)), d);
-  // re-created out of order: mylogin84 first (a member), then mylogin82 (the leader account)
-  rename('mylogin84', 'N3'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
+  // re-created out of order: acl3 first (a member), then acl1 (the leader account)
+  rename('acl3', 'N3'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
   t('first re-created character of group A (N3, a member account) leads the new generation', M.groups[0].leader === 'N3' && partyOf('N3') === 'N3' && calls.some(c => c[0] === 'plan' && c[1] === 'N3'), { d, calls, g: M.groups[0] });
   t('the new leader gets the group plan of ITS group (own Cruma room), its run switch ON, the old leader key OFF',
     (() => { const pp = JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'party_plans.json'), 'utf8')).parties.N3; const s = pp && pp.steps.find(x => x.id === 'aclv40'); return pp && pp.template === 'academy' && s && s.spot.roomIds && s.spot.roomIds[0] === 'cruma-1-left-a'; })()
     && calls.some(c => c[0] === 'run' && c[1] === 'N3' && c[2] === true) && calls.some(c => c[0] === 'run' && c[1] === 'A1' && c[2] === false && c[3] === false));
   t('the old leader\'s party settings are copied to the new leader key', (JSON.parse(fs.readFileSync(path.join(ctx.DATA, 'party_auto.json'), 'utf8')).parties.N3 || {}).storeMagnus === true);
-  rename('mylogin82', 'N1'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
+  rename('acl1', 'N1'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
   t('the old leader account re-created later (N1) joins N3\'s party as a member - no second leader, the sticky leader stays', partyOf('N1') === 'N3' && M.groups[0].leader === 'N3' && !calls.some(c => c[0] === 'plan'), { d, p: partyOf('N1') });
   t('acadSetupRole after the sync: N1 = member (no own plan / run switch), N3 = leader of group 1', API.acadSetupRole(cfgNow().accounts.find(a => a.character === 'N1'), cfgNow().accounts.filter(a => a.academyMage), Cx).member === true
     && API.acadSetupRole(cfgNow().accounts.find(a => a.character === 'N3'), cfgNow().accounts.filter(a => a.academyMage), Cx).index === 0);
-  rename('mylogin83', 'N2'); rename('mylogin85', 'N4'); d = await API.groupSync(ctx, M, Cx);
-  t('the rest of the new generation lands in N3\'s party by itself; mylogin86 (slots full) is still the graduate A5 - left alone', ['N1', 'N2', 'N4'].every(n => partyOf(n) === 'N3') && partyOf('A5') !== undefined, ['N1', 'N2', 'N4', 'A5'].map(partyOf));
-  rename('mylogin86', 'N5'); d = await API.groupSync(ctx, M, Cx);
+  rename('acl2', 'N2'); rename('acl4', 'N4'); d = await API.groupSync(ctx, M, Cx);
+  t('the rest of the new generation lands in N3\'s party by itself; acl5 (slots full) is still the graduate A5 - left alone', ['N1', 'N2', 'N4'].every(n => partyOf(n) === 'N3') && partyOf('A5') !== undefined, ['N1', 'N2', 'N4', 'A5'].map(partyOf));
+  rename('acl5', 'N5'); d = await API.groupSync(ctx, M, Cx);
   t('the late one (N5, hours later) joins the same group as a member', partyOf('N5') === 'N3' && M.groups[0].leader === 'N3');
   t('group B (still generation 1) was never touched', [6, 7, 8, 9, 10].every(i => partyOf('B' + i) === 'B6') && M.groups[1].leader === 'B6');
   // generation 2 of group A graduates too: the next first re-created character leads again (over and over)
   for (const n of ['N1', 'N2', 'N3', 'N4', 'N5']) st(n, 'graduated');
-  rename('mylogin82', 'O1'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
+  rename('acl1', 'O1'); calls.length = 0; d = await API.groupSync(ctx, M, Cx);
   t('generation 3: O1 leads, gets the group plan + run switch, N3\'s key OFF', M.groups[0].leader === 'O1' && partyOf('O1') === 'O1' && calls.some(c => c[0] === 'plan' && c[1] === 'O1') && calls.some(c => c[0] === 'run' && c[1] === 'N3' && c[2] === false), { d, calls });
   // the manager decision for a graduate stays 'next', a new name stays 'setup'
-  t('academyDecide: graduated -> next, a new character -> setup', AL.academyDecide({ login: 'mylogin83', character: 'N2', academyMage: true }, { status: 'graduated', name: 'N2' }, null, { setupFor: 'N2' }, Cx).act === 'next'
-    && AL.academyDecide({ login: 'mylogin82', character: 'O1', academyMage: true }, null, null, { setupFor: 'N1' }, Cx).act === 'setup');
+  t('academyDecide: graduated -> next, a new character -> setup', AL.academyDecide({ login: 'acl2', character: 'N2', academyMage: true }, { status: 'graduated', name: 'N2' }, null, { setupFor: 'N2' }, Cx).act === 'next'
+    && AL.academyDecide({ login: 'acl1', character: 'O1', academyMage: true }, null, null, { setupFor: 'N1' }, Cx).act === 'setup');
   t('source: the manager runs the group sync every tick before the setups', /try \{ const g = await groupSync\(ctx, M, C\);[\s\S]{0,200}const accs = academyAccounts\(ctx\);/.test(fs.readFileSync(path.join(R, 'Dashboard/academy_api.js'), 'utf8')));
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { }
   t("ACADCLASSPARTY: a group member gets its approved class plan under its leader party", fs.readFileSync(path.join(R, "Dashboard", "academy_api.js"), "utf8").includes("leader: cpParty, name, plan: slot.classPlan, approve: true"));   // ACADMIX-2026-11-25: the plan of the character's slot (the mage plan without slots)
   // GROUPGRAD-2026-11-04 (owner: "all toons reach lvl 40 before going back to town ... the level 1 toon must wait for the 4 toons"): a graduate
   // gets its next character only when its whole group graduated (or already started the new generation)
-  { const G5 = ['mylogin87', 'mylogin88', 'mylogin89', 'mylogin90', 'mylogin91'], g = new Set(['mylogin87']), m = { mylogin87: 1, mylogin88: 1, mylogin89: 1, mylogin90: 1, mylogin91: 1 };
+  { const G5 = ['acl6', 'acl7', 'acl8', 'acl9', 'acl10'], g = new Set(['acl6']), m = { acl6: 1, acl7: 1, acl8: 1, acl9: 1, acl10: 1 };
     const AGR = AL.academyGroupReady;
-    t('GROUPGRAD: one graduate alone waits for the other 4', AGR && AGR(G5, 'mylogin87', l => g.has(l), l => m[l]).ready === false);
-    G5.forEach(l => g.add(l)); t('GROUPGRAD: the whole group graduated = new characters', AGR(G5, 'mylogin87', l => g.has(l), l => m[l]).ready === true);
+    t('GROUPGRAD: one graduate alone waits for the other 4', AGR && AGR(G5, 'acl6', l => g.has(l), l => m[l]).ready === false);
+    G5.forEach(l => g.add(l)); t('GROUPGRAD: the whole group graduated = new characters', AGR(G5, 'acl6', l => g.has(l), l => m[l]).ready === true);
     t('GROUPGRAD: the manager checks it before "next"', /dec\.act === 'next' && C\.groups && C\.groups\.on/.test(fs.readFileSync(path.join(R, 'Dashboard/academy_api.js'), 'utf8')) && /AL\.academyGroupReady\(/.test(fs.readFileSync(path.join(R, 'Dashboard/academy_api.js'), 'utf8'))); }
 console.log(`academy repeat: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL crashed: ' + (e && e.stack || e)); process.exit(1); });

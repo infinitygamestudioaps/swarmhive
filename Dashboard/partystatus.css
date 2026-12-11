@@ -1,8 +1,8 @@
 /* PARTY STATUS on the Parties tab (2026-10-09, Dashboard/partystatus.js): the party banner (sentence + step bar + elapsed + warning), the
    plain-words member activity line (Dashboard/activity.js) and the trade lines on the party map. Type scale tokens only (--fs-*). */
-.psb { margin: 0 0 8px; padding: 6px 9px 7px; border: 1px solid var(--line2); border-left: 3px solid var(--gold); background: linear-gradient(90deg, rgba(227,194,122,.10), rgba(0,0,0,.28)); min-width: 0; }
-.psb.bad { border-left-color: var(--bad); background: linear-gradient(90deg, rgba(236,106,85,.12), rgba(0,0,0,.28)); }
-.psb.warn { border-left-color: var(--warn); background: linear-gradient(90deg, rgba(233,185,73,.16), rgba(0,0,0,.28)); }
+.psb { margin: 0 0 8px; padding: 6px 9px 7px; border: 1px solid var(--line2); border: 1px solid var(--gold); background: linear-gradient(90deg, rgba(227,194,122,.10), rgba(0,0,0,.28)); min-width: 0; }
+.psb.bad { border-color: var(--bad); background: linear-gradient(90deg, rgba(236,106,85,.12), rgba(0,0,0,.28)); }
+.psb.warn { border-color: var(--warn); background: linear-gradient(90deg, rgba(233,185,73,.16), rgba(0,0,0,.28)); }
 .psb-h { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
 .psb-h > .gi { flex: none; width: 20px; height: 20px; margin-top: 1px; }
 .psb-t { flex: 1; min-width: 0; font-size: var(--fs-em); line-height: 1.35; color: #f1e7cb; overflow-wrap: anywhere; }
@@ -10,7 +10,7 @@
 .psb-age { flex: none; font: 700 var(--fs-cap) Consolas, ui-monospace, monospace; color: var(--muted); padding: 1px 6px; border: 1px solid var(--line); background: rgba(0,0,0,.35); white-space: nowrap; }
 .psb.warn .psb-age { color: #1a1205; background: var(--warn); border-color: var(--warn); }
 .psb-bar { display: flex; gap: 3px; margin: 6px 0 2px 27px; }
-.psb-bar i { flex: 1; height: 5px; min-width: 6px; background: #2b2a24; border: 1px solid #3f3b2f; border-radius: 1px; }
+.psb-bar i { flex: 1; height: 5px; min-width: 6px; background: #2b2a24; border: 1px solid var(--line, #3f3b2f); border-radius: 1px; }
 .psb-bar i.done { background: #8b7442; border-color: #a88d52; }
 .psb-bar i.now { background: var(--gold); border-color: #fff3c8; animation: psb-pulse 1.4s ease-in-out infinite; }
 .psb.warn .psb-bar i.now { background: var(--warn); }
@@ -23,7 +23,7 @@
 .psb-why .gi { width: 14px; height: 14px; vertical-align: -3px; margin-right: 3px; }
 /* trade progress dots: ask -> window open -> confirm -> done */
 .ps-dots { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 4px; }
-.ps-dots i { width: 7px; height: 7px; border-radius: 50%; background: #3a372d; border: 1px solid #57513f; }
+.ps-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line, #3a372d); border: 1px solid var(--line2, #57513f); }
 .ps-dots i.done { background: var(--ok); border-color: var(--ok); }
 .ps-dots i.now { background: var(--gold); border-color: #fff3c8; animation: psb-pulse 1.2s ease-in-out infinite; }
 .ps-dots i.bad { background: var(--bad); border-color: var(--bad); }
@@ -51,12 +51,21 @@
 /* TGTLVL 2026-10-14: the target under a character: name, level, HP bar (fits a phone row) */
 .tgt { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; vertical-align: middle; }
 .tgt b { color: #f1e7cb; }
-.tgt-lv { font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 3px; background: #3a372d; color: #e9dfc4; }
+.tgt-lv { font-size: max(11px, var(--fs-floor, 0px)); font-weight: 700; padding: 0 4px; border-radius: var(--r-s); background: var(--line, #3a372d); color: #e9dfc4; }
 .tgt-lv.hi { background: #8a2f25; color: #fff; } .tgt-lv.lo { background: #2f5a35; color: #d8f5dc; }
-.tgt-hp { display: inline-block; width: 56px; height: 6px; background: #3a1a17; border: 1px solid #5c2a24; border-radius: 2px; overflow: hidden; }
+.tgt-hp { display: inline-block; width: 56px; height: 6px; background: #3a1a17; border: 1px solid #5c2a24; border-radius: var(--r-s); overflow: hidden; }
 .tgt-hp i { display: block; height: 100%; background: linear-gradient(90deg, #c0392b, #e8604c); }
-.tgt-pc { font-size: 11px; color: #e9a89e; font-variant-numeric: tabular-nums; }
-.tgt-d { font-size: 11px; color: var(--muted, #9a927c); }
+.tgt-pc { font-size: max(11px, var(--fs-floor, 0px)); color: #e9a89e; font-variant-numeric: tabular-nums; }
+.tgt-d { font-size: max(11px, var(--fs-floor, 0px)); color: var(--muted, #9a927c); }
 /* ROUTEFIX / SHOTBUY 2026-10-23: red warning signs on the party card */
-.psb-warn { margin: 6px 0 0 27px; padding: 6px 9px; border: 2px solid #e0443a; border-radius: 6px; background: #3a1210; color: #ffd9d4; font-size: var(--fs-cap); line-height: 1.4; overflow-wrap: anywhere; }
-.psb-warn b { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 3px; background: #e0443a; color: #fff; letter-spacing: .04em; }
+.psb-warn { margin: 6px 0 0 27px; padding: 6px 9px; border: 2px solid #e0443a; border-radius: var(--r-m); background: #3a1210; color: #ffd9d4; font-size: var(--fs-cap); line-height: 1.4; overflow-wrap: anywhere; }
+.psb-warn b { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: var(--r-s); background: #e0443a; color: #fff; letter-spacing: .04em; }
+/* GEARWHY-2026-12-10: the members' last gear-up results (what was bought / why nothing) */
+.psb-gear { margin: 6px 0 0 27px; padding: 6px 9px; border: 1px solid #8a7a3a; border-radius: var(--r-m); background: #2a2513; color: #f0e6c4; font-size: var(--fs-cap); line-height: 1.4; }
+.psb-gear b { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: var(--r-s); background: #8a7a3a; color: #fff; letter-spacing: .04em; }
+.psb-gear.bad { border-color: #e0443a; background: #3a1210; color: #ffd9d4; }
+.psb-gear.bad b { background: #e0443a; }
+/* TRUSTSTATUS-2026-12-10 (pages.md D1, critique F21): "not reporting" is grey, said once per party; red stays for deaths / stuck / FIX ROUTE */
+.psb.off { border-color: #6d685c; background: linear-gradient(90deg, rgba(160,152,134,.10), rgba(0,0,0,.28)); }
+.psb.off .psb-t { color: #cfc8b8; }
+.mem2 .task.ps-act.off .ps-txt { color: #b5ae9e; }

@@ -377,7 +377,7 @@ module.exports = function polyEdit(opts) {
     if (cur) { cur.again = true; return view(cur); }
     const j = { id: ++jobSeq, k, type, key, started: Date.now(), done: false, out: '' };
     try {
-      const p = cp.fork(script, args, { silent: true, env: { ...process.env, POLYEDIT_DATA: DATA, POLYEDIT_REF: REF } });
+      const p = cp.fork(script, args, { silent: true, windowsHide: true, env: { ...process.env, POLYEDIT_DATA: DATA, POLYEDIT_REF: REF } });   // RESTARTQUIET-2026-12-10
       const grab = (d) => { j.out = (j.out + String(d)).slice(-3000); };
       p.stdout.on('data', grab); p.stderr.on('data', grab);
       const kill = setTimeout(() => { try { p.kill(); } catch (e) { } j.out += '\n(killed after 5 min)'; }, 300000);

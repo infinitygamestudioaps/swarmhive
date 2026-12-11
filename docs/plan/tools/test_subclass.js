@@ -76,7 +76,8 @@ check(/subMemSave\(\{ unlocked: true/.test(board) && board.indexOf("subclassBoar
 check(/subclassProbeMayOpen\(itemCount\(57\), cost\)/.test(board) && board.indexOf('subclassProbeMayOpen') < board.indexOf('pageRequest(act.cmd'), 'the probe stops BEFORE Activate Subclass when it could pay');
 check(/cfgWithBoard\(/.test(board), 'the board step waits for the board like the other board users');
 check(/subclass_fund_\$\{Me\.Name\}\.json/.test(run) && !/crunOrder\(/.test(run) && !/swarm\.subclass\.fund/.test(SRC), 'the adena ask is a file for the dashboard trade order, not the runner hand-over');
-check(/SUBCLASS\.masters\[race\]/.test(master) && /goToNpc\(String\(id\)\)/.test(master), 'the race master is reached with goToNpc (stands in front first)');
+// SUBANY-2026-12-11: the master comes from the WANTED class (every race; was SUBCLASS.masters[race], Kamael only)
+check(/const ids = subclassMasterIds\(classTree\(\), want, race\);/.test(master) && /goToNpc\(String\(id\)\)/.test(master), 'the master of the wanted class is reached with goToNpc (stands in front first)');
 check(/32213, 32214/.test(pure), 'Kamael masters in Giran: Vitus 32213 / Meldina 32214');
 check(/probe \? '' : cls/.test(master) && /probe && s\.act === 'class'/.test(master), 'the probe never clicks a class link');
 check(/reclick: s\.act !== 'class'/.test(master), 'the class link is never clicked twice');

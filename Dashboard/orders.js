@@ -39,23 +39,23 @@
     return names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} +${names.length - 3} more`;
   }
   const css = `
-  .ordban{margin:4px 8px;padding:5px 8px;border-left:3px solid #d8a93b;background:rgba(216,169,59,.10);font-size:var(--fs-sm,13px);line-height:1.35}
+  .ordban{margin:4px 8px;padding:5px 8px;border: 1px solid #d8a93b;background:rgba(216,169,59,.10);font-size:var(--fs-sm,13px);line-height:1.35}
   .ordban button{margin-left:6px;padding:1px 8px}
   .ordov{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 8px;overflow:auto}
   .ordwin{max-width:860px;width:100%;background:var(--panel,#1d1a16);border:1px solid #6b5a3a;border-radius:6px;padding:10px 12px}
   .ordwin h2{margin:0 0 6px;font-size:16px}
   .ordrow{border-top:1px solid rgba(255,255,255,.08);padding:6px 0}
   .ordrow code{font-weight:bold}
-  .ordrc{display:inline-block;margin:2px 6px 2px 0;padding:1px 6px;border-radius:9px;font-size:12px;background:rgba(255,255,255,.07)}
+  .ordrc{display:inline-block;margin:2px 6px 2px 0;padding:1px 6px;border-radius:9px;font-size:max(12px, var(--fs-floor, 0px));background:rgba(255,255,255,.07)}
   .ordrc.s-done{background:rgba(70,160,90,.25)} .ordrc.s-running,.ordrc.s-acknowledged{background:rgba(70,120,200,.28)}
   .ordrc.s-failed{background:rgba(200,60,60,.35)} .ordrc.s-queued,.ordrc.s-delivered{background:rgba(216,169,59,.28)}
   .ordrc.s-expired,.ordrc.s-superseded,.ordrc.s-cancelled,.ordrc.s-skipped{background:rgba(140,140,140,.22)}
-  .ordwhy{font-size:12px;opacity:.8;margin-left:4px}
+  .ordwhy{font-size:max(12px, var(--fs-floor, 0px));opacity:.8;margin-left:4px}
   .ordact{float:right} .ordact button{margin-left:4px}
   .ordttl{font-size:var(--fs-em,14px);color:var(--gold,#e3c27a)} .ordrow code{font-weight:400;opacity:.75;margin-left:4px}
   .ordgrp{margin:3px 0;line-height:1.45} .ordgrp .ordwho{font-weight:600} .ordgrp .ordwhy{font-size:var(--fs-cap,12px);opacity:.85;margin-left:4px}
   .ordintro{font-size:var(--fs-cap,12px);margin-bottom:6px}
-  @media (max-width:600px){.ordact{float:none;display:block;margin-top:4px}} .aqbox{margin:6px 0 10px} .aqbox h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 4px} .aqrow .aqwhy{font-size:12px;margin-top:2px} .aqchip{border-left:3px solid #5aa9ff}`;
+  @media (max-width:600px){.ordact{float:none;display:block;margin-top:4px}} .aqbox{margin:6px 0 10px} .aqbox h3{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 4px} .aqrow .aqwhy{font-size:max(12px, var(--fs-floor, 0px));margin-top:2px} .aqchip{border: 1px solid #5aa9ff}`;
   function ensureCss() { if (document.getElementById('ordCss')) return; const s = document.createElement('style'); s.id = 'ordCss'; s.textContent = css; document.head.appendChild(s); }
 
   async function poll(force) {
@@ -95,7 +95,7 @@
       return `<div class="ordban" title="${ESC(r.waiting.map(w => w.name + ': ' + w.why).join('\n'))}">&#9203; ${txt}<button type="button" data-orders="party:${ESC(leader)}">Orders</button></div>`;
     }).join('');
   }
-  function button(target) { return `<button type="button" data-orders="${ESC(target)}" title="What happened to the orders sent to them (pending, running, done, failed + why); re-send / cancel">Orders</button>`; }
+  function button(target) { return `<button type="button" data-orders="${ESC(target)}" title="What happened to the orders sent to them (pending, running, done, failed + why); re-send / cancel">Order history</button>`; }   // NAVWORDS-2026-12-10 (D4): was "Orders", the same word as the card's Orders ▾ fold it sits in
 
   function rowHtml(o) {
     const open = o.recipients.some(r => r.pending || r.state === 'running' || r.state === 'acknowledged');

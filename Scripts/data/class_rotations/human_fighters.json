@@ -913,7 +913,7 @@
     "Polearm basics: a polearm auto-attack already hits several monsters in front. Guide (la2era): 3 targets by default, the passive raises it to 8 / 13, Fell Swoop +5 → 18.",
     "Every Warlord/Dreadnought attack skill needs POLE.",
     "Party role: mass-mob DD. Best when the tank gathers packs. Weak on bosses (lineage2.fandom: \"single target damage is not that great\").",
-    "Party summary (§8): AoE only on packs the tank holds. Focus Attack OFF when AoE farming, ON on bosses. Never Provoke. Parry Stance off."
+    "Party summary (§8): AoE only on packs the tank holds. Focus Attack OFF when AoE farming, ON on bosses. Provoke only on monsters already fighting us (owner 2026-12-11). Parry Stance off."
    ],
    "rows": [
     {
@@ -1239,15 +1239,21 @@
      "src": "G"
     },
     {
-     "aspect": "never",
+     "aspect": "aoe-self",
      "skill": 286,
      "name": "Provoke",
      "learn": "43-60",
      "weapon": [],
-     "trigger": "Aggro on EVERY monster within 900. A party/train-pull disaster. Only by an explicit user order for solo train farming.",
-     "when": {},
-     "auto": false,
-     "why": "party / train-pull disaster; user order only",
+     "trigger": "Owner 2026-12-11 (Grigory): aggro on every monster within 900 - only on monsters already fighting the party, never as a pull.",
+     "when": {
+      "partyOnly": true,
+      "fightOnly": true,
+      "mobsMin": 2,
+      "noPull": true,
+      "text": "2+ monsters within range already fight the party and no idle monster within 900 (never a pull)"
+     },
+     "auto": true,
+     "why": "owner OK 2026-12-11: hold the pack that already fights us",
      "replacedBy": [],
      "src": "DP"
     },
@@ -3720,7 +3726,7 @@
    "notes": [
     "Every Dreadnought attack skill needs POLE.",
     "Party role: AoE DD on packs the tank holds; his stuns protect the healer. On bosses: Cursed Pierce + auto-attack with Focus Attack on.",
-    "Party summary (§8): AoE only on packs the tank holds. Focus Attack OFF when AoE farming, ON on bosses. Never Provoke. Parry Stance off."
+    "Party summary (§8): AoE only on packs the tank holds. Focus Attack OFF when AoE farming, ON on bosses. Provoke only on monsters already fighting us (owner 2026-12-11). Parry Stance off."
    ],
    "rows": [
     {
@@ -4044,15 +4050,21 @@
      "src": "DP"
     },
     {
-     "aspect": "never",
+     "aspect": "aoe-self",
      "skill": 286,
      "name": "Provoke",
      "learn": "43-60",
      "weapon": [],
-     "trigger": "See the Warlord: aggro on every monster within 900.",
-     "when": {},
-     "auto": false,
-     "why": "party / train-pull disaster",
+     "trigger": "Owner 2026-12-11 (Grigory): aggro on every monster within 900 - only on monsters already fighting the party, never as a pull.",
+     "when": {
+      "partyOnly": true,
+      "fightOnly": true,
+      "mobsMin": 2,
+      "noPull": true,
+      "text": "2+ monsters within range already fight the party and no idle monster within 900 (never a pull)"
+     },
+     "auto": true,
+     "why": "owner OK 2026-12-11: hold the pack that already fights us",
      "replacedBy": [],
      "src": "DP"
     },

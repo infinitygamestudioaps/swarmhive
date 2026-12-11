@@ -279,6 +279,11 @@ function applyChange(data, b) {
     }
     if (Object.keys(P).length) J.parties[party] = P; else delete J.parties[party];
   }
+  if (b.mobLevelBelow !== undefined) {   // MOBLOW-2026-12-11 (Grigory #27): lowest monster level when leveling, levels below me (1-20) | null = the built-in 8
+    const v = b.mobLevelBelow;
+    if (!(v === null || (Number.isInteger(v) && v >= 1 && v <= 20))) errors.push('mobLevelBelow: a whole number 1-20, or null');
+    else { const P = Object.assign({}, obj(J.parties[party])); if (v === null) delete P.mobLevelBelow; else P.mobLevelBelow = v; if (Object.keys(P).length) J.parties[party] = P; else delete J.parties[party]; }
+  }
   if (b.supplyMode !== undefined) {   // SUPPLYDAILY-2026-11-17: 'daily' = at most one automatic supply run per 24 h; null / 'low' = whenever someone runs low
     if (!(b.supplyMode === null || b.supplyMode === 'low' || b.supplyMode === 'daily')) errors.push('supplyMode: low, daily or null');
     else { const P = Object.assign({}, obj(J.parties[party])); if (b.supplyMode === 'daily') P.supplyMode = 'daily'; else delete P.supplyMode; if (Object.keys(P).length) J.parties[party] = P; else delete J.parties[party]; }

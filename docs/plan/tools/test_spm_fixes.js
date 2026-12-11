@@ -32,9 +32,13 @@ t('travelToSpot: teleport near for a far spot without a start', i0 > 0 && i1 > i
 t('spot edit clears the fail block', /SPOTEDIT 2026-10-22/.test(SW) && /zn.updated/.test(SW) && /manualSw.failSig = null; manualSw.failUntil = 0;/.test(SW));
 
 // GCLANDING: the live "Entrance to The Giant's Cave" maps to the datapack landing
-const gkKey = (s) => String(s || '').toLowerCase().replace(/&#\d+;/g, '').replace(/\bthe\b|\btown of\b|\bvillage\b|\btownship\b|\(|\)/g, '').replace(/[^a-z0-9>]/g, '');
-const m = /const GK_DEST_ALIAS = (\{[^}]*\});/.exec(SRV); let A = {}; try { A = m ? Function('return ' + m[1])() : {}; } catch (e) { }
-t("Giant's Cave alias", A[gkKey("Entrance to The Giant's Cave")] === gkKey('The Giants Cave Upper Layer') && /GK_DEST_ALIAS\[gkKey\(to\)\]/.test(SRV));
+// GKKEYSYNC-2026-12-11: the test used its own (pre-ANTHLAND-2026-12-01) copy of gkKey and evaluated the alias object without any gkKey in
+// scope (the computed keys threw -> {} -> FAIL). Now server.js's REAL gkKey + GK_DEST_ALIAS run together; the old copy is still checked:
+// "Entrance to The Giant's Cave" must map to the landing key of "The Giants Cave Upper Layer", and the key must really differ (else no alias needed)
+const mk = /const gkKey = \(s\) => [\s\S]*?;\n/.exec(SRV), m = /const GK_DEST_ALIAS = (\{[^}]*\});/.exec(SRV);
+let gkKey = null, A = {}; try { const o = Function(mk[0] + 'return { gkKey, A: ' + m[1] + ' };')(); gkKey = o.gkKey; A = o.A; } catch (e) { console.log('  (alias eval: ' + e.message + ')'); }
+t("Giant's Cave alias", !!gkKey && gkKey("Entrance to The Giant's Cave") !== gkKey('The Giants Cave Upper Layer') && A[gkKey("Entrance to The Giant's Cave")] === gkKey('The Giants Cave Upper Layer') && /GK_DEST_ALIAS\[gkKey\(to\)\]/.test(SRV));
+t('gkKey (ANTHLAND): possessive and plural forms meet ("Antharas\'s Lair" = "Antharas Lair", "Cruma Marshland" = "Cruma Marshlands")', !!gkKey && gkKey("Antharas's Lair") === gkKey('Antharas Lair') && gkKey('Cruma Marshland') === gkKey('Cruma Marshlands'));
 
 // PLANIDLE: the plan's leveling watchdog waits for town errands; the hunt timer leaves a running plan step alone
 const PL = body(SW, 'async function planStepLevel(');

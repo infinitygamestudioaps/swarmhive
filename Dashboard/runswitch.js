@@ -15,6 +15,15 @@
   }
   const party = (leader) => { const d = data(); return d ? (d.parties || []).find(p => p.leader === leader) || null : null; };
   const partyOfChar = (name) => { const d = data(); return d ? (d.parties || []).find(p => (p.members || []).includes(name)) || null : null; };
+  /** TRUSTSTATUS-2026-12-10: the party's health from its members' report ages (STATE.chars) */
+  function health(p) {
+    if (!window.PartyHealth || !p) return null;
+    let chars = []; try { chars = (typeof STATE !== 'undefined' && STATE && STATE.chars) || []; } catch (e) { }
+    const by = {}; chars.forEach(c => { if (c && c.name) by[c.name] = c; });
+    const names = (p.members && p.members.length) ? p.members : [p.leader], d = data();
+    const ho = d && d.handsOff && typeof d.handsOff === 'object' ? names.filter(n => d.handsOff[n]) : [];
+    return PartyHealth.partyHealth({ on: p.on, hold: p.hold, handsOff: ho, members: names.map(n => ({ name: n, ageSec: by[n] ? by[n].ageSec : null, dead: !!(by[n] && by[n].dead) })) });
+  }
   const niceTask = (t) => String(t || '').replace(/\s*->\s*$/, '').replace(/:\s*$/, '').trim();
 
   /** the big toggle for a party card (put it first in the card's button row) */
@@ -22,7 +31,7 @@
     const p = party(leader), on = !!(p && p.on);
     const hold = !!(p && p.hold);   // HOLD-2026-11-04: the big "stand still and fight" button next to Start / Stop
     return `<button class="runsw ${on ? 'on' : 'off'}" data-runsw="party" data-name="${E(leader)}" data-on="${on ? 0 : 1}" title="${on ? 'Running — Stop: the party stops and does nothing on its own until Start' : 'Stopped — Start: switch the party on and start ' + E(p && p.plan ? p.plan.text : 'its activity')}">${on ? '■ Stop' : '▶ Start'}</button>`
-      + `<button class="runsw ${hold ? 'on' : 'off'}" data-holdsw="${E(leader)}" data-on="${hold ? 0 : 1}" style="font-weight:700" title="${hold ? 'HOLD is ON — click: normal automation again' : 'HOLD: the party stands still where it is and fights (no trips, teleports, pulls, hand-overs, jobs); healers keep healing'}">${hold ? '✋ HOLD ON' : '✋ HOLD'}</button>`
+      + `<button class="runsw runmode ${hold ? 'on' : 'off'}" data-holdsw="${E(leader)}" data-on="${hold ? 0 : 1}" style="font-weight:700" title="${hold ? 'HOLD is ON — click: normal automation again' : 'HOLD: the party stands still where it is and fights (no trips, teleports, pulls, hand-overs, jobs); healers keep healing'}">${hold ? '✋ HOLD ON' : '✋ HOLD'}</button>`
       + partyHoffButton(leader, p);
   }
   /** PARTYHOFF-2026-11-17 (LuckyStrikz: "a button on a party to stop hive from taking control so I can do things manually, then turn hive back on"):
@@ -30,21 +39,26 @@
   function partyHoffButton(leader, p) {
     const d = data(); if (!d || !d.handsOff || typeof d.handsOff !== 'object') return '';
     const mem = (p && p.members && p.members.length) ? p.members : [leader], allHo = mem.every(n => d.handsOff[n]);
-    return `<button class="runsw ${allHo ? 'on' : 'off'}" data-runsw="partyhoff" data-name="${E(leader)}" data-on="${allHo ? 0 : 1}" title="${allHo ? 'Hive takes the whole party back' : 'Hive leaves every member of this party to you (your own orders still run)'}">${allHo ? '▶ Hive back on' : '✋ Hands off (party)'}</button>`;
+    return `<button class="runsw runmode ${allHo ? 'on' : 'off'}" data-runsw="partyhoff" data-name="${E(leader)}" data-on="${allHo ? 0 : 1}" title="${allHo ? 'Hive takes the whole party back' : 'Hive leaves every member of this party to you (your own orders still run)'}">${allHo ? '▶ Hive back on' : '✋ Hands off'}</button>`;
   }
   /** the fixed-height state line under the party head */
   function partyLine(leader) {
     const p = party(leader);
-    if (!p) return '<div class="runline off">○ Stopped — does nothing until you press Start</div>';
+    if (!p) return '<div class="runline off">○ STOPPED — does nothing until you press ▶ Start (green button)</div>';
     const task = niceTask(p.task);
-    let txt = p.on ? `● Running${task ? ': ' + E(task) : ''}` : '○ Stopped — does nothing until you press Start';
+    let txt = p.on ? `● Running${task ? ': ' + E(task) : ''}` : '○ STOPPED — does nothing until you press ▶ Start (green button)';
+    // TRUSTSTATUS-2026-12-10 (pages.md D1): switched on is not the same as working - no green "Running" while nobody in the party reports
+    const H = p.on ? health(p) : null;
+    if (H && H.key === 'nodata') return `<div class="runline nodata" title="${E('Switched on, but no member of this party has reported for more than ' + (window.PartyHealth ? PartyHealth.LIMIT_SEC : 30) + ' s: they are offline or their script stopped. The last task below is old.')}">◌ Switched on · no data since ${E(PartyHealth.lastKnown(H.lastAt))}${task ? ` <span class="rl-last">(last known: ${E(task)})</span>` : ''}</div>`;
+    if (H && H.key === 'partial') txt = `● Running · ${H.reporting} of ${H.total} report${task ? ': ' + E(task) : ''}`;
+    if (H && H.key === 'dead') txt = `${E(H.label)} · running${task ? ': ' + E(task) : ''}`;
     let warn = '';
     if (p.seen === null && p.online) warn = ' · the bots run an older swarm.js: the switch works after the deploy';
     else if (p.seen !== null && p.seen !== p.on) warn = ' · the bots have not picked it up yet';
     const held = (p.held || []).length ? ` · stopped on their own: ${p.held.map(E).join(', ')}` : '';
     const d = data(), hoN = d && d.handsOff && typeof d.handsOff === 'object' ? (p.members || []).filter(n => d.handsOff[n]) : [];   // HOFFRACE-2026-10-27: the party card names its hands-off members
     const ho = hoN.length ? ` · <span class="runho" title="Hive leaves them alone (character page → Hands off); the party does not wait for them">✋ hands off: ${hoN.map(E).join(', ')}</span>` : '';
-    return `<div class="runline ${p.on ? 'on' : 'off'}" title="${E((p.on ? 'Running' : 'Stopped') + (p.at ? ' since ' + new Date(p.at).toLocaleString() : '') + (p.by ? ' by ' + p.by : '') + (p.why ? ' (' + p.why + ')' : '') + (p.on ? '' : ' — Start does: ' + (p.plan ? p.plan.text : 'its activity')))}">${txt}${E(warn)}${held}${ho}</div>`;
+    return `<div class="runline ${p.on ? (H && (H.key === 'partial' || H.key === 'dead') ? 'on ' + H.cls : 'on') : 'off'}" title="${E((p.on ? 'Running' : 'Stopped') + (p.at ? ' since ' + new Date(p.at).toLocaleString() : '') + (p.by ? ' by ' + p.by : '') + (p.why ? ' (' + p.why + ')' : '') + (p.on ? '' : ' — Start does: ' + (p.plan ? p.plan.text : 'its activity')))}">${txt}${E(warn)}${held}${ho}</div>`;
   }
   /** the character page: a leader's toggle is its party's; a member can be stopped on its own */
   /** HANDSOFF-2026-10-26: the per-character "hands off" switch (Hive leaves it alone; only your own orders to it run). Shown once the
@@ -55,7 +69,7 @@
   function handsOffBlock(name) {
     const d = data(); if (!d || !d.handsOff || typeof d.handsOff !== 'object') return '';
     const on = !!d.handsOff[name];
-    return `<span class="runc"><button class="runsw ${on ? 'on' : 'off'}" data-runsw="handsoff" data-name="${E(name)}" data-on="${on ? 0 : 1}" title="${E((on ? 'Hands off is ON — click: Hive runs ' + name + ' again. ' : 'Click: Hive leaves ' + name + ' alone. ') + HOFF_EXPLAIN)}">✋ Hands off: ${on ? 'ON' : 'OFF'}</button><span class="runct runho" title="${E(HOFF_EXPLAIN)}">${on ? 'Hive leaves it alone (no party orders, not waited for); your own orders still run · its L2Swarm profile (follow, attack, auto-skills, heals) keeps running — untick follow / attack there to make it stand still' : 'Hive runs it · ON = Hive leaves it to you (its L2Swarm profile keeps running)'}</span></span>`;
+    return `<span class="runc"><button class="runsw runmode ${on ? 'on' : 'off'}" data-runsw="handsoff" data-name="${E(name)}" data-on="${on ? 0 : 1}" title="${E((on ? 'Hands off is ON — click: Hive runs ' + name + ' again. ' : 'Click: Hive leaves ' + name + ' alone. ') + HOFF_EXPLAIN)}">✋ Hands off: ${on ? 'ON' : 'OFF'}</button><span class="runct runho" title="${E(HOFF_EXPLAIN)}">${on ? 'Hive leaves it alone (no party orders, not waited for); your own orders still run · its L2Swarm profile (follow, attack, auto-skills, heals) keeps running — untick follow / attack there to make it stand still' : 'Hive runs it · ON = Hive leaves it to you (its L2Swarm profile keeps running)'}</span></span>`;
   }
   function charBlock(name) {
     const p = partyOfChar(name);
@@ -90,10 +104,13 @@
     const el = document.getElementById('runAll'); if (!el) return;
     const d = data(); if (!d) { el.innerHTML = ''; return; }
     const n = (d.parties || []).length, on = (d.parties || []).filter(p => p.on).length;
+    // TRUSTSTATUS-2026-12-10 (pages.md D1): "27/27 switched on · 0 reporting" (was "27/27 parties running" while nobody reported)
+    let hcTxt = `${on}/${n} ${n === 1 ? 'party' : 'parties'} switched on`;
+    try { if (window.PartyHealth) hcTxt = PartyHealth.headerCount(d.parties, (typeof STATE !== 'undefined' && STATE && STATE.chars) || []).text; } catch (e) { }
     // LOGINALL-2026-11-26 (owner: "why is the bots not logging in? There is no button to log all in automatically?" -> "Yes add the button"):
     // one button = the command centre's @login to all parties (party by party, leader first, never two logins closer than the login gap; an
     // account L2Swarm already has open is never opened twice)
-    const html = handsOffHeader(d) + `<button class="runsw off sm" data-loginall="1" title="Log every character in that is not in the game (party by party, leader first, one at a time)">⏻ Log in all</button><button class="runsw off sm" data-runsw="all" data-on="1" title="Switch every party on and start its activity">▶ Start all</button><button class="runsw on sm" data-runsw="all" data-on="0" title="Stop every party: nothing happens on its own until Start">■ Stop all</button><span class="runct">${on}/${n} ${n === 1 ? 'party' : 'parties'} running</span>`;
+    const html = handsOffHeader(d) + `<button class="runsw off sm" data-loginall="1" title="Log every character in that is not in the game (party by party, leader first, one at a time)">⏻ Log in all</button><button class="runsw off sm" data-runsw="all" data-on="1" title="Switch every party on and start its activity">▶ Start all</button><button class="runsw on sm" data-runsw="all" data-on="0" title="Stop every party: nothing happens on its own until Start">■ Stop all</button><span class="runct">${hcTxt}</span>`;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -190,5 +207,13 @@
     e.stopPropagation(); e.preventDefault();
     toggle(b.dataset.runsw, b.dataset.name || '', b.dataset.on === '1');
   }, true);
-  window.RunSwitch = { partyButton, partyLine, charBlock, paintHeader, data, loginAll, handsOffChip, handsOffBanner };
+  /** WHYIDLE-2026-12-10 (pages.md DESIGN2026 D3 CALMCARD): the "Why idle?" line under the state line (PartyHealth.whyIdle), '' when working */
+  function whyIdleLine(leader) {
+    const p = party(leader); if (!p || !window.PartyHealth || !PartyHealth.whyIdle) return '';
+    let chars = []; try { chars = (typeof STATE !== 'undefined' && STATE && STATE.chars) || []; } catch (e) { }
+    const L = chars.find(c => c && c.name === leader) || null;
+    const w = PartyHealth.whyIdle({ health: health(p), held: p.held || [], leader: L ? { name: L.name, task: L.task, dead: !!L.dead, ageSec: L.ageSec, notes: L.notes || [] } : { name: leader, ageSec: null } });
+    return w ? `<div class="whyidle ${w.cls}" role="status"><b>Why idle?</b> ${E(w.text)}</div>` : '';
+  }
+  window.RunSwitch = { partyButton, partyLine, whyIdleLine, charBlock, paintHeader, data, loginAll, handsOffChip, handsOffBanner };
 })();

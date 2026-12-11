@@ -8,14 +8,16 @@ const i = SRC.indexOf('function bulkExpand(text, pw) {'), j = SRC.indexOf('\n  }
 check(i > 0 && j > i, 'bulkExpand exists');
 const bulkExpand = new Function(SRC.slice(i, j + 4) + '\nreturn bulkExpand;')();
 const PW = 'x;Y!!1';
-const r = bulkExpand('mylogin82-20', PW).split('\n');
-check(r.length === 20 && r[0] === 'mylogin82;' + PW && r[19] === 'mylogin101;' + PW, 'mylogin82-20 -> 20 lines mylogin82;pw ... mylogin101;pw');
-check(bulkExpand('mylogin82-mylogin84', PW).split('\n').join('|') === `mylogin82;${PW}|mylogin83;${PW}|mylogin84;${PW}`, 'mylogin82-mylogin84 works too');
+// PKGNAMES-2026-12-11: made-up logins (acct...), never real ones: the package build renames real logins (mylogin82 -> mylogin82), which turned
+// "mylogin82-20" into the range "mylogin82-20" (82..20 = not a range) and failed the package run
+const r = bulkExpand('acct1-20', PW).split('\n');
+check(r.length === 20 && r[0] === 'acct1;' + PW && r[19] === 'acct20;' + PW, 'acct1-20 -> 20 lines acct1;pw ... acct20;pw');
+check(bulkExpand('acct1-acct3', PW).split('\n').join('|') === `acct1;${PW}|acct2;${PW}|acct3;${PW}`, 'acct1-acct3 works too');
 check(bulkExpand('a1 b2,c3', PW).split('\n').length === 3, 'several logins on one line (space / comma)');
-check(bulkExpand('mylogin5;own;Doombringer1', PW) === 'mylogin5;own;Doombringer1', 'a full line keeps its own password');
-check(bulkExpand('# note\nigs1', PW) === `# note\nigs1;${PW}`, '# lines stay');
-check(bulkExpand('mylogin82-20', '') === 'mylogin82-20', 'no shared password = text unchanged (the server then says the line needs a password)');
-check(bulkExpand('mylogin82-500', PW).split('\n').length === 1, 'a range above 200 is not expanded');
+check(bulkExpand('acct5;own;Charname', PW) === 'acct5;own;Charname', 'a full line keeps its own password');
+check(bulkExpand('# note\nacct1', PW) === `# note\nacct1;${PW}`, '# lines stay');
+check(bulkExpand('acct1-20', '') === 'acct1-20', 'no shared password = text unchanged (the server then says the line needs a password)');
+check(bulkExpand('acct1-500', PW).split('\n').length === 1, 'a range above 200 is not expanded');
 check(/id="aaBPw"[^>]*type="password"|type="password" id="aaBPw"/.test(SRC), 'the field is a password field');
 check(/if \(id\('aaBPw'\)\) id\('aaBPw'\)\.value = ''/.test(SRC), 'the field is emptied after Add');
 check(!/localStorage[^\n]*aaBPw|aaBPw[^\n]*localStorage/.test(SRC), 'the password is never kept in browser storage');

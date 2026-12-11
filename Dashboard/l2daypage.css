@@ -36,7 +36,7 @@
 .l2d-let img { grid-row: 1 / span 2; width: 26px; height: 26px; border: 1px solid #000; }
 .l2d-let b { color: #fff3c4; }
 .l2d-let .t { text-align: right; font: 700 var(--fs-em) Consolas, monospace; }
-.l2d-let .s { grid-column: 2 / -1; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.l2d-let .s { grid-column: 2 / -1; font-size: max(11px, var(--fs-floor, 0px)); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .l2d-mem { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 4px; }
 .l2d-mr { display: grid; grid-template-columns: minmax(70px, auto) 34px minmax(0, 1fr); gap: 6px; align-items: center; padding: 3px 6px; border: 1px solid rgba(255, 255, 255, .06); color: inherit; text-decoration: none; }
 .l2d-mr:hover { background: rgba(255, 255, 255, .04); }
@@ -60,6 +60,6 @@
 .l2d-hr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 6px; padding: 3px 6px; border-top: 1px solid rgba(255, 255, 255, .04); font-size: var(--fs-cap); }
 .l2d-hr .w { font-weight: 700; color: #fff3c4; }
 .l2d-hr .g { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; }
-.l2d-hr .t { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+.l2d-hr .t { grid-column: 1 / -1; color: var(--muted); font-size: max(11px, var(--fs-floor, 0px)); }
 .l2d-g { display: inline-flex; align-items: center; gap: 1px; }
 .l2d-g img { width: 20px; height: 20px; border: 1px solid #000; }

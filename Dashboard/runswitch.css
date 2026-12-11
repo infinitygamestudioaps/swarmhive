@@ -1,26 +1,41 @@
 /* RUN SWITCH (2026-10-13): the manual Start / Stop per party / character + Start all / Stop all (Dashboard/runswitch.js) */
-.runsw { min-width: 92px; height: 30px; padding: 0 12px; font-weight: 700; font-size: 14px; letter-spacing: .02em; border-radius: 4px; cursor: pointer;
+.runsw { min-width: 92px; height: 30px; padding: 0 12px; font-weight: 700; font-size: 14px; letter-spacing: .02em; border-radius: var(--r-s); cursor: pointer;
   white-space: nowrap; flex: 0 0 auto; box-sizing: border-box; }
 .runsw.off { background: #1f5f2e; color: #eaffea; border: 1px solid #3ea85a; }      /* stopped: the button says Start (green) */
 .runsw.on { background: #6a1f1f; color: #ffecec; border: 1px solid #c04848; }       /* running: the button says Stop (red) */
 .runsw:hover { filter: brightness(1.15); }
+/* CALMCARD-2026-12-10 (pages.md DESIGN2026 D3, critique F5: HOLD and Hands off were green / red like Start / Stop, so three "go" buttons
+   sat side by side): HOLD and Hands off are MODES, not run states - neutral in the game's bronze skin when off, amber when on */
+.runsw.runmode.off { background: none; color: #efe6cf; border: 6px solid transparent; border-image: url('/icons/L2UI_CT1/Button_DF.png') 9 fill / 6px stretch; text-shadow: 0 1px 1px #000; }
+.runsw.runmode.on { background: var(--warn, #e8b04a); color: #1b1405; border: 1px solid #a0661b; text-shadow: none; }
+/* WHYIDLE-2026-12-10 (D3): the plain reason a switched-on party stands still, right under its state line */
+.whyidle { margin: 2px 0; padding: 3px 8px; border: 1px solid rgba(233,185,73,.45); border-radius: var(--r-s); background: rgba(233,185,73,.08); color: #ecd9a8; font-size: var(--fs-cap); line-height: 1.35; }
+.whyidle b { color: var(--gold, #e3c27a); }
+.whyidle.bad { border-color: rgba(236,106,85,.55); background: rgba(236,106,85,.09); color: #ffc2b6; }
 .runsw:focus-visible { outline: 2px solid #ffd27a; outline-offset: 1px; }
-.runsw.sm { min-width: 0; height: 26px; font-size: 12.5px; padding: 0 9px; margin-right: 6px; }
+.runsw.sm { min-width: 0; height: 26px; font-size: max(12.5px, var(--fs-floor, 0px)); padding: 0 9px; margin-right: 6px; }
 .whead .act button.runsw { padding: 0 12px; margin-right: 6px; }
+/* NAVWORDS-2026-12-10 (D4): "✋ Hands off" was cut to "Han…" in the 104 px party-card cell: the bronze run-mode buttons there get the room back */
+.whead.phead > .act > button.runsw.runmode { padding-left: 1px; padding-right: 1px; margin-right: 0; font-size: 13px; letter-spacing: 0; text-overflow: clip; }
 .runline { height: 1.5em; line-height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; padding: 0 6px; margin: 2px 0;
-  border-left: 3px solid transparent; }
-.runline.on { color: #9fe3a8; border-left-color: #3ea85a; }
-.runline.off { color: #d9b3b3; border-left-color: #a04545; }
+  border: 1px solid transparent; }
+.runline.on { color: #9fe3a8; border-color: #3ea85a; }
+/* TRUSTSTATUS-2026-12-10 (pages.md D1): switched on but nobody reports = grey, never green; some missing = amber; a death = red */
+.runline.nodata { color: #c9c3b4; border-color: #6d685c; font-style: italic; }
+.runline.nodata .rl-last { color: var(--muted, #a59f90); }
+.runline.on.partial { color: #ecc66a; border-color: #c58f2a; }
+.runline.on.dead { color: #ff9b8a; border-color: #d0482f; font-weight: 700; }
+.runline.off { color: #1b1405; background: var(--warn, #e8b04a); border-color: #a0661b; font-weight: 700; border-radius: var(--r-s); }   /* GEARWHY/STOPPLAIN-2026-12-10 (P4.2): Stopped must be obvious, not a pale line next to a red Stop button of another party */
 .runall { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; min-height: 26px; }
 .runc { display: inline-flex; align-items: center; gap: 6px; margin-right: 8px; }
-.runct { font-size: 12.5px; color: #c9c2ad; white-space: nowrap; }
+.runct { font-size: max(12.5px, var(--fs-floor, 0px)); color: #c9c2ad; white-space: nowrap; }
 .runct.runho { white-space: normal; max-width: 260px; line-height: 1.25; }   /* HANDSOFF-2026-10-26: the one-line explanation may wrap on a phone */
-@media (max-width: 520px) { .runsw { min-width: 84px; } .runct { font-size: 12px; } }
+@media (max-width: 520px) { .runsw { min-width: 84px; } .runct { font-size: max(12px, var(--fs-floor, 0px)); } }
 @media (prefers-reduced-motion: reduce) { .runsw { transition: none; } }
 .runline .runho { color: #ffd27a; }                                              /* HOFFRACE-2026-10-27: "· hands off: <name>" on the party card */
 /* HOFFSHOW-2026-11-27: HANDS OFF must be seen at once - red header banner, red chip on the party row, red banner on the character page */
-.hoffbar { display: inline-block; background: #b3261e; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .3px; padding: 3px 10px; border-radius: 6px; margin-right: 8px; white-space: normal; }
+.hoffbar { display: inline-block; background: #b3261e; color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .3px; padding: 3px 10px; border-radius: var(--r-m); margin-right: 8px; white-space: normal; }
 .hoffbar a { color: #fff; text-decoration: underline; }
 .chip.hoffchip { background: #b3261e; color: #fff; font-weight: 800; border-color: #b3261e; }
-.hoffbig { background: #b3261e; color: #fff; font-weight: 800; font-size: 15px; padding: 8px 12px; border-radius: 8px; margin: 6px 0; line-height: 1.35; }
+.hoffbig { background: #b3261e; color: #fff; font-weight: 800; font-size: 15px; padding: 8px 12px; border-radius: var(--r-m); margin: 6px 0; line-height: 1.35; }
 .runct.runhoq { white-space: normal; max-width: 300px; line-height: 1.25; color: #ffd27a; }   /* HOFFRACE-2026-10-27: why Stop / Start is hidden */

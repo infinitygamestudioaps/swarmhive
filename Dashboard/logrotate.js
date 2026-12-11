@@ -27,7 +27,7 @@ const OLD_DEF = { maxMb: 20, keepMb: 5, archiveDays: 14 };   // LOGCAP: the defa
 // per-character logs (one file per character: 128 accounts = 128 files) get the smaller charMaxMb cap
 const CHAR_LOG = [/^(intent|swarm_chat|xfer|viewsample|xmlfix)_.+\.log$/];
 // read IN FULL by code (raid_log.js history, the bank ledger, loot pages, L2Swarm's own LOG.log which L2Swarm rotates itself) - never cut
-const KEEP_LOG = [/^LOG\.log$/i, /^raid_(seen|loot|respawn|heals|dmg_raw)\.log$/, /^raidcircuit\.log$/, /^crafter_ledger.*\.log$/, /^loot_.*\.log$/,
+const KEEP_LOG = [/^LOG\.log$/i, /^deaths\.log$/ /* DEATHCOST-2026-12-10 (safety.md S1): one line per death, kept */, /^accounts\.log$/ /* ACCREMOVE-2026-12-10: Remove from Hive / Add back, a few lines a year */,/^raid_(seen|loot|respawn|heals|dmg_raw)\.log$/, /^raidcircuit\.log$/, /^crafter_ledger.*\.log$/, /^loot_.*\.log$/,
   /^l2day_rewards\.log$/, /^enchant\.log$/, /^gear_upgrades\.log$/, /^pshop_buys\.log$/, /^purse\.log$/, /^transfer\.log$/, /^soul\.log$/];
 // read back only for their newest lines (tails, timelines, status) - a cut keeps what they need
 const TAIL_LOG = [/^intent_.+\.log$/, /^swarm_chat_.+\.log$/, /^xfer_.+\.log$/, /^viewsample_.+\.log$/, /^xmlfix_.+\.log$/,

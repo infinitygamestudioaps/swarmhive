@@ -71,6 +71,16 @@ function zonesAt(x, y) {
 }
 /** the water zone a character standing at (x,y,z) is in (the server's zone check), or null */
 function zoneAt(x, y, z) { return zonesAt(x, y).find(w => z >= w.minZ && z <= w.maxZ) || null; }
+// LAVAPATH-2026-12-10 (safety.md S5; Vykaax 2026-12-06 08:52 "one member ... drowning in lava when it tried to run back"; our own Destroyer3 party
+// 2026-11-13 10:50 died at 172728,-112680,-5984: "#297 unable to breathe" + "#110 Flame's effect can be felt"): the lava under the Forge of the
+// Gods lava stairs IS a server water zone (25_14_water2, z -6130..-5256 over the whole stairs room: the lower turns of the ramp lie in it), and
+// the pool under the FoG bridge (25_14_water1) is the FOGENTRY trap. Nobody walks or swims there: every path finder treats a floor inside one
+// of these zones as a wall (a character already standing in one may still walk out of it).
+const DEADLY = { '25_14_water1': 'the pool under the Forge of the Gods bridge', '25_14_water2': 'the lava under the Forge of the Gods lava stairs' };
+/** the deadly zone a FLOOR at height h (x,y) lies in (standing there = in the zone; a floor at the surface or above is dry), or null */
+function deadlyAt(x, y, h) { return zonesAt(x, y).find(w => DEADLY[w.name] && h >= w.minZ - 64 && h < w.maxZ - 2) || null; }
+/** true when any deadly zone touches the box x1..x2, y1..y2 (lets the path finders skip the check everywhere else) */
+function deadlyIn(x1, y1, x2, y2) { load(); return ZONES.some(w => DEADLY[w.name] && w.x2 >= x1 && w.x1 <= x2 && w.y2 >= y1 && w.y1 <= y2); }
 /**
  * The WATER SLOTS of a geodata cell at (x,y) with floors `hs` (heights, any order): every floor a character standing on would be inside a
  * water zone (minZ <= h < maxZ), plus a floor below minZ with open water above it (deep sea). For each: the height RANGE a swimmer over
@@ -85,6 +95,7 @@ function cellWater(x, y, hs) {
   for (let i = 0; i < hs.length; i++) {
     const h = hs[i];
     for (const w of zs) {
+      if (DEADLY[w.name]) continue;                                   // LAVAPATH-2026-12-10: never swum (lava / the FoG pool trap)
       if (h >= w.maxZ - 2) continue;                                  // standing there = above the zone: dry
       let above = Infinity;
       for (let k = 0; k < hs.length; k++) if (k !== i && hs[k] > h && hs[k] < above) above = hs[k];
@@ -203,7 +214,7 @@ function swimGraph(acc) {
   return { info, slotOf, swimming, swimMoves, dropIn, clear };
 }
 
-module.exports = { SWIM, load, zonesAt, zoneAt, cellWater, swimZ, slotsMeet, swimGraph, parseXml, FILE };
+module.exports = { SWIM, DEADLY, deadlyAt, deadlyIn, load, zonesAt, zoneAt, cellWater, swimZ, slotsMeet, swimGraph, parseXml, FILE };
 
 if (require.main === module) {
   if (process.argv.includes('--build')) {

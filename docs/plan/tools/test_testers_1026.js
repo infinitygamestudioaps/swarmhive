@@ -47,7 +47,11 @@ ok(src.includes("if (!only && !/^!/.test(String(why || '')) && !pautoOn('sell'))
 // NOAUTOSELL2 (owner 2026-10-27: "WHY WHY WHY ARE YOU SELLING drops!!!!!!"): automatic warehouse sales used a '!whsell' reason, which the guard
 // reads as the owner's order. The collector's 5-min sale and the resume after a restart need the sell switch themselves.
 { const i = src.indexOf('// COLLSELL 2026-10-14'), j = src.indexOf('await whSellLoop(ids.map(', i), blk = i > 0 && j > i ? src.slice(i, j) : '';
-  ok(/if \(!pautoOn\('sell'\)\) \{ COLLT\.checkAt = now\(\); return; \}/.test(blk), "NOAUTOSELL2: the collector's automatic clan warehouse sale needs the sell switch"); }
+  // COLLSTORE-2026-12-11: only the SALE needs the switch now (storing the bag does not): the warehouse list is read only with sellOk, and the sale
+  // (whSellLoop) is reached only through that list
+  ok(/if \(!pautoOn\('sell'\)\) \{ COLLT\.checkAt = now\(\); return; \}/.test(blk)
+    || (/const sellOk = Me\.Name === clanLeaderName\(\) && pautoOn\('sell'\);/.test(blk) && /const W = !sellOk \? \[\] :/.test(blk) /* blk ends at the whSellLoop call: the list comes before the sale */),
+    "NOAUTOSELL2: the collector's automatic clan warehouse sale needs the sell switch"); }
 { const i = src.indexOf('setTimeout(function whsResumeCheck()'), j = src.indexOf('whSellLoop(items, !items.length)', i), blk = i > 0 && j > i ? src.slice(i, j) : '';
   ok(/if \(!pautoOn\('sell'\)\) \{ note\(/.test(blk), 'NOAUTOSELL2: an interrupted sale is not resumed by a restart unless selling is switched on'); }
 { const callers = (src.match(/whSellLoop\(/g) || []).length;

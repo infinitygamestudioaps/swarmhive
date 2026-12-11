@@ -1,6 +1,6 @@
 /* SPOIL page #/spoil (SPOIL-2026-10-19, Dashboard/spoilpage.js). Phone first; uses the shared skin (win / box / muted). */
 .spl .spl-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
-.spl .spl-st { border: 1px solid rgba(255, 255, 255, .12); border-radius: 6px; padding: 8px; }
+.spl .spl-st { border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--r-m); padding: 8px; }
 .spl .spl-st-row { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
 .spl .spl-st-row img, .spl .spl-drop img { width: 20px; height: 20px; vertical-align: middle; }
 .spl .spl-st-sk { margin-top: 4px; font-size: .9em; }
@@ -11,7 +11,7 @@
 .spl .spl-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 4px 0 8px; }
 .spl .spl-all { display: inline-flex; gap: 6px; }
 .spl .spl-list { display: flex; flex-direction: column; gap: 6px; }
-.spl .spl-row { border: 1px solid rgba(255, 255, 255, .12); border-radius: 6px; padding: 8px; }
+.spl .spl-row { border: 1px solid rgba(255, 255, 255, .12); border-radius: var(--r-m); padding: 8px; }
 .spl .spl-row.skip { opacity: .6; }
 .spl .spl-row.none { opacity: .45; }
 .spl .spl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
@@ -21,7 +21,7 @@
 .spl .spl-tick.on { background: rgba(90, 170, 90, .25); }
 .spl .spl-tick.off { background: rgba(200, 80, 80, .2); }
 .spl .spl-reset { font-size: .85em; }
-.spl .spl-tag { font-size: .8em; padding: 1px 6px; border-radius: 8px; background: rgba(255, 255, 255, .1); margin-left: 4px; }
+.spl .spl-tag { font-size: .8em; padding: 1px 6px; border-radius: var(--r-m); background: rgba(255, 255, 255, .1); margin-left: 4px; }
 .spl .spl-tag.live { background: rgba(217, 178, 92, .3); }
 .spl .spl-drops { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; }
 .spl .spl-drop { display: inline-flex; align-items: center; gap: 4px; font-size: .9em; }

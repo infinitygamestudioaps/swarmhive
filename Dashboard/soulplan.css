@@ -5,10 +5,10 @@
 .sp-form input[type=number] { width: 70px; }
 .sp-head { margin: 4px 0; overflow-wrap: anywhere; }
 .sp-warn { color: var(--warn, #e3c27a); margin: 4px 0; overflow-wrap: anywhere; }
-.sp-short { border: 1px solid var(--line2, #5a4a3a); border-radius: 6px; padding: 6px 8px; margin: 6px 0; overflow-wrap: anywhere; }
+.sp-short { border: 1px solid var(--line2, #5a4a3a); border-radius: var(--r-m); padding: 6px 8px; margin: 6px 0; overflow-wrap: anywhere; }
 .sp-step { border-top: 1px solid var(--line, #3a2a24); padding: 6px 0; }
 .sp-sh { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
-.sp-how { padding: 1px 6px; border-radius: 8px; border: 1px solid var(--line2, #5a4a3a); font-size: .9em; }
+.sp-how { padding: 1px 6px; border-radius: var(--r-m); border: 1px solid var(--line2, #5a4a3a); font-size: .9em; }
 .sp-buy { font-size: .9em; color: var(--muted, #a99); }
 .sp-k { margin-top: 3px; font-size: .9em; color: var(--muted, #a99); }
 .sp-ul { margin: 2px 0 0 18px; padding: 0; }

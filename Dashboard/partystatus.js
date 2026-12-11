@@ -85,7 +85,8 @@
     const o = { ic: UI.party, cls: '', h: '', steps: null, i: 0, of: 0, stepAt: 0, since: 0, subs: [], why: '', next: '', limit: 180, key: '' };
     if (!A.live(L)) {   // PCOVERVIEW-2026-10-22: 'offline for 11 min' (the banner showed 'NaNhNaN': no step age on this early return)
       const off = L.ageSec != null && isFinite(+L.ageSec) ? +L.ageSec * 1000 : null, down = list.filter(c => !A.live(c)).length;
-      o.ic = UI.idle; o.cls = 'bad'; o.key = 'off'; o.age = off != null ? off : 0; o.offline = true;
+      o.ic = UI.idle; o.cls = 'off'; o.key = 'off';   // TRUSTSTATUS-2026-12-10 (pages.md D1): no data = grey, red only for deaths / stuck / FIX ROUTE
+      o.age = off != null ? off : 0; o.offline = true;
       o.h = `Leader <b>${esc(L.name)}</b> is not reporting${off != null ? ' for ' + A.dur(off) : ''} — offline or its script stopped${down > 1 ? ` (${down} of ${list.length} in the party)` : ''}`;
       return o;
     }
@@ -201,7 +202,9 @@
       if (m.final && now - (m.at || 0) > 600000) return '';
       const bad = m.state === 'BLOCKED' || m.state === 'FAILED', ok = m.state === 'ARRIVED';
       const key = String(m.key || ''), href = /^raid:\d+$/.test(key) ? '#/raid/' + key.split(':')[1] + '/route' : '#/navatlas/' + encodeURIComponent(key);
-      const txt = `route ${esc(m.name || key)} · <b>${esc(m.state)}</b> ${esc(RS_WORDS[m.state] || '')}${m.sub ? ' (' + esc(m.sub) + ')' : ''} · ${(m.i || 0) + 1}/${m.n || '?'} ${esc(m.label || '')}${bad && m.why ? ' — ' + esc(m.why) : ''}${mtTxt && !m.final ? ' · ' + esc(mtTxt) : ''}`;
+      // NAVWORDS-2026-12-10 (pages.md DESIGN2026 D4, critique F11 "SWIM_LEG swimming"): the plain word first; the state id only in Advanced
+      const word = RS_WORDS[m.state] || String(m.state).toLowerCase().replace(/_/g, ' ');
+      const txt = `route ${esc(m.name || key)} · <b>${esc(word)}</b><span data-adv class="muted"> (${esc(m.state)})</span>${m.sub ? ' (' + esc(m.sub) + ')' : ''} · ${(m.i || 0) + 1}/${m.n || '?'} ${esc(m.label || '')}${bad && m.why ? ' — ' + esc(m.why) : ''}${mtTxt && !m.final ? ' · ' + esc(mtTxt) : ''}`;
       return `<a class="psb-route${bad ? ' bad' : ok ? ' ok' : ''}" href="${href}" title="${esc((m.name || '') + ': ' + (m.state || '') + ' ' + (m.label || '') + (m.why ? ' — ' + m.why : ''))}">${txt}</a>`;
     } catch (e) { return ''; }
   }
@@ -230,11 +233,21 @@
       (list || charsOf(leader)).forEach(c => {
         const r = c && c.routeFixWarn;
         if (r && t - (Date.parse(r.at) || 0) < 3 * 3600000) out.push(`<div class="psb-warn" role="alert"><b>FIX THIS ROUTE</b> ${esc(r.label || 'route')} — ${esc(c.name)} got stuck before point ${+r.point || '?'}/${+r.n || '?'} at ${+r.x},${+r.y}. Open Raids → the boss → Route and move or record that part.</div>`);
+        // FARROOM-2026-12-10 (hunting.md FARROOM: "A room that cannot be reached says why on the party card"): the leader's last refused room trip
+        const rf = c && c.roomFail;
+        if (rf && t - (Date.parse(rf.at) || 0) < 2 * 3600000) out.push(`<div class="psb-warn" role="alert"><b>CAN'T REACH ROOM</b> ${esc(rf.room || 'room')}${rf.dungeon ? ' (' + esc(rf.dungeon) + ')' : ''} — ${esc(rf.why || '')}</div>`);
         const w = c && c.shotWarn;
         if (w && t - (Date.parse(w.at) || 0) < 3600000) out.push(`<div class="psb-warn" role="alert"><b>NO SHOTS</b> ${esc(c.name)}: ${esc(w.text)}</div>`);
         const lh = c && c.levelHealth;   // LEVELHEALTH-2026-10-23: the leader's last self-repair of a slow hunt
         if (lh && t - (Date.parse(lh.at) || 0) < 1800000) { const ago = Math.max(0, Math.round((t - (Date.parse(lh.at) || t)) / 60000)); out.push(`<div class="psb-warn" role="status"><b>SLOW HUNTING</b> ${esc(c.name)} (${ago ? ago + ' min ago' : 'just now'}): ${esc(lh.why)}</div>`); }   // SLOWSTALE-2026-10-26: say how old it is
       });
+      // GEARWHY-2026-12-10 (pages.md party card, WORKPLAN P4.2; Grigory 12-04: "!gearup, party just stands"): every member's last gear-up
+      // result of the last 30 min in ONE line - what it bought, or why it bought nothing (no plan row for its grade, no adena, not in Giran ...)
+      const gl = (list || charsOf(leader)).map(c => ({ c, g: c && c.gearLast })).filter(x => x.g && t - (Date.parse(x.g.at) || 0) < 1800000);
+      if (gl.length) {
+        const newest = Math.max(...gl.map(x => Date.parse(x.g.at) || 0)), ago = Math.max(0, Math.round((t - newest) / 60000)), bad = gl.some(x => x.g.ok === false);
+        out.push(`<div class="psb-gear${bad ? ' bad' : ''}" role="status"><b>GEAR-UP</b> (${ago ? ago + ' min ago' : 'just now'}) ${gl.map(x => `${esc(x.c.name)}: ${esc(x.g.msg)}`).join(' · ')}</div>`);
+      }
       return out.join('');
     } catch (e) { return ''; }
   }

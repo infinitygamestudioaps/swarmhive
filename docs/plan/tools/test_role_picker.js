@@ -69,9 +69,22 @@ const rd = () => JSON.parse(fs.readFileSync(path.join(DATA, 'crafter.json'), 'ut
   const SW = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8');
   t('swarm.js crafterSet() reads Scripts/data/crafter.json bank / runner (the file the pickers write)', /function crafterSet\(\)[\s\S]{0,400}Scripts\\\\data\\\\crafter\.json[\s\S]{0,300}bank: nm\(j\.bank\)/.test(SW));
   // ---- the public package
-  const RB = fs.readFileSync(path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js'), 'utf8');
-  t('release: crafter.json + crafter_rules.json ship as examples with nobody set, runner OFF; the owner ledger is not shipped',
-    /DATA_SEEDS\.push\('crafter\.json', 'crafter_rules\.json'\)/.test(RB) && /case 'crafter\.json': \{ const out = \{ crafter: '', bank: '', prices: \{\}, runner: '', runnerOn: false/.test(RB) && /case 'crafter_rules\.json': \{ o\.crafters = \{\}/.test(RB) && /'crafter_ledger\.json'/.test(RB));
+  // PKGCHECK-2026-12-11: release_build.js is the owner's tool (never shipped); inside the package the same rule is checked on what was
+  // really shipped: the two .example.json files (nobody set, runner OFF) and no crafter_ledger.json in MANIFEST.sha256
+  const RBF = path.join(ROOT, 'docs', 'plan', 'tools', 'release_build.js');
+  if (fs.existsSync(RBF)) {
+    const RB = fs.readFileSync(RBF, 'utf8');
+    t('release: crafter.json + crafter_rules.json ship as examples with nobody set, runner OFF; the owner ledger is not shipped',
+      /DATA_SEEDS\.push\('crafter\.json', 'crafter_rules\.json'\)/.test(RB) && /case 'crafter\.json': \{ const out = \{ crafter: '', bank: '', prices: \{\}, runner: '', runnerOn: false/.test(RB) && /case 'crafter_rules\.json': \{ o\.crafters = \{\}/.test(RB) && /'crafter_ledger\.json'/.test(RB));
+  } else {
+    const rdj = (f) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', f), 'utf8')); } catch (e) { return null; } };
+    const CE = rdj('crafter.example.json'), RE = rdj('crafter_rules.example.json');
+    let MAN = ''; try { MAN = fs.readFileSync(path.join(ROOT, 'MANIFEST.sha256'), 'utf8'); } catch (e) { }
+    t('package: crafter.json + crafter_rules.json shipped as examples with nobody set, runner OFF; the owner ledger is not shipped',
+      !!CE && CE.crafter === '' && CE.bank === '' && CE.runner === '' && CE.runnerOn === false && JSON.stringify(CE.prices) === '{}' &&
+      !!RE && JSON.stringify(RE.crafters) === '{}' && MAN.length > 0 && !/Scripts[\\/]data[\\/]crafter\.json\b/.test(MAN) && !/Scripts[\\/]data[\\/]crafter_rules\.json\b/.test(MAN) && !/crafter_ledger\.json/.test(MAN),
+      { crafter: CE && CE.crafter, bank: CE && CE.bank, runner: CE && CE.runner, runnerOn: CE && CE.runnerOn, crafters: RE && RE.crafters, manifest: MAN.length });
+  }
   try { fs.rmSync(SB, { recursive: true, force: true }); } catch (e) { }
   console.log(`role picker: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL crashed: ' + e.stack); process.exit(1); });

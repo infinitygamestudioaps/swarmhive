@@ -273,7 +273,8 @@ async function scenario(mode, opt, body) {
     __W: W, __MODE: mode, console,
     setTimeout: (fn, ms) => W.timer(fn, ms, 0), setInterval: (fn, ms) => W.timer(fn, ms, ms), clearTimeout: (id) => W.clear(id), clearInterval: (id) => W.clear(id),
     now: () => W.t, sleep: (ms) => new Promise(r => W.timer(r, ms, 0)),
-    onRouteWalk: () => false, noNativeNav: () => false, rtFlag: (k, d) => d, nativeNearHop: () => 0, sendAppearing: () => { }, note: (m) => W.notes.push(m),
+    // dunNoNative (LAVAPATH-2026-12-10, safety.md S5): the simulated walks are open field, not a room-graph dungeon floor -> false
+    onRouteWalk: () => false, noNativeNav: () => false, dunNoNative: () => false, rtFlag: (k, d) => d, nativeNearHop: () => 0, sendAppearing: () => { }, note: (m) => W.notes.push(m),
     RunCommand: () => { }, logError: () => { },
     Send: { MoveBackwardToLocation: (x, y, z) => W.straight(x, y, z), StopMove: () => { W.target = null; } },
   };
