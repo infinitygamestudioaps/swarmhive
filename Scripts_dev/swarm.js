@@ -21156,6 +21156,7 @@ function findBoss(text) {
   const t = String(text || '').trim().toLowerCase();
   if (!t) return null;
   const all = raidDb();
+  if (!all.some(b => String(b.id) === t || String(b.name).toLowerCase().includes(t))) { const ep = epicBossFallback(t); if (ep) return ep; }   // EPIC GUIDES: epic_tactics.json only (Zaken 29181)
   return all.find(b => String(b.id) === t) || all.find(b => String(b.name).toLowerCase() === t)
       || all.find(b => String(b.name).toLowerCase().includes(t)) || null;
 }
@@ -21506,6 +21507,8 @@ function epicCond(w, st, o) {
   if (w.bossHpAbove !== undefined && !(o.bossHp !== null && o.bossHp !== undefined && epNum(o.bossHp) > epNum(w.bossHpAbove))) return false;
   if (w.inPlace && o.inPlace !== true) return false;          // 2026-10-11: everyone with an exact place stands on it
   if (w.outOfPlace && o.inPlace !== false) return false;     // the timeout branch of an in-place wait
+  if (w.mobSeen !== undefined && !(o.seen && o.seen[String(w.mobSeen).toLowerCase()])) return false;   // EPIC GUIDES: a named monster in sight
+  if (w.mobGone !== undefined && !(o.gone && o.gone[String(w.mobGone).toLowerCase()])) return false;   // seen in this phase, gone (dead) for 3 s
   return true;
 }
 /** advance the phase machine one step (at most one phase per call). -> { changed, from, to, why } (st is updated) */
@@ -21533,6 +21536,9 @@ function epicWhenText(w) {
   if (w.bossHpAbove !== undefined) s.push(`boss above ${w.bossHpAbove} %`);
   if (w.inPlace) s.push('everyone is on their place');
   if (w.outOfPlace) s.push('someone is still out of place');
+  if (w.flag === 'opened' && s.length) s[0] = 'the opener has hit';
+  if (w.mobSeen !== undefined) s.push(`${w.mobSeen} in sight`);
+  if (w.mobGone !== undefined) s.push(`${w.mobGone} gone`);
   if (w.after !== undefined) s.push(s.length ? `(after ${Math.round(epNum(w.after) / 1000)} s)` : `after ${Math.round(epNum(w.after) / 1000)} s`);
   return s.join(' ');
 }
@@ -21636,6 +21642,7 @@ function epicValidate(J) {
     if (!t.requirements) bad.push(`${n}: no requirements`);
     if (!t.zone || !epPt(t.zone.center)) bad.push(`${n}: no zone centre`);
     if (!(t.minions || []).length) bad.push(`${n}: no minions`);
+    epicGuidesProblems(t).forEach(p => bad.push(`${n}: ${p}`));
     (t.rooms || []).forEach(R => {
       const rn = `${n} room ${R && R.id}`;
       if (!R || !R.id) { bad.push(`${n}: a room without an id`); return; }
@@ -21737,6 +21744,69 @@ function epicSkillIn(list, s) {
 function epicSkillFilter(list, rules) {
   if (!rules) return list;
   return (list || []).filter(s => !epicSkillIn(rules.never, s) && (!rules.use || epicSkillIn(rules.use, s)));
+}
+// ---- EPIC GUIDES (owner, 2026-10-12; EPIC-GUIDES-PATCH 2026-10-12): the 8 later L2Toggle guides (Zaken night / day, Baium, Valakas, Antharas,
+// Frintezza, Freya, Tiat). Route step kinds, the opener (Baium: the first hitter dies), counters (Freya: Frozen Core on her ultimate).
+var EPICGP = { kinds: ['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'], who: ['leader', 'each', 'expendable', 'ranged', 'tank'],
+  expendRank: { melee: 0, other: 1, buffer: 2, caster: 3, healer: 5, tank: 6 } };
+/** problems of the route steps + counters of a tactic (epicValidate adds them) */
+function epicGuidesProblems(t) {
+  const bad = [], steps = (t && t.route && t.route.steps) || [];
+  steps.forEach((s, i) => {
+    const w = `route step ${i + 1} (${s && s.do})`;
+    if (!s || EPICGP.kinds.indexOf(s.do) < 0) { bad.push(`${w}: unknown kind (${EPICGP.kinds.join(' | ')})`); return; }
+    if (s.do === 'dialog') {
+      if (!s.npc || !(epNum(s.npc.id) > 0 || s.npc.name)) bad.push(`${w}: no npc { id, name, x, y, z }`);
+      if (!Array.isArray(s.links)) bad.push(`${w}: links must be a list (empty = just talk)`);
+      if (s.land && !epPt(s.land)) bad.push(`${w}: land is not a point`);
+    }
+    if (s.do === 'need' && !(Array.isArray(s.items) && s.items.length && s.items.every(x => x && epNum(x.id) > 0))) bad.push(`${w}: items [{ id, name, count, who: leader | each }]`);
+    if (s.do === 'wait' && !(epNum(s.ms) > 0)) bad.push(`${w}: ms must be > 0`);
+    if (s.do === 'wait' && s.at && !epPt(s.at)) bad.push(`${w}: at is not a point`);
+    if (s.do === 'probe' && !(epNum(s.npcId) > 0 && Array.isArray(s.floors) && s.floors.length && s.floors.every(f => f && epPt(f.probe)))) bad.push(`${w}: npcId + floors [{ name, probe, light: [points], room }]`);
+  });
+  (t && t.counters || []).forEach((c, i) => { if (!c || !c.when || !Array.isArray(c.when.skills) || !c.when.skills.length || !c.use || !(epNum(c.use.item) > 0 || epNum(c.use.skill) > 0)) bad.push(`counter ${i + 1}: needs when.skills [ids] and use.item or use.skill`); });
+  (t && t.phases || []).forEach(p => { const o = p && p.rules && p.rules.opener; if (o && typeof o === 'object' && !o.who) bad.push(`${p.id}: opener needs who`); });
+  return bad;
+}
+/** who does a one-character job: rule = name | 'expendable' | 'ranged' | 'tank' | { who }; members [{ name, role, level, dead, leader }].
+ *  expendable: melee < other < buffer < caster < healer < tank, then the lowest level, then the name; never the leader while others live */
+function epicOpenerPick(members, rule, J) {
+  const R = rule && typeof rule === 'object' ? rule : { who: rule }, who = String(R.who || 'expendable');
+  const alive = (members || []).filter(m => m && m.name && !m.dead);
+  const named = alive.find(m => m.name === who); if (named) return named.name;
+  const kind = (m) => epicRoleKind(m.role, J);
+  let pool = alive.filter(m => !m.leader); if (!pool.length) pool = alive;
+  if (who === 'tank') { const tk = pool.find(m => kind(m) === 'tank') || alive.find(m => kind(m) === 'tank'); return tk ? tk.name : ''; }
+  const rank = (m) => {
+    const k = kind(m);
+    if (who === 'ranged') return k === 'caster' ? 0 : /archer|bow|hawkeye|sagittarius|ranger|trickster|phantom|moonlight|silver/i.test(String(m.role || '')) ? 1 : k === 'buffer' ? 3 : k === 'healer' ? 5 : k === 'melee' ? 4 : k === 'tank' ? 7 : 6;
+    const r = EPICGP.expendRank[k]; return r === undefined ? 4 : r;
+  };
+  const L = pool.slice().sort((a, b) => rank(a) - rank(b) || epNum(a.level) - epNum(b.level) || String(a.name).localeCompare(String(b.name)));
+  return L.length ? L[0].name : '';
+}
+/** the counters a boss cast asks of ME. ev = { caster (monster name), skillId }, members [{ name, role, dead }].
+ *  who: 'all' | a name | 'first-alive' (count = how many, by the order of role kinds, then names) -> [{ id, use, stopFirst, say, rank }] */
+function epicCounterFor(t, ev, me, members, J) {
+  const out = [];
+  ((t && t.counters) || []).forEach((c, i) => {
+    const W = (c && c.when) || {};
+    if (!Array.isArray(W.skills) || W.skills.map(Number).indexOf(epNum(ev && ev.skillId)) < 0) return;
+    if (W.castBy && String(W.castBy).toLowerCase() !== String((ev && ev.caster) || '').toLowerCase()) return;
+    const who = String(c.who || 'first-alive'), alive = (members || []).filter(m => m && m.name && !m.dead);
+    let picked = [];
+    if (who === 'all') picked = alive.map(m => m.name);
+    else if (alive.some(m => m.name === who)) picked = [who];
+    else {
+      const ord = Array.isArray(c.order) && c.order.length ? c.order : EPICP.roleOrder;
+      const rk = (m) => { const x = ord.indexOf(epicRoleKind(m.role, J)); return x < 0 ? 99 : x; };
+      picked = alive.slice().sort((a, b) => rk(a) - rk(b) || String(a.name).localeCompare(String(b.name))).slice(0, Math.max(1, epNum(c.count) || 1)).map(m => m.name);
+    }
+    const r = picked.indexOf(me);
+    if (r >= 0) out.push({ id: c.id || `counter${i + 1}`, use: c.use || {}, stopFirst: !!c.stopFirst, say: c.say || '', rank: r });
+  });
+  return out;
 }
 // ---- SCOUT (user 2026-10-10: "It should be possible to send a char to an epic raid to see if it's up") — any raid boss, epics first ----
 var SCOUTP = { lookDist: 2200, viewRange: 3500, dwellMs: 6000, maxMs: 1800000,
@@ -22296,6 +22366,7 @@ async function epicSearch(t, b, runId) {
  *  a later link step whose NPC (or landing) is near me on my height means everything before it is done */
 function epicStepsFromHere(steps) {
   const near = (p) => p && Math.hypot(num(p[0]) - Me.X, num(p[1]) - Me.Y) < 3000 && Math.abs(num(p[2] || Me.Z) - Me.Z) < 400;
+  for (let j = steps.length - 1; j >= 0; j--) { const s = steps[j]; if (s.do === 'dialog' && s.land && near(s.land)) return steps.slice(j + 1); }   // EPIC GUIDES: past a dialog teleport
   for (let j = steps.length - 1; j > 0; j--) { const s = steps[j]; if (s.do === 'link' && s.npc && (near([s.npc.x, s.npc.y, s.npc.z]) || near(s.land))) return steps.slice(j); }
   return steps;
 }
@@ -22330,6 +22401,10 @@ async function epicRoute(t, b, runId) {
     } else if (s.do === 'room') {                                       // ROOMS (2026-10-11): a room before the boss, fought with its own phases
       const rr = await epicRoomFight(t, b, s.room, runId);
       if (!rr.ok) return { ok: false, why: `${s.say || 'room ' + s.room}: ${rr.why}` };
+    } else if (s.do === 'dialog' || s.do === 'need' || s.do === 'wait' || s.do === 'probe' || s.do === 'rebuff') {   // ZAKEN60-2026-12-11: rebuff   // EPIC GUIDES (2026-10-12)
+      const gr = await epicGuideStep(s, t, b, runId);
+      if (!gr.ok && !s.optional) return { ok: false, why: `${s.say || s.do}: ${gr.why || 'failed'}`, notFound: !!gr.notFound };
+      if (!gr.ok) note(`epic: optional step '${s.say || s.do}' failed — ${gr.why || ''}`, true);
     } else if (s.do === 'search') {
       const m = await epicSearch(t, b, runId);
       if (!m) return { ok: false, why: `${b.name} not found at any of her spawn spots`, notFound: true };
@@ -22339,6 +22414,274 @@ async function epicRoute(t, b, runId) {
 }
 
 
+// ===== EPIC GUIDES HOST (owner, 2026-10-12): route steps dialog / need / wait / probe, the opener, counters, mobSeen / mobGone, the
+// boss fallback for tactics without a raidbosses_h5.json entry, notFinalIds / lostMs / stallMs. Pure part: EPIC-PURE "EPIC GUIDES".
+var EPICG = { seenAt: {}, need: {}, opener: {}, openDone: {}, counter: {}, dialogDone: {} };
+/** my team for the one-character jobs: [{ name, role, level, dead, leader }] */
+function epicGuideMembers() {
+  const out = [{ name: Me.Name, role: state.role || '', level: num(Me.Level), dead: !!Me.IsDead, leader: isLeader() }];
+  try { teamNames().forEach(n => { if (n === Me.Name || benched(n)) return; const lp = livePos[n]; if (!lp || now() - lp.at > 20000) return; out.push({ name: n, role: lp.role || '', level: num(lp.lvl), dead: !!lp.IsDead, leader: false }); }); } catch (e) { }
+  return out;
+}
+/** an NPC by id or name in sight (same height +-500): { ref, at: { x, y, z, objId }, dist } | null */
+function epicGuideNpcRef(N, range) {
+  let ref = null, bd = range || 4000, at = null;
+  try { snapNpcs().forEach(n => { if (n.IsDead) return; if (num(n.Id) !== num(N.id) && String(n.Name) !== String(N.name || '')) return; if (Math.abs(num(n.Z) - Me.Z) > 500) return; const d = Math.hypot(num(n.X) - Me.X, num(n.Y) - Me.Y); if (d < bd) { bd = d; ref = n.ref || npcById(n.objId); at = { x: num(n.X), y: num(n.Y), z: num(n.Z), objId: num(n.objId) }; } }); } catch (e) { }
+  return ref ? { ref, at, dist: bd } : null;
+}
+/** talk to an NPC and click a chain of links (each page leads to the next); the last one teleports when land / teleport is given.
+ *  links [] = just talk (first-talk NPCs: door keepers, candles). true = done (or already at the landing); gkFail says why not */
+async function epicDialogChain(N, links, land, opt) {
+  const o = opt || {}, L0 = Array.isArray(links) ? links : [];
+  const atLand = () => land && Math.hypot(land[0] - Me.X, land[1] - Me.Y) < 700 && Math.abs((land[2] || Me.Z) - Me.Z) < 450;
+  if (atLand()) return true;
+  let f = null;
+  for (let tries = 0; tries < 12 && !f; tries++) { f = epicGuideNpcRef(N, 4000); if (!f) { if (tries === 2) { try { sendAppearing(); } catch (e) { } } await sleep(500); } }
+  if (!f && num(N.x) && Math.hypot(num(N.x) - Me.X, num(N.y) - Me.Y) > 300) { await walkTo(num(N.x), num(N.y), num(N.z), 200, 120000, () => Me.IsDead); f = epicGuideNpcRef(N, 4000); }
+  if (!f) { gkFail = `${N.name || N.id} not in sight at ${P(Me.X, Me.Y, Me.Z)}`; return false; }
+  if (f.dist > 160) await walkDirect(f.at.x + 60, f.at.y, f.at.z, 100, 30000, null, true);
+  if (!L0.length) { try { await standInFrontOf(f.at); } catch (e) { } try { Send.Action(f.at.objId); await sleep(400); Send.Action(f.at.objId); } catch (e) { } await sleep(1500); return true; }   // FRONTNPC
+  let html = await openNpc(f.ref);
+  if (!html) { gkFail = `${N.name} did not answer`; return false; }
+  for (let i = 0; i < L0.length; i++) {
+    const want = npcNorm(L0[i]), L = npcLinks(String(html));
+    const l = L.find(x => npcNorm(x.text) === want) || L.find(x => npcNorm(x.text).includes(want) || (want.length > 6 && want.includes(npcNorm(x.text)) && npcNorm(x.text).length > 6));
+    if (!l) { gkFail = `${N.name} has no link "${L0[i]}" — ${L.map(x => x.text).join(' | ').slice(0, 200)}`; return false; }
+    if (i < L0.length - 1) {
+      html = await dlgPage(l, 6000, N.name, { reclick: true });   // DIALOG-2026-10-13 (a page link)
+      if (!html) { gkFail = `${N.name}: no page after "${l.text}"${DLG.last && DLG.last.sys ? ' — ' + DLG.last.sys.why : ''}`; return false; }
+      continue;
+    }
+    const wantTp = !!land || o.teleport === true;
+    const fin = await DLG.click(l, { expect: wantTp ? ['teleport'] : DLG_PAGES, base: wantTp ? 9000 : 2500, from: N.name, reclick: wantTp });   // DIALOG-2026-10-13
+    const nx = Promise.resolve(!wantTp && fin.ok ? fin.html : null);
+    if (wantTp) {
+      const ok = !!fin.ok; try { appearBurst('epic dialog'); } catch (e) { } await sleep(1500);
+      if (!ok && !atLand()) { gkFail = `${N.name}: "${l.text}" — no teleport${lastSysMsg && now() - lastSysMsg.at < 8000 ? ' (' + String(lastSysMsg.text).slice(0, 100) + ')' : ''}`; return false; }
+      return land ? (atLand() || ok) : ok;
+    }
+    const pg = await nx; if (pg) note(`epic: ${N.name} "${l.text}" -> ${htmlText(String(pg)).slice(0, 160)}`);
+    return true;
+  }
+  return true;
+}
+/** route step 'dialog': who = leader (the server takes the party / channel) | each (the leader first, then every member) |
+ *  expendable / ranged / tank / <name> (that one character does it, the leader waits for its report) */
+async function epicDialogStep(s, t, b, runId) {
+  const N = s.npc || {}, land = s.land || null, who = String(s.who || 'leader');
+  if (land && Math.hypot(land[0] - Me.X, land[1] - Me.Y) < 700 && Math.abs((land[2] || Me.Z) - Me.Z) < 450) return { ok: true };
+  if (who !== 'leader' && who !== 'each') {
+    const name = epicOpenerPick(epicGuideMembers(), { who }, epicData()) || Me.Name;
+    if (name !== Me.Name) {
+      const t0 = now();
+      App.emit('swarm.epicdialog', { npc: N, links: s.links || [], land, teleport: s.teleport, only: name, say: s.say || '' });
+      note(`epic: ${name} does "${(s.links || []).join(' > ') || 'talk'}" at ${N.name}`, true); epicEvent(`${name}: ${N.name} ${(s.links || []).join(' > ')}`);
+      while (regroupAlive(runId) && now() - t0 < 90000 && !(EPICG.dialogDone[name] && EPICG.dialogDone[name].at > t0)) await sleep(1000);
+      const d = EPICG.dialogDone[name];
+      return d && d.at > t0 ? { ok: !!d.ok, why: d.why || '' } : { ok: false, why: `${name} did not report back` };
+    }
+  }
+  if (num(N.x) && Math.hypot(num(N.x) - Me.X, num(N.y) - Me.Y) > 250) await walkTo(num(N.x), num(N.y), num(N.z), 180, 300000, () => !regroupAlive(runId));
+  if (land || s.teleport) { if ((await teamRegroupBeforePort(s.say || (s.links || []).join(' '))) === 'interrupted') return { ok: false, why: 'interrupted before the teleport' }; }
+  gkFail = '';
+  if (!(await epicDialogChain(N, s.links, land, { teleport: s.teleport }))) return { ok: false, why: gkFail || 'failed' };
+  if (who === 'each') { const order = {}; teamNames().forEach((n, i) => { order[n] = i; }); await sleep(2500); App.emit('swarm.epicdialog', { npc: N, links: s.links || [], land, teleport: s.teleport, order, say: s.say || '' }); }
+  if (land) {
+    const t0 = now(), n = teamNames().length; let w = wholeTeamHere(1500);
+    while (!w.ok && now() - t0 < n * 3000 + 60000 && regroupAlive(runId)) { setTask(`epic: waiting for ${w.missing.join(', ')} after ${N.name}`); await sleep(2000); w = wholeTeamHere(1500); }
+    if (!w.ok) note(`epic: after ${N.name} still missing ${w.missing.join(', ')}`, true);
+  }
+  return { ok: true };
+}
+App.on('swarm.epicdialog', async (e) => {
+  try {
+    if (e.source.characterName !== CONFIG.leader || isLeader() || Me.IsDead) return;
+    const d = e.data || {}; if (d.only && d.only !== Me.Name) return;
+    const N = d.npc || {}, land = d.land;
+    if (land && Math.hypot(land[0] - Me.X, land[1] - Me.Y) < 700 && Math.abs((land[2] || Me.Z) - Me.Z) < 450) return;
+    if (!d.only && num(N.x) && Math.hypot(num(N.x) - Me.X, num(N.y) - Me.Y) > 3000) { note(`epic: ${CONFIG.leader} used ${N.name} — I am too far from it`); return; }
+    if (!d.only) await sleep(((d.order || {})[Me.Name] || 0) * 2500 + 1500);
+    followHold(120000);
+    let ok = false;
+    try { gkFail = ''; ok = await epicDialogChain(N, d.links, land, { teleport: d.teleport }); note(`epic: ${N.name} "${(d.links || []).join(' > ') || 'talk'}" ${ok ? 'ok' : 'FAILED' + (gkFail ? ' — ' + gkFail : '')}`, !ok); } finally { state.followHoldUntil = 0; }
+    if (d.only) App.emit('swarm.epicdialogr', { ok, why: ok ? '' : String(gkFail || '') });
+  } catch (er) { logError('swarm.epicdialog', er); }
+});
+App.on('swarm.epicdialogr', (e) => { try { if (!isLeader() || teamOf(e.source.characterName) !== teamOf(Me.Name)) return; EPICG.dialogDone[e.source.characterName] = { ok: !!(e.data || {}).ok, why: String((e.data || {}).why || ''), at: now() }; } catch (er) { } });
+/** route step 'need': items [{ id, name, count, who: leader | each }]; hard false (default) = a warning in party chat, true = stop the trip */
+async function epicNeedStep(s, runId) {
+  const items = (s.items || []).filter(x => x && num(x.id) > 0), missing = [];
+  const have = (id) => { try { return num(ItemCount(num(id))); } catch (e) { return 0; } };
+  items.forEach(x => { const c = have(x.id), n = Math.max(1, num(x.count) || 1); if (c < n) missing.push(`${Me.Name}: ${x.name || x.id} (${c}/${n})`); });
+  const each = items.filter(x => String(x.who || 'leader') === 'each');
+  if (each.length) {
+    const t0 = now(), names = teamNames().filter(n => n !== Me.Name && !benched(n)); EPICG.need = {};
+    App.emit('swarm.epicneed', { items: each.map(x => ({ id: num(x.id), name: x.name || '', count: Math.max(1, num(x.count) || 1) })) });
+    while (now() - t0 < 8000 && names.some(n => !EPICG.need[n]) && regroupAlive(runId)) await sleep(500);
+    names.forEach(n => { const r = EPICG.need[n]; if (!r) { missing.push(`${n}: no answer`); return; } (r.missing || []).forEach(m => missing.push(`${n}: ${m}`)); });
+  }
+  if (!missing.length) { epicEvent(`items ok: ${items.map(x => x.name || x.id).join(', ')}`); return { ok: true }; }
+  const txt = missing.join('; ');
+  SayToParty(`[epic] missing: ${txt.slice(0, 200)}`); note(`epic: missing items — ${txt}`, true); epicEvent(`missing items: ${txt}`);
+  return s.hard ? { ok: false, why: `missing items: ${txt}` } : { ok: true };
+}
+App.on('swarm.epicneed', (e) => { try { if (e.source.characterName !== CONFIG.leader || isLeader()) return; const miss = []; ((e.data || {}).items || []).forEach(x => { let c = 0; try { c = num(ItemCount(num(x.id))); } catch (er) { } if (c < num(x.count)) miss.push(`${x.name || x.id} (${c}/${x.count})`); }); App.emit('swarm.epicneedr', { missing: miss }); } catch (er) { logError('swarm.epicneed', er); } });
+App.on('swarm.epicneedr', (e) => { try { if (!isLeader() || teamOf(e.source.characterName) !== teamOf(Me.Name)) return; EPICG.need[e.source.characterName] = { missing: (e.data || {}).missing || [], at: now() }; } catch (er) { } });
+/** route step 'wait': walk the team to 'at' first (optional), then wait ms or (until: 'bossSeen') until the boss is in sight */
+async function epicWaitStep(s, t, b, runId) {
+  const at = epPt(s.at);
+  if (at && Math.hypot(at.x - Me.X, at.y - Me.Y) > 300) await leadTeamWalk(at.x, at.y, at.z || Me.Z, 200, 300000, () => !regroupAlive(runId));
+  const ms = Math.max(1000, num(s.ms) || 60000), t0 = now(), name = (t && t.fightName) || b.name;
+  const seen = () => { try { const m = findMobByName(name, epicDef().searchRange); return !!(m && !m.IsDead); } catch (e) { return false; } };
+  while (regroupAlive(runId) && now() - t0 < ms) {
+    if (s.until === 'bossSeen' && seen()) { epicEvent(`${name} is up after ${Math.round((now() - t0) / 1000)} s`); return { ok: true }; }
+    epicSetPre('wait', `${s.say || 'waiting'} — ${Math.max(0, Math.round((ms - (now() - t0)) / 1000))} s left`);
+    await sleep(2000);
+  }
+  return regroupAlive(runId) ? { ok: true } : { ok: false, why: 'stopped' };
+}
+/** route step 'probe' (Zaken day): per floor light the probe candle; new monsters within 5 s = red -> kill them, next floor; quiet =
+ *  blue -> light the other candles of that room, the boss wakes. The boss on MY floor (height +-200) ends it at once. */
+async function epicProbeStep(s, t, b, runId) {
+  const floors = (s.floors || []).filter(f => f && epPt(f.probe)), name = (t && t.fightName) || b.name, npcId = num(s.npcId), quiet = Math.max(2000, num(s.quietMs) || 6000);
+  const minNames = {}; ((t && t.minions) || []).forEach(m => { minNames[m.name] = 1; });
+  const minionsNear = (r) => { let n = 0; try { snapMobs().forEach(m => { if (!m.IsDead && minNames[String(m.Name)] && Math.hypot(m.X - Me.X, m.Y - Me.Y) < r && Math.abs(num(m.Z) - Me.Z) < 400) n++; }); } catch (e) { } return n; };
+  const bossUp = () => { try { const m = findMobByName(name, 3500); return m && !m.IsDead && Math.abs(num(m.Z) - Me.Z) < 200 ? m : null; } catch (e) { return null; } };
+  const touch = async (p) => {
+    const q = epPt(p); if (Math.hypot(q.x - Me.X, q.y - Me.Y) > 250) await leadTeamWalk(q.x, q.y, q.z, 250, 240000, () => !regroupAlive(runId));
+    const f = epicGuideNpcRef({ id: npcId, name: s.npcName || '' }, 900); if (!f) return false;
+    if (f.dist > 150) await walkDirect(f.at.x + 50, f.at.y, f.at.z, 90, 20000, null, true);
+    try { Send.Action(f.at.objId); await sleep(500); Send.Action(f.at.objId); } catch (e) { }
+    return true;
+  };
+  for (let i = 0; i < floors.length && regroupAlive(runId); i++) {
+    const F = floors[i], label = F.name || `floor ${i + 1}`;
+    if (bossUp()) return { ok: true };
+    epicSetPre('search', `${label}: the probe candle`);
+    const before = minionsNear(2500);
+    if (!(await touch(F.probe))) { epicEvent(`${label}: no candle (npc ${npcId}) in sight near ${P(epPt(F.probe).x, epPt(F.probe).y, epPt(F.probe).z)}`); continue; }
+    const t0 = now(); let red = false;
+    while (now() - t0 < quiet && regroupAlive(runId)) { await sleep(800); if (bossUp()) return { ok: true }; if (minionsNear(2500) > before) { red = true; break; } }
+    if (red) {
+      epicEvent(`${label}: red — monsters come, then the next floor`); SayToParty(`[epic] ${label}: red candle — kill the monsters, then up`);
+      const t1 = now(); while (regroupAlive(runId) && minionsNear(2500) > 0 && now() - t1 < 180000) await sleep(1500);
+      continue;
+    }
+    epicEvent(`${label}: quiet after the candle — lighting the other ${(F.light || []).length}`); SayToParty(`[epic] ${label}: blue candle — lighting the others`);
+    for (const p of (F.light || [])) { if (!regroupAlive(runId) || bossUp()) break; await touch(p); await sleep(1500); }
+    const t2 = now(); while (regroupAlive(runId) && now() - t2 < 20000) { const m = bossUp(); if (m) { epicEvent(`${name} woke at ${P(m.X, m.Y, m.Z)}`); return { ok: true }; } await sleep(1000); }
+    epicEvent(`${label}: candles lit but ${name} not in sight`);
+  }
+  return regroupAlive(runId) ? { ok: false, why: `${name} not found on any floor`, notFound: true } : { ok: false, why: 'stopped' };
+}
+async function epicGuideStep(s, t, b, runId) {
+  if (s.do === 'dialog') return await epicDialogStep(s, t, b, runId);
+  if (s.do === 'need') return await epicNeedStep(s, runId);
+  if (s.do === 'wait') return await epicWaitStep(s, t, b, runId);
+  if (s.do === 'probe') return await epicProbeStep(s, t, b, runId);
+  if (s.do === 'rebuff') {   // ZAKEN60-2026-12-11 (Day Zaken 60: the instance removes every buff): everyone rebuffs inside, like the Kamaloka entry
+    epicEvent(s.say || 'rebuffing inside (the instance removed every buff)'); try { epicSetPre('rebuff', 'rebuffing inside'); } catch (e) { }
+    const r = await teamStep(runId, 'kamarebuff', 60000); const bad = Object.keys((r && r.got) || {}).filter(n => r.got[n] && r.got[n].ok === false);
+    if (bad.length) epicEvent('rebuff: ' + bad.join(', ') + ' got no buffs inside (board refused?) - going on');
+    return { ok: true };
+  }
+  return { ok: true };
+}
+/** findBoss fallback: an epic tactic without a raidbosses_h5.json entry (Zaken day difficult 29181) as a boss record */
+function epicBossFallback(text) {
+  try {
+    const q = String(text || '').trim().toLowerCase(); if (!q) return null;
+    const J = epicData(); if (!J || !J.bosses) return null;
+    const t = J.bosses[q] || Object.keys(J.bosses).map(k => J.bosses[k]).find(x => x && String(x.name || '').toLowerCase() === q) || null;
+    if (!t) return null;
+    const p = epPt(t.points && t.points.boss) || epPt(t.zone && t.zone.center) || { x: 0, y: 0, z: 0 }, lv = epicLevel(t, 0).level;
+    return { id: num(t.id), name: String(t.name), title: '', level: lv, type: 'epic', x: p.x, y: p.y, z: p.z, zoneName: (t.zone && t.zone.name) || '', minions: [], notableDrops: [],
+      instance: !!(t.zone && t.zone.instance), epicOnly: true, curseLevel: lv };
+  } catch (e) { return null; }
+}
+/** waitBossDead for epics: tactic lostMs / stallMs, and a death of a notFinalIds form (Freya stage 1, Scarlet form 1) does not end the fight */
+async function epicWaitBossDead(b, runId, ms, opt) {
+  const t = epicCtl.t, O = Object.assign({ noReach: true }, opt || {}), nf =(t && Array.isArray(t.notFinalIds) ? t.notFinalIds : []).map(Number);
+  if (t && num(t.lostMs) > num(O.lostMs)) O.lostMs = num(t.lostMs);
+  if (t && num(t.stallMs) > num(O.stallMs)) O.stallMs = num(t.stallMs);
+  if (!nf.length) return waitBossDead(b, runId, ms, O);
+  const until = now() + Math.max(ms, 5400000), R = num(O.range) || 6000; let lastId = 0;
+  const iv = setInterval(() => { try { const m = findMobByName(b.name, R); if (m && !m.IsDead) lastId = num(m.Id); } catch (e) { } }, 1000);
+  try {
+    while (regroupAlive(runId) && now() < until) {
+      const out = await waitBossDead(b, runId, Math.max(60000, until - now()), O);
+      if (out !== 'dead' || nf.indexOf(lastId) < 0) return out;
+      epicEvent(`${b.name} (${lastId}) fell — not the last form, the fight goes on`);
+      const w0 = now(); let back = false;
+      while (regroupAlive(runId) && now() - w0 < Math.max(num(O.lostMs) || 90000, 120000)) { const m = findMobByName(b.name, R); if (m && !m.IsDead) { back = true; break; } await sleep(2000); }
+      if (!back) return 'lost';
+      lastId = 0;
+    }
+    return regroupAlive(runId) ? 'timeout' : 'aborted';
+  } finally { SCHED.clear(iv); }   // LEAK-2026-10-15: clearInterval never stopped this scheduler job
+}
+/** mobSeen / mobGone for the phase machine: names used by the tactic's conditions; seen = alive in range now, gone = seen in this phase,
+ *  not seen for 3 s */
+function epicGuideSeen(t, st) {
+  const names = {};
+  (t.phases || []).forEach(p => (p.next || []).forEach(n => { const w = n.when || {}; [w].concat(Array.isArray(w.any) ? w.any : []).forEach(x => { if (x && x.mobSeen) names[String(x.mobSeen).toLowerCase()] = 1; if (x && x.mobGone) names[String(x.mobGone).toLowerCase()] = 1; }); }));
+  const keys = Object.keys(names); if (!keys.length) return null;
+  const R = epicDef().searchRange, seen = {}, gone = {};
+  try { snapMobs().forEach(m => { const k = String(m.Name || '').toLowerCase(); if (!names[k] || m.IsDead || Math.hypot(m.X - Me.X, m.Y - Me.Y) > R) return; seen[k] = true; EPICG.seenAt[k] = now(); }); } catch (e) { }
+  keys.forEach(k => { const at = EPICG.seenAt[k] || 0; if (!seen[k] && at && at >= st.since && now() - at > 3000) gone[k] = true; });
+  return { seen, gone };
+}
+/** the opener of the phase (rules.opener): one character, picked once per phase by the leader and broadcast (swarm.epic opener) */
+function epicGuideOpener(t, st, rules) {
+  const O = rules && rules.opener; if (!O) return '';
+  const key = `${st.phase}@${st.since}`;
+  if (EPICG.opener[key] === undefined) { EPICG.opener[key] = epicOpenerPick(epicGuideMembers(), O, epicData()); if (EPICG.opener[key]) epicEvent(`opener: ${EPICG.opener[key]} (${O.who || O})`); }
+  return EPICG.opener[key];
+}
+// the opener's window: one hit on the target (the boss, or a named monster), then: 'die' = report when dead or after 12 s, 'return' = drop
+// the target after 2.5 s (the formation brings me back) and report
+setInterval(() => {
+  try {
+    const r = epicRx(); if (!r || !r.rules || r.done || !r.rules.opener || r.opener !== Me.Name || !IsCharacterReady()) return;
+    const O = typeof r.rules.opener === 'object' ? r.rules.opener : { who: r.rules.opener }, key = `${r.phase}@${r.since}`;
+    const D = EPICG.openDone[key] || (EPICG.openDone[key] = { at: 0, flagged: false });
+    if (D.flagged) return;
+    if (!D.at) {
+      if (Me.IsDead) return;
+      let tgt = 0;
+      if (!O.target || O.target === 'boss') tgt = num(r.bossObj);
+      else { try { const m = findMobByName(String(O.target), 3500); if (m && !m.IsDead) tgt = num(m.objId); } catch (e) { } }
+      if (!tgt) return;
+      D.at = now(); followHold(15000);
+      try { Send.Action(tgt); setTimeout(() => { try { Send.Attack(tgt); } catch (e) { } }, 350); } catch (e) { }
+      epicEvent(`${Me.Name} opens on ${O.target || 'the boss'}`); SayToParty(`[epic] ${Me.Name}: opening on ${O.target || 'the boss'}`);
+      return;
+    }
+    if (Me.IsDead || now() - D.at > (O.then === 'return' ? 2500 : 12000)) {
+      D.flagged = true;
+      if (O.then === 'return' && !Me.IsDead) { try { Send.RequestTargetCancel(0); } catch (e) { } }
+      epicFlag('opened');
+    }
+  } catch (e) { }
+}, 600);
+/** counters: a boss cast from the tactic (Freya's Eternal Blizzard) -> the picked characters use the item / skill at once */
+function epicCounterCast(objId, targetId, skillId) {
+  const r = epicRx(); if (!r || !r.key || r.done || Me.IsDead) return;
+  const t = epicTacOf(r); if (!t || !Array.isArray(t.counters) || !t.counters.length) return;
+  let caster = ''; try { const m = mobById(objId); caster = m ? String(m.Name || '') : ''; } catch (e) { }
+  if (!caster) return;
+  epicCounterFor(t, { caster, skillId: num(skillId) }, Me.Name, epicGuideMembers(), epicData()).forEach(a => {
+    const k = `${a.id}@${Math.floor(now() / 4000)}`; if (EPICG.counter[k]) return; EPICG.counter[k] = 1;
+    setTimeout(() => {
+      try {
+        if (a.stopFirst) { try { stopCombatG(); } catch (e) { } try { Send.StopMove(); } catch (e) { } }
+        if (num(a.use.item)) { UseItem(num(a.use.item)); setTimeout(() => { try { UseItem(num(a.use.item)); } catch (e) { } }, 900); }
+        else if (num(a.use.skill) && hiveSkillsOn()) Send.RequestMagicSkillUse(num(a.use.skill));   // HIVESW-2026-10-15: items still, skills only with Hive skills ON
+        epicEvent(`${Me.Name}: ${a.id}${a.say ? ' — ' + a.say : ''}`);
+      } catch (e) { logError('epic counter', e); }
+    }, 120 + a.rank * 700);
+  });
+}
 
 // ===== LEVEL TO + LOOT TO THE CLAN LEADER (user 2026-10-12) ===========================================================================
 // LEVEL TO ("it should be possible to select a level you want to level to, like level 57, then go back to Giran and wait there"):
@@ -22752,6 +23095,7 @@ function epicPreLive() { return isLeader() && epicCtl.mission && !epicCtl.on && 
  * (stopped / could not get there: the caller just returns; the team stays where it is).
  */
 async function epicMission(b, t, runId) {
+  if (t && t.fightName && String(t.fightName) !== String(b.name)) b = Object.assign({}, b, { name: String(t.fightName), epicFrom: b.name });   // EPIC GUIDES: Frintezza -> Scarlet van Halisha
   Object.assign(epicCtl, { mission: true, on: false, key: String(t.id), boss: b.name, bossDb: b, t, st: null, flags: {}, seenMin: {}, focus: 0, bossLast: null, result: '', startedAt: now(), events: [] });
   try {
     epicEvent(`${t.name}: the L2Toggle guide tactic (${(t.phases || []).map(p => p.label).join(' -> ')})`);
@@ -22858,6 +23202,7 @@ function epicTick() {
   if (raidCtl.aggroAt && raidCtl.aggroAt >= st.since) epicCtl.flags.tankAggro = raidCtl.aggroAt;
   // EXACT PLACES (2026-10-11): who is not on their place in this phase -> next[].when.inPlace / outOfPlace
   const oop = epicOutOfPlace(t, st.phase, epicMembersPos(), epicData(), D.formationTol, Object.assign({}, live, { hold }));
+  const EGS = epicGuideSeen(t, st);
   const ch = epicPhaseStep(t, st, { now: now(), flags: epicCtl.flags, minions: mins.length, wave, bossHp: live.boss ? live.boss.hp : null, bossSeen: !!live.boss, inPlace: !oop.length, seen: typeof EGS !== 'undefined' && EGS ? EGS.seen : null, gone: typeof EGS !== 'undefined' && EGS ? EGS.gone : null });
   if (ch.changed) {
     const Pn = epicPhaseOf(t, ch.to) || {};
@@ -22872,6 +23217,7 @@ function epicTick() {
   const pts = {}; Object.keys(Object.assign({ hold: 1, pull: 1, larva: 1, boss: 1, nest: 1, nestEntrance: 1 }, t.points || {})).filter(k => !/Note$|^stage$|^search$/.test(k)).forEach(k => { const p = pt(k); if (p) pts[k] = { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z || 0) }; });
   const msg = { key: String(t.id), boss: epicCtl.boss, phase: st.phase, label: (epicPhaseOf(t, st.phase) || {}).label || st.phase, since: st.since, rules, anchor: anc ? { x: Math.round(anc.x), y: Math.round(anc.y), z: Math.round(anc.z || Me.Z) } : null,
     enemy: enemy ? { x: Math.round(enemy.x), y: Math.round(enemy.y) } : null, tank: epicCtl.tank, pts, bossObj: live.boss ? live.boss.id : 0, larvaObj: live.larva ? live.larva.id : 0 };
+  try { msg.opener = epicGuideOpener(t, st, rules); } catch (e) { }   // EPIC GUIDES: who opens in this phase
   epicCtl.rx = Object.assign({}, msg, { at: now() });                 // my own windows' gates read the same thing
   if (ch.changed || now() - epicCtl.sent > 1500) { epicCtl.sent = now(); try { App.emit('swarm.epic', msg); } catch (e) { } }
   epicLiveWrite(st.phase);
@@ -54613,6 +54959,7 @@ globalThis.OnMagicSkillUse = (objId, targetId, skillId) => {
       }
     }
   } catch (e) { }
+  try { epicCounterCast(objId, targetId, skillId); } catch (e) { }   // EPIC GUIDES: counters (Freya -> Frozen Core)
   try { if ((state.mode === 'raid' || kamaLive.on) && isLeader()) raidAct(objId, targetId, 'cast', num(skillId)); } catch (e) { }
   try { if (raidLive.bossObj && num(objId) === raidLive.bossObj && isLeader()) { raidLive.bossCasts.push({ t: new Date().toTimeString().slice(0, 8), skill: num(skillId), target: num(targetId), at: now() }); if (raidLive.bossCasts.length > 25) raidLive.bossCasts.shift(); if (num(targetId)) raidLive.bossTarget = { id: num(targetId), at: now() }; } } catch (e) { }
   try { if (num(objId) === num(Me.objId)) myBossDebuff(targetId, skillId); } catch (e) { }

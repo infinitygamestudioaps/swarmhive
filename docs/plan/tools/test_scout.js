@@ -11,9 +11,12 @@ const src = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8').
 // Scripts/data/epic_tactics.json is OWNER ONLY (not in the public package): without it the boss-tactic checks (Core / Orfen / Queen Ant) skip,
 // the generic scout checks still run (TEST_NO_EPIC=1 simulates the public package)
 const EPIC_FILE = path.join(ROOT, 'Scripts', 'data', 'epic_tactics.json');
-const HAVE_EPIC = !process.env.TEST_NO_EPIC && fs.existsSync(EPIC_FILE);
+const HAVE_FILE = !process.env.TEST_NO_EPIC && fs.existsSync(EPIC_FILE);
 // without the file: no bosses, but the role kinds the scout pick needs (same regexes as epic_tactics.json roleKinds)
-const J = HAVE_EPIC ? JSON.parse(fs.readFileSync(EPIC_FILE, 'utf8')) : { version: 1, bosses: {}, roleKinds: { tank: '^(sk|tank)$', healer: 'healer|bishop|shilliensaint', caster: '^(necromancer|nuker|mage|wizard|summoner)$', buffer: '^(doomcryer|warcryer|buffer|meleebuffer)$', melee: '^(destroyer|doombringer|inspector|dagger|melee|archer|spoiler|crafter|gladiator|warlord)$' } };
+const J = HAVE_FILE ? JSON.parse(fs.readFileSync(EPIC_FILE, 'utf8').replace(/^\uFEFF/, '')) : { version: 1, bosses: {}, roleKinds: { tank: '^(sk|tank)$', healer: 'healer|bishop|shilliensaint', caster: '^(necromancer|nuker|mage|wizard|summoner)$', buffer: '^(doomcryer|warcryer|buffer|meleebuffer)$', melee: '^(destroyer|doombringer|inspector|dagger|melee|archer|spoiler|crafter|gladiator|warlord)$' } };
+// EPICPUBLIC-2026-12-11: the public package ships epic_tactics.json with only the public (Zaken) guides -> the Core / Orfen / Queen Ant
+// checks need those three bosses in the file, not just the file
+const HAVE_EPIC = HAVE_FILE && ['Core', 'Orfen', 'Queen Ant'].every(nm => Object.values(J.bosses || {}).some(b => b && String(b.name) === nm));
 if (!HAVE_EPIC) console.log('skip: boss tactic checks (Core / Orfen / Queen Ant) need Scripts/data/epic_tactics.json (dev install only)');
 const RB = JSON.parse(fs.readFileSync(path.join(ROOT, 'Scripts', 'data', 'raidbosses_h5.json'), 'utf8')).bosses;
 let fails = 0, n = 0;

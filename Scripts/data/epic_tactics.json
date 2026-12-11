@@ -1,0 +1,1303 @@
+{
+  "_readme": [
+    "EPIC BOSS TACTICS (user 2026-10-10): the L2Toggle community guides for Core, Queen Ant and Orfen as data. swarm.js reads this file live (re-read when it changes) when a raid mission targets one of these bosses (!mission raid Core) and runs the boss's tactic instead of the generic raid routine. The dashboard boss page shows it as the 'Guide' box (Dashboard/raidspage.js carries a generated copy: node docs/plan/tools/epic_sync.js after every edit; --check in the tests).",
+    "Guide texts: docs/plan/epic_guides.md. Code: swarm.js EPIC-PURE (pure, tested by docs/plan/tools/test_epic_tactics.js) + EPIC HOST blocks. Scout: !scout <boss> [character] (SCOUT host block) uses bosses.<id>.scout (lookout / dwellMs / viewRange / lookDist).",
+    "level: live (seen in the game) > user > datapack > guide. requirements.<key>.hard: true = the leader refuses the raid when it fails, false = ADVICE (amber on the Guide box, said once in party chat). User 2026-10-10: 'Please allow the team that we want' — the party composition is advice; hard are only what the server enforces: clients (max per IP in the zone), levelCap (a known zone cap), curse (the raid curse).",
+    "phases: the fight runs through them in order; each phase has rules (what the bots do) and next[] (when to go on: every key of 'when' must hold; 'any' = one of a list). Keys: after (ms in this phase), flag (pulled | tankAt | bossTeleported | bossSeen | tankAggro | bossNearAnchor | bossFound), minionsAtMost, minionsAtLeast, waveAtLeast, bossHpBelow, bossHpAbove.",
+    "rules: tank hold|pull|rush|lure|goto|boss|minions · team stay|follow|goto · focus none|minions|minions-then-boss|boss|larva|boss-larva · bossOffLimits · tankSpam (single aggro on minions) · areaAggro hold|free|now · ud hold|free|afterArea · aoeMinMobs · anchor hold|pull|larva|boss|nestEntrance|tank · formation {caster, healer, melee} = distance BEHIND the tank (or the anchor when the team stays), away from the enemy.",
+    "enabledInRaidhunt: false = raidhunt never picks these (EPIC_BOSS_RE); a manual 'Raid it' / !mission raid <boss> still runs the tactic.",
+    "EPIC GUIDES 2026-10-12 (owner): Zaken night (29022) + day difficult (29181), Baium, Valakas, Antharas, Frintezza (fight = Scarlet van Halisha), Freya, Tiat from the L2Toggle guides (topics 478-486), verified against the L2J H5 datapack. Values carry their source: GUIDE / DATAPACK / SERVER / INFERRED. New keys: fightName (the monster the fight follows), notFinalIds (npc ids whose death does NOT end the fight: Freya stage 1, Scarlet form 1), lostMs, counters (react to a boss cast, e.g. Freya -> Frozen Core), instance, requirements.items / commandChannel / noble, phase rule opener, conditions mobSeen / mobGone, route steps dialog / need / wait / probe. Those need the EPIC-GUIDES patch of swarm.js (scratchpad patch_epicguides.js); without it the bots skip the new steps. raidhunt: false on every new boss (enabledInRaidhunt stays false)."
+  ],
+  "version": 1,
+  "enabledInRaidhunt": false,
+  "roleKinds": {
+    "tank": "^(sk|tank)$",
+    "healer": "healer|bishop|shilliensaint",
+    "caster": "^(necromancer|nuker|mage|wizard|summoner)$",
+    "buffer": "^(doomcryer|warcryer|buffer|meleebuffer)$",
+    "melee": "^(destroyer|doombringer|inspector|dagger|melee|archer|spoiler|crafter|gladiator|warlord)$"
+  },
+  "server": {
+    "maxClientsPerIp": 10,
+    "oneIp": true,
+    "note": "All our accounts share ONE IP: never more than 10 of our characters inside a 'max 10 clients per IP' zone = one party at a time. Characters above a zone's level cap are ported out. No transformations in these zones."
+  },
+  "defaults": {
+    "udEmergencyHp": 15,
+    "staleMs": 6000,
+    "searchRange": 6000,
+    "fightRadius": 2500,
+    "waveRadius": 1100,
+    "pullTimeoutMs": 30000,
+    "lostMs": 90000,
+    "formationTol": 120
+  },
+  "bosses": {
+    "29022": {
+      "id": 29022,
+      "name": "Zaken",
+      "source": {
+        "url": "https://community.lineage2toggle.com/index.php?/topic/486-how-to-zaken-guide-level-61-night-time/",
+        "title": "How To: Zaken Guide (Level 61 - Night time)",
+        "author": "Arthose",
+        "posted": "2022-08-25",
+        "fetched": "2026-10-12",
+        "replies": 0,
+        "read": "full post text (the page's JSON-LD copy; WebFetch only returned summaries); 8 images (maps / screenshots) not machine-readable; no replies, one page, no login needed",
+        "quirk": "GUIDE text says \"choose Daytime - Difficult\" on the night page (copied from the level-85 guide); the night link is \"Challenge Nighttime Zaken.\""
+      },
+      "level": {
+        "user": null,
+        "guide": 60,
+        "datapack": 60,
+        "server": "55-65",
+        "note": "GUIDE 60; DATAPACK npcs_h5 29022 = 60; SERVER (topic 3605): night Zaken 55-65, 18+ characters, reset Wed 06:30"
+      },
+      "aggressive": true,
+      "danger": "medium — GUIDE: \"pretty easy as long as you keep the hate on the tank\"; without it he tears through mages and healers, and he teleports people or himself to another floor.",
+      "summary": "Look in the MIDDLE room of floor 1, 2, 3 (L2Toggle spawns him only there); the tank holds Zaken, mages AoE the many weak minions, healers mana-burn him so he cannot teleport.",
+      "minions": [
+        {
+          "id": 29023,
+          "name": "Doll Blader",
+          "level": 58
+        },
+        {
+          "id": 29024,
+          "name": "Veil Master",
+          "level": 59
+        },
+        {
+          "id": 29026,
+          "name": "Pirate Zombie Captain",
+          "level": 60
+        },
+        {
+          "id": 29027,
+          "name": "Pirate Zombie",
+          "level": 57
+        }
+      ],
+      "minionNote": "GUIDE: \"a ton of minions, while weak, there are a lot of them\", level 57-60. DATAPACK: Doll Blader 58, Veil Master 59, Pirate Zombie Captain 60, Pirate Zombie 57 (the day-60 Zaken instance ids). INFERRED: the night version uses the same minions (this datapack has no night-Zaken script).",
+      "zone": {
+        "name": "Zaken's cavern (pirate ship, Devil's Isle) — nighttime instance",
+        "center": [
+          55265,
+          219095,
+          -3226
+        ],
+        "radius": 3200,
+        "z": [
+          -3700,
+          -2700
+        ],
+        "maxClientsPerIp": 72,
+        "maxClientsSource": "INFERRED from GUIDE \"Max Clients per IP: 8 parties ... You need 18 chars minimum\": no practical per-IP cap (8 x 9 = 72)",
+        "levelCap": 65,
+        "levelCapSource": "SERVER (topic 3605): night Zaken 55-65 — read as the entry window; UNVERIFIED live, so only advice (requirements.levelCap.hard false)",
+        "instance": true
+      },
+      "requirements": {
+        "minMembers": {
+          "value": 18,
+          "hard": false,
+          "guide": "\"You need 18 chars minimum\" (SERVER: night Zaken 18+); DATAPACK Pathfinder text: \"union of at least 8 parties\""
+        },
+        "minLevelOverBoss": {
+          "value": -5,
+          "hard": false,
+          "note": "SERVER window 55-65 (boss 60 - 5 = 55)"
+        },
+        "suggestedOverBoss": {
+          "value": 1,
+          "hard": false,
+          "guide": "suggested level 61"
+        },
+        "tank": {
+          "value": 1,
+          "hard": false,
+          "guide": "Tank"
+        },
+        "healers": {
+          "value": 1,
+          "hard": false,
+          "guide": "Bishop"
+        },
+        "casters": {
+          "value": 0,
+          "hard": false,
+          "recommended": 4,
+          "guide": "\"preferably something with AOE skills or polearm\" — \"Mages do a better job AOEing than fighters do with polearms\""
+        },
+        "meleeUseless": false,
+        "gear": "A-grade weapons & armour (GUIDE)",
+        "dealers": {
+          "value": 6,
+          "hard": false,
+          "guide": "INFERRED: 18 characters minus tank and healers; melee with polearms count"
+        },
+        "commandChannel": {
+          "value": true,
+          "hard": false,
+          "guide": "\"If entering with multiple parties make a command channel\" — the bots cannot form one yet"
+        },
+        "clients": {
+          "hard": false,
+          "note": "GUIDE: no practical per-IP limit (cap 72 = 8 parties)"
+        },
+        "levelCap": {
+          "hard": false,
+          "note": "SERVER window 55-65, not verified live: advice only"
+        },
+        "curse": {
+          "hard": true,
+          "note": "L2J H5 (L2Character / L2Attackable): a player more than 8 levels above a raid or grand boss gets the Raid Curse (paralysis / silence) when he hits it — every swing is wasted; the user saw it on L2Toggle (2026-10-05). Switch to false only if the server has it off."
+        },
+        "melee": {
+          "hard": false
+        }
+      },
+      "route": {
+        "text": "GUIDE: Giran -> Giran Harbor (regular port), talk to Somulitan and go to the pirate ship, talk to the Pathfinder Worker. Floor 1: out of the first room, right, check the middle room; not there -> up the ramp to floor 2, right in the first room, middle room; floor 3 the same. \"/target Zaken\" works.",
+        "steps": [
+          {
+            "do": "npctrip",
+            "query": "32713",
+            "say": "Giran Harbor, the pirate ship, the Pathfinder Worker",
+            "src": "GUIDE route; DATAPACK Pathfinder Worker 32713 at 52106,219171,-3224 (Somulitan is not in our spawn list)"
+          },
+          {
+            "do": "dialog",
+            "npc": {
+              "id": 32713,
+              "name": "Pathfinder Worker",
+              "x": 52106,
+              "y": 219171,
+              "z": -3224
+            },
+            "links": [
+              "Ask how to fight Nighttime Zaken.",
+              "Challenge Nighttime Zaken."
+            ],
+            "who": "leader",
+            "teleport": true,
+            "say": "Pathfinder Worker: Nighttime Zaken",
+            "src": "DATAPACK html 32713.htm + 32713-1.htm; UNVERIFIED live (in the L2J datapack the night link only opens a quest list)"
+          },
+          {
+            "do": "search",
+            "say": "the MIDDLE room of floor 1, then 2, then 3",
+            "src": "GUIDE (L2Toggle: middle room only) + DATAPACK room centres"
+          }
+        ]
+      },
+      "points": {
+        "search": [
+          [
+            55265,
+            219095,
+            -3498
+          ],
+          [
+            55265,
+            219095,
+            -3226
+          ],
+          [
+            55265,
+            219095,
+            -2954
+          ]
+        ],
+        "searchNote": "DATAPACK CavernOfThePirateCaptain ROOM_DATA rooms 3 / 8 / 13 = the middle rooms of floors 1-3; GUIDE: on L2Toggle Zaken spawns only there. INFERRED: the night instance uses the same cavern.",
+        "entry": [
+          52684,
+          219989,
+          -3496
+        ],
+        "entryNote": "DATAPACK ENTER_LOC (one of three landings)",
+        "stage": {
+          "of": "boss",
+          "dist": 900,
+          "from": "arrival"
+        }
+      },
+      "setup": [
+        "Keep the hate on the tank: Zaken tears through mages and healers otherwise (GUIDE).",
+        "Healers: Mana Burn on Zaken so he cannot teleport you or himself to another floor (GUIDE).",
+        "Mages AoE the minions; polearm fighters also work, but worse (GUIDE)."
+      ],
+      "formation": {
+        "caster": 300,
+        "healer": 550,
+        "melee": 80,
+        "note": "INFERRED: standard spacing; the guide gives none"
+      },
+      "phases": [
+        {
+          "id": "stage",
+          "label": "Ready near Zaken",
+          "say": "everyone together near the middle room — the tank goes first",
+          "rules": {
+            "tank": "hold",
+            "team": "stay",
+            "anchor": "hold",
+            "focus": "none",
+            "bossOffLimits": true,
+            "tankSpam": false,
+            "areaAggro": "hold",
+            "ud": "hold"
+          },
+          "next": [
+            {
+              "when": {
+                "after": 3000
+              },
+              "to": "fight"
+            }
+          ]
+        },
+        {
+          "id": "fight",
+          "label": "Tank holds Zaken, mages AoE the minions",
+          "say": "tank on Zaken, mages AoE the minions, healers mana-burn Zaken",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "minions-then-boss",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossTeleported"
+              },
+              "to": "lost"
+            }
+          ]
+        },
+        {
+          "id": "lost",
+          "label": "Zaken teleported — regroup",
+          "say": "Zaken teleported: everyone stays together and kills what is here until he is back in sight",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "minions",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossSeen",
+                "after": 2000
+              },
+              "to": "fight"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "GUIDE: \"If that happens it's SUPER annoying\" — a floor teleport (his or yours) means searching again; the bots only regroup and wait until he is in sight.",
+        "Reward (GUIDE): C/B-grade items and a 100 % chance at a normal Zaken Earring.",
+        "SERVER: night Zaken resets Wednesday 06:30."
+      ],
+      "scout": {
+        "note": "instance: every group gets its own Zaken, nothing to scout"
+      },
+      "fightName": "Zaken",
+      "lostMs": 300000,
+      "skills": {
+        "healer": {
+          "cast": [
+            {
+              "skill": "Mana Burn",
+              "target": "boss",
+              "when": "repeat",
+              "everyMs": 15000,
+              "mpAbove": 30,
+              "src": "GUIDE: \"Your healers should use mana burn to keep him from teleporting\" (cast by name: only if the healer knows it)"
+            }
+          ]
+        }
+      },
+      "instance": {
+        "players": [
+          18,
+          null
+        ],
+        "level": [
+          55,
+          65
+        ],
+        "reentry": "Wed 06:30 (SERVER)",
+        "src": "SERVER + GUIDE; the L2J datapack has no night instance"
+      },
+      "raidhunt": false,
+      "added": {
+        "at": "2026-10-12",
+        "by": "claude (L2Toggle guides 478-486 + L2J H5 datapack); owner-only epic section",
+        "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
+      },
+      "public": true
+    },
+    "29176": {
+      "id": 29176,
+      "name": "Zaken",
+      "source": {
+        "url": "https://github.com/Shagooh/l2j-server-datapack",
+        "title": "L2J H5 datapack: CavernOfThePirateCaptain.java (enter60) + CavernOfThePirateCaptainWorldDay60.xml + npc_dialogs 32713-2",
+        "fetched": "2026-12-11",
+        "read": "DATAPACK only (no L2Toggle guide for the easy day Zaken); same instance script as day 83 (29181): candles, floors and route copied from it",
+        "asked": "LuckyStrikz 2026-12-05/12-07 (Discord #34), owner 2026-12-11 \"Build these\""
+      },
+      "level": {
+        "user": null,
+        "guide": null,
+        "datapack": 60,
+        "server": null,
+        "note": "DATAPACK npcs_h5 29176 = 60, hp 90,457; enter level >= 55 (MIN_LV_60); SERVER: not listed in topic 3605 - verify live that L2Toggle offers it"
+      },
+      "aggressive": true,
+      "danger": {
+        "0": "l",
+        "1": "o",
+        "2": "w",
+        "3": " ",
+        "4": "f",
+        "5": "o",
+        "6": "r",
+        "7": " ",
+        "8": "g",
+        "9": "e",
+        "10": "a",
+        "11": "r",
+        "12": "e",
+        "13": "d",
+        "14": " ",
+        "15": "t",
+        "16": "e",
+        "17": "a",
+        "18": "m",
+        "19": "s",
+        "20": " ",
+        "21": "—",
+        "22": " ",
+        "23": "G",
+        "24": "U",
+        "25": "I",
+        "26": "D",
+        "27": "E",
+        "28": ":",
+        "29": " ",
+        "30": "\"",
+        "31": "a",
+        "32": " ",
+        "33": "w",
+        "34": "a",
+        "35": "l",
+        "36": "k",
+        "37": " ",
+        "38": "i",
+        "39": "n",
+        "40": " ",
+        "41": "t",
+        "42": "h",
+        "43": "e",
+        "44": " ",
+        "45": "p",
+        "46": "a",
+        "47": "r",
+        "48": "k",
+        "49": " ",
+        "50": "u",
+        "51": "n",
+        "52": "l",
+        "53": "e",
+        "54": "s",
+        "55": "s",
+        "56": " ",
+        "57": "y",
+        "58": "o",
+        "59": "u",
+        "60": " ",
+        "61": "a",
+        "62": "r",
+        "63": "e",
+        "64": " ",
+        "65": "e",
+        "66": "x",
+        "67": "t",
+        "68": "r",
+        "69": "e",
+        "70": "m",
+        "71": "e",
+        "72": "l",
+        "73": "y",
+        "74": " ",
+        "75": "u",
+        "76": "n",
+        "77": "d",
+        "78": "e",
+        "79": "r",
+        "80": " ",
+        "81": "g",
+        "82": "e",
+        "83": "a",
+        "84": "r",
+        "85": "e",
+        "86": "d",
+        "87": "\"",
+        "88": ";",
+        "89": " ",
+        "90": "6",
+        "91": "0",
+        "92": "-",
+        "93": "m",
+        "94": "i",
+        "95": "n",
+        "96": "u",
+        "97": "t",
+        "98": "e",
+        "99": " ",
+        "100": "i",
+        "101": "n",
+        "102": "s",
+        "103": "t",
+        "104": "a",
+        "105": "n",
+        "106": "c",
+        "107": "e",
+        "108": " ",
+        "109": "t",
+        "110": "i",
+        "111": "m",
+        "112": "e",
+        "113": "r",
+        "114": ".",
+        "note": "boss level 60 (hp 90k): far below day 83; minions of the day instance (INFERRED from the shared script)"
+      },
+      "summary": "Daytime Zaken (easy, level 60): party or command channel of 9-27, everyone level 55+. Giran Harbor -> Somulitan -> the pirate ship -> Pathfinder Worker -> \"Challenge Daytime Zaken.\" 60-minute timer. ENTERING REMOVES EVERY BUFF: rebuff inside before the candles. Candles as day 83: per floor the middle-room candle, blue -> light the other 3, red -> next floor; Zaken shows after 4 blue candles.",
+      "minions": [
+        {
+          "id": 29182,
+          "name": "Doll Blader",
+          "level": 81
+        },
+        {
+          "id": 29183,
+          "name": "Veil Master",
+          "level": 82
+        },
+        {
+          "id": 29184,
+          "name": "Pirate Zombie Captain",
+          "level": 83
+        },
+        {
+          "id": 29185,
+          "name": "Pirate Zombie",
+          "level": 81
+        }
+      ],
+      "minionNote": "GUIDE: \"minions that are basically just regular mobs\", level \"83?\". DATAPACK: Doll Blader 81, Veil Master 82, Pirate Zombie Captain 83, Pirate Zombie 81; a RED candle spawns one of each in that room and sends them at the one who lit it; Zaken wakes with 3 more.",
+      "zone": {
+        "name": "Zaken's cavern (pirate ship, Devil's Isle) — daytime difficult instance",
+        "center": [
+          55265,
+          219095,
+          -3226
+        ],
+        "radius": 3200,
+        "z": [
+          -3700,
+          -2700
+        ],
+        "maxClientsPerIp": 27,
+        "maxClientsSource": "GUIDE \"Max Clients per IP: No Limit\"; DATAPACK PLAYERS_83_MAX 27 used as the cap",
+        "levelCap": null,
+        "levelCapSource": "DATAPACK: entry needs level >= 78 (MIN_LV_83); no upper cap below 85",
+        "instance": true
+      },
+      "requirements": {
+        "minMembers": {
+          "value": 9,
+          "hard": false,
+          "guide": "SERVER: raid instances need at least 9 characters; DATAPACK 9-27 (party or command channel, the leader enters, everyone within 1000 of him)"
+        },
+        "minLevelOverBoss": {
+          "value": -5,
+          "hard": false,
+          "note": "DATAPACK: every member level >= 55 (boss 60 - 5)"
+        },
+        "suggestedOverBoss": {
+          "value": 0,
+          "hard": false,
+          "note": "INFERRED: level 60+"
+        },
+        "tank": {
+          "value": 1,
+          "hard": false,
+          "guide": "Tank"
+        },
+        "healers": {
+          "value": 1,
+          "hard": false,
+          "guide": "Bishop"
+        },
+        "casters": {
+          "value": 0,
+          "hard": false,
+          "recommended": 2,
+          "guide": "\"Anything else you want\""
+        },
+        "meleeUseless": false,
+        "gear": "B / A grade (INFERRED: the boss is level 60)",
+        "dealers": {
+          "value": 5,
+          "hard": false,
+          "guide": "INFERRED: 9 characters minus tank, healers"
+        },
+        "clients": {
+          "hard": false,
+          "note": "GUIDE: no per-IP limit (cap 27 = the instance maximum)"
+        },
+        "levelCap": {
+          "hard": false,
+          "note": "no level cap known for this zone"
+        },
+        "curse": {
+          "hard": true,
+          "note": "L2J H5 (L2Character / L2Attackable): a player more than 8 levels above a raid or grand boss gets the Raid Curse (paralysis / silence) when he hits it — every swing is wasted; the user saw it on L2Toggle (2026-10-05). Switch to false only if the server has it off."
+        },
+        "melee": {
+          "hard": false
+        }
+      },
+      "route": {
+        "text": "DATAPACK: Giran -> Giran Harbor (regular port), Somulitan -> the pirate ship, Pathfinder Worker -> \"Challenge Daytime Zaken.\" (enter60). Entering removes every buff: rebuff inside. Candles as day 83.",
+        "steps": [
+          {
+            "do": "npctrip",
+            "query": "32713",
+            "say": "Giran Harbor, the pirate ship, the Pathfinder Worker",
+            "src": "GUIDE route; DATAPACK Pathfinder Worker 32713 at 52106,219171,-3224"
+          },
+          {
+            "do": "dialog",
+            "npc": {
+              "id": 32713,
+              "name": "Pathfinder Worker",
+              "x": 52106,
+              "y": 219171,
+              "z": -3224
+            },
+            "links": [
+              "Ask how to fight Daytime Zaken.",
+              "Challenge Daytime Zaken."
+            ],
+            "who": "leader",
+            "teleport": true,
+            "say": "Pathfinder Worker: Daytime Zaken",
+            "src": "DATAPACK npc_dialogs 32713 (32713.htm \"Ask how to fight Daytime Zaken.\" -> 32713-2.htm \"Challenge Daytime Zaken.\") -> CavernOfThePirateCaptain enter60 (party leader; 9-27 members, level >= 55, all within 1000)"
+          },
+          {
+            "do": "rebuff",
+            "who": "all",
+            "say": "the instance removed every buff: board / buffers rebuff inside before the candles",
+            "src": "DATAPACK CavernOfThePirateCaptainWorldDay60.xml <removeBuffs type=\"ALL\"/>"
+          },
+          {
+            "do": "probe",
+            "npcId": 32705,
+            "floors": [
+              {
+                "name": "floor 1",
+                "probe": [
+                  54325,
+                  219095,
+                  -3498
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -3498
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -3498
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -3498
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -3498
+                ]
+              },
+              {
+                "name": "floor 2",
+                "probe": [
+                  54325,
+                  219095,
+                  -3226
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -3226
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -3226
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -3226
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -3226
+                ]
+              },
+              {
+                "name": "floor 3",
+                "probe": [
+                  54325,
+                  219095,
+                  -2954
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -2954
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -2954
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -2954
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -2954
+                ]
+              }
+            ],
+            "quietMs": 6000,
+            "say": "one candle per floor at the middle room: blue -> light the other 3, red -> next floor",
+            "src": "GUIDE candles (middle room only on L2Toggle); DATAPACK CANDLE_LOC 4/6/7/9 (+12 per floor), BURN_BLUE / BURN_RED / SHOW_ZAKEN after 4 blue candles; INFERRED: the probe candle is the west one (54325,219095) — the guide marks its candle on a map image only"
+          }
+        ]
+      },
+      "points": {
+        "search": [
+          [
+            55265,
+            219095,
+            -3498
+          ],
+          [
+            55265,
+            219095,
+            -3226
+          ],
+          [
+            55265,
+            219095,
+            -2954
+          ]
+        ],
+        "searchNote": "DATAPACK ROOM_DATA rooms 3 / 8 / 13 (the middle rooms); GUIDE: L2Toggle spawns him only there",
+        "entry": [
+          52684,
+          219989,
+          -3496
+        ],
+        "entryNote": "DATAPACK ENTER_LOC (one of three landings)",
+        "stage": {
+          "of": "boss",
+          "dist": 900,
+          "from": "arrival"
+        }
+      },
+      "setup": [
+        "Light only ONE candle per floor first: a red one sends 4 monsters at the one who lit it (DATAPACK).",
+        "Healers: Mana Burn on Zaken so he cannot teleport (GUIDE).",
+        "Fast kill = bonus: under 5 min 50 % Vorpal ring per character, under 10 min 30 % earring, under 15 min 25 % ring (DATAPACK)."
+      ],
+      "formation": {
+        "caster": 300,
+        "healer": 550,
+        "melee": 80,
+        "note": "INFERRED: standard spacing; the guide gives none"
+      },
+      "phases": [
+        {
+          "id": "stage",
+          "label": "Ready near Zaken",
+          "say": "Zaken wakes in the middle room — the tank goes first",
+          "rules": {
+            "tank": "hold",
+            "team": "stay",
+            "anchor": "hold",
+            "focus": "none",
+            "bossOffLimits": true,
+            "tankSpam": false,
+            "areaAggro": "hold",
+            "ud": "hold"
+          },
+          "next": [
+            {
+              "when": {
+                "after": 3000
+              },
+              "to": "fight"
+            }
+          ]
+        },
+        {
+          "id": "fight",
+          "label": "Tank holds Zaken, everyone on him",
+          "say": "tank on Zaken, damage on Zaken, minions when they pile up, healers mana-burn him",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "boss",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossTeleported"
+              },
+              "to": "lost"
+            }
+          ]
+        },
+        {
+          "id": "lost",
+          "label": "Zaken teleported — regroup",
+          "say": "Zaken teleported: stay together and kill what is here until he is back in sight",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "minions",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossSeen",
+                "after": 2000
+              },
+              "to": "fight"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "ZAKEN60-2026-12-11: built from the datapack only - verify live on L2Toggle: the Pathfinder Worker link text, the level window, the reset days, and whether the board buffs work inside.",
+        "Reward (GUIDE): S80 / S84 armour and jewels, Zaken Cloak, forgotten scrolls, 1/1000 Blessed Zaken Earring.",
+        "DATAPACK: the instance closes 5 min after the kill; reset Mon / Wed / Fri 06:30 (= SERVER)."
+      ],
+      "scout": {
+        "note": "instance: every group gets its own Zaken, nothing to scout"
+      },
+      "fightName": "Zaken",
+      "lostMs": 300000,
+      "skills": {
+        "healer": {
+          "cast": [
+            {
+              "skill": "Mana Burn",
+              "target": "boss",
+              "when": "repeat",
+              "everyMs": 15000,
+              "mpAbove": 30,
+              "src": "GUIDE: \"Your healers should use mana burn to keep him from teleporting\" (cast by name: only if the healer knows it)"
+            }
+          ]
+        }
+      },
+      "instance": {
+        "template": 133,
+        "players": [
+          9,
+          27
+        ],
+        "level": [
+          55,
+          null
+        ],
+        "timeLimitMin": 60,
+        "reentry": "Mon/Wed/Fri 06:30",
+        "exit": [
+          52212,
+          218998,
+          -3208
+        ],
+        "removeBuffs": true,
+        "src": "DATAPACK CavernOfThePirateCaptain.java (TEMPLATE_ID_60 133, PLAYERS_60 9-27, MIN_LV_60 55) + CavernOfThePirateCaptainWorldDay60.xml (60 min, reset Mon/Wed/Fri 06:30, removeBuffs ALL)"
+      },
+      "raidhunt": false,
+      "added": {
+        "at": "2026-12-11",
+        "by": "claude (L2J H5 datapack; cloned from 29181, day-60 values)",
+        "asked": "LuckyStrikz #34, owner \"Build these\"",
+        "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
+      },
+      "public": true
+    },
+    "29181": {
+      "id": 29181,
+      "name": "Zaken",
+      "source": {
+        "url": "https://community.lineage2toggle.com/index.php?/topic/483-how-to-zaken-guide-level-85-daytime-difficult/",
+        "title": "How To: Zaken Guide (Level 85, Daytime Difficult)",
+        "author": "Arthose",
+        "posted": "2022-08-25",
+        "fetched": "2026-10-12",
+        "replies": 0,
+        "read": "full post text (the page's JSON-LD copy; WebFetch only returned summaries); 8 images (maps / screenshots) not machine-readable; no replies, one page, no login needed"
+      },
+      "level": {
+        "user": null,
+        "guide": 85,
+        "datapack": 83,
+        "server": "78-85",
+        "note": "GUIDE 85; DATAPACK npcs_h5 29181 = 83 (the bots plan with 83 until they see him); SERVER (topic 3605): day Zaken 78-85, 9 characters, reset Mon/Wed/Fri 06:30"
+      },
+      "aggressive": true,
+      "danger": "low for geared teams — GUIDE: \"a walk in the park unless you are extremely under geared\"; 60-minute instance timer.",
+      "summary": "Candles: on each floor light ONE candle at the middle room; blue = Zaken is in the middle room -> light its other 3 candles and he wakes; red = minions come, go up a floor. Tank holds him, healers mana-burn him.",
+      "minions": [
+        {
+          "id": 29182,
+          "name": "Doll Blader",
+          "level": 81
+        },
+        {
+          "id": 29183,
+          "name": "Veil Master",
+          "level": 82
+        },
+        {
+          "id": 29184,
+          "name": "Pirate Zombie Captain",
+          "level": 83
+        },
+        {
+          "id": 29185,
+          "name": "Pirate Zombie",
+          "level": 81
+        }
+      ],
+      "minionNote": "GUIDE: \"minions that are basically just regular mobs\", level \"83?\". DATAPACK: Doll Blader 81, Veil Master 82, Pirate Zombie Captain 83, Pirate Zombie 81; a RED candle spawns one of each in that room and sends them at the one who lit it; Zaken wakes with 3 more.",
+      "zone": {
+        "name": "Zaken's cavern (pirate ship, Devil's Isle) — daytime difficult instance",
+        "center": [
+          55265,
+          219095,
+          -3226
+        ],
+        "radius": 3200,
+        "z": [
+          -3700,
+          -2700
+        ],
+        "maxClientsPerIp": 27,
+        "maxClientsSource": "GUIDE \"Max Clients per IP: No Limit\"; DATAPACK PLAYERS_83_MAX 27 used as the cap",
+        "levelCap": null,
+        "levelCapSource": "DATAPACK: entry needs level >= 78 (MIN_LV_83); no upper cap below 85",
+        "instance": true
+      },
+      "requirements": {
+        "minMembers": {
+          "value": 9,
+          "hard": false,
+          "guide": "SERVER: raid instances need at least 9 characters; DATAPACK 9-27 (party or command channel, the leader enters, everyone within 1000 of him)"
+        },
+        "minLevelOverBoss": {
+          "value": -5,
+          "hard": false,
+          "note": "DATAPACK: every member level >= 78 (boss 83 - 5)"
+        },
+        "suggestedOverBoss": {
+          "value": 1,
+          "hard": false,
+          "guide": "suggested level 84"
+        },
+        "tank": {
+          "value": 1,
+          "hard": false,
+          "guide": "Tank"
+        },
+        "healers": {
+          "value": 1,
+          "hard": false,
+          "guide": "Bishop"
+        },
+        "casters": {
+          "value": 0,
+          "hard": false,
+          "recommended": 2,
+          "guide": "\"Anything else you want\""
+        },
+        "meleeUseless": false,
+        "gear": "S-grade weapons & armour (GUIDE)",
+        "dealers": {
+          "value": 5,
+          "hard": false,
+          "guide": "INFERRED: 9 characters minus tank, healers"
+        },
+        "clients": {
+          "hard": false,
+          "note": "GUIDE: no per-IP limit (cap 27 = the instance maximum)"
+        },
+        "levelCap": {
+          "hard": false,
+          "note": "no level cap known for this zone"
+        },
+        "curse": {
+          "hard": true,
+          "note": "L2J H5 (L2Character / L2Attackable): a player more than 8 levels above a raid or grand boss gets the Raid Curse (paralysis / silence) when he hits it — every swing is wasted; the user saw it on L2Toggle (2026-10-05). Switch to false only if the server has it off."
+        },
+        "melee": {
+          "hard": false
+        }
+      },
+      "route": {
+        "text": "GUIDE: Giran -> Giran Harbor (regular port), Somulitan -> the pirate ship, Pathfinder Worker -> Daytime - Difficult. 60-minute timer; fast kills give Vorpal rings / earrings. Floor 1: first room, right, check the first candle: blue -> middle room, light the other 3; red -> up the ramp. Floors 2 and 3 the same.",
+        "steps": [
+          {
+            "do": "npctrip",
+            "query": "32713",
+            "say": "Giran Harbor, the pirate ship, the Pathfinder Worker",
+            "src": "GUIDE route; DATAPACK Pathfinder Worker 32713 at 52106,219171,-3224"
+          },
+          {
+            "do": "dialog",
+            "npc": {
+              "id": 32713,
+              "name": "Pathfinder Worker",
+              "x": 52106,
+              "y": 219171,
+              "z": -3224
+            },
+            "links": [
+              "Ask how to fight Daytime Zaken (Difficult).",
+              "Challenge Daytime Zaken (Difficult)."
+            ],
+            "who": "leader",
+            "teleport": true,
+            "say": "Pathfinder Worker: Daytime Zaken (Difficult)",
+            "src": "DATAPACK html 32713.htm + 32713-3.htm -> CavernOfThePirateCaptain enter83 (party leader; 9-27 members, level >= 78, all within 1000)"
+          },
+          {
+            "do": "probe",
+            "npcId": 32705,
+            "floors": [
+              {
+                "name": "floor 1",
+                "probe": [
+                  54325,
+                  219095,
+                  -3498
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -3498
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -3498
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -3498
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -3498
+                ]
+              },
+              {
+                "name": "floor 2",
+                "probe": [
+                  54325,
+                  219095,
+                  -3226
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -3226
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -3226
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -3226
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -3226
+                ]
+              },
+              {
+                "name": "floor 3",
+                "probe": [
+                  54325,
+                  219095,
+                  -2954
+                ],
+                "light": [
+                  [
+                    55257,
+                    220028,
+                    -2954
+                  ],
+                  [
+                    55257,
+                    218172,
+                    -2954
+                  ],
+                  [
+                    56195,
+                    219095,
+                    -2954
+                  ]
+                ],
+                "room": [
+                  55265,
+                  219095,
+                  -2954
+                ]
+              }
+            ],
+            "quietMs": 6000,
+            "say": "one candle per floor at the middle room: blue -> light the other 3, red -> next floor",
+            "src": "GUIDE candles (middle room only on L2Toggle); DATAPACK CANDLE_LOC 4/6/7/9 (+12 per floor), BURN_BLUE / BURN_RED / SHOW_ZAKEN after 4 blue candles; INFERRED: the probe candle is the west one (54325,219095) — the guide marks its candle on a map image only"
+          }
+        ]
+      },
+      "points": {
+        "search": [
+          [
+            55265,
+            219095,
+            -3498
+          ],
+          [
+            55265,
+            219095,
+            -3226
+          ],
+          [
+            55265,
+            219095,
+            -2954
+          ]
+        ],
+        "searchNote": "DATAPACK ROOM_DATA rooms 3 / 8 / 13 (the middle rooms); GUIDE: L2Toggle spawns him only there",
+        "entry": [
+          52684,
+          219989,
+          -3496
+        ],
+        "entryNote": "DATAPACK ENTER_LOC (one of three landings)",
+        "stage": {
+          "of": "boss",
+          "dist": 900,
+          "from": "arrival"
+        }
+      },
+      "setup": [
+        "Light only ONE candle per floor first: a red one sends 4 monsters at the one who lit it (DATAPACK).",
+        "Healers: Mana Burn on Zaken so he cannot teleport (GUIDE).",
+        "Fast kill = bonus: under 5 min 50 % Vorpal ring per character, under 10 min 30 % earring, under 15 min 25 % ring (DATAPACK)."
+      ],
+      "formation": {
+        "caster": 300,
+        "healer": 550,
+        "melee": 80,
+        "note": "INFERRED: standard spacing; the guide gives none"
+      },
+      "phases": [
+        {
+          "id": "stage",
+          "label": "Ready near Zaken",
+          "say": "Zaken wakes in the middle room — the tank goes first",
+          "rules": {
+            "tank": "hold",
+            "team": "stay",
+            "anchor": "hold",
+            "focus": "none",
+            "bossOffLimits": true,
+            "tankSpam": false,
+            "areaAggro": "hold",
+            "ud": "hold"
+          },
+          "next": [
+            {
+              "when": {
+                "after": 3000
+              },
+              "to": "fight"
+            }
+          ]
+        },
+        {
+          "id": "fight",
+          "label": "Tank holds Zaken, everyone on him",
+          "say": "tank on Zaken, damage on Zaken, minions when they pile up, healers mana-burn him",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "boss",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossTeleported"
+              },
+              "to": "lost"
+            }
+          ]
+        },
+        {
+          "id": "lost",
+          "label": "Zaken teleported — regroup",
+          "say": "Zaken teleported: stay together and kill what is here until he is back in sight",
+          "rules": {
+            "tank": "boss",
+            "team": "stay",
+            "anchor": "tank",
+            "focus": "minions",
+            "bossOffLimits": false,
+            "tankSpam": true,
+            "areaAggro": "free",
+            "ud": "free",
+            "aoeMinMobs": 3
+          },
+          "next": [
+            {
+              "when": {
+                "flag": "bossSeen",
+                "after": 2000
+              },
+              "to": "fight"
+            }
+          ]
+        }
+      ],
+      "notes": [
+        "Reward (GUIDE): S80 / S84 armour and jewels, Zaken Cloak, forgotten scrolls, 1/1000 Blessed Zaken Earring.",
+        "DATAPACK: the instance closes 5 min after the kill; reset Mon / Wed / Fri 06:30 (= SERVER)."
+      ],
+      "scout": {
+        "note": "instance: every group gets its own Zaken, nothing to scout"
+      },
+      "fightName": "Zaken",
+      "lostMs": 300000,
+      "skills": {
+        "healer": {
+          "cast": [
+            {
+              "skill": "Mana Burn",
+              "target": "boss",
+              "when": "repeat",
+              "everyMs": 15000,
+              "mpAbove": 30,
+              "src": "GUIDE: \"Your healers should use mana burn to keep him from teleporting\" (cast by name: only if the healer knows it)"
+            }
+          ]
+        }
+      },
+      "instance": {
+        "template": 135,
+        "players": [
+          9,
+          27
+        ],
+        "level": [
+          78,
+          85
+        ],
+        "timeLimitMin": 60,
+        "reentry": "Mon/Wed/Fri 06:30",
+        "exit": [
+          52212,
+          218998,
+          -3208
+        ],
+        "src": "DATAPACK CavernOfThePirateCaptain.java + CavernOfThePirateCaptainWorldDay83.xml"
+      },
+      "raidhunt": false,
+      "added": {
+        "at": "2026-10-12",
+        "by": "claude (L2Toggle guides 478-486 + L2J H5 datapack); owner-only epic section",
+        "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
+      },
+      "public": true
+    }
+  }
+}

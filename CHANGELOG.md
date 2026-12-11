@@ -2,6 +2,11 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.13 (2026-12-11)
+
+- v1.14.13: the Zaken boss guides for everyone (asked by LuckyStrikz)
+- Raids: Zaken boss guides are now included - Zaken (night), Day Zaken 60 and Day Zaken 83+ (asked by LuckyStrikz). Start one with "Raid it" on the Raids page or !mission raid Zaken. The Day Zaken 60 route is still checked on its first live run: please tell us how it goes.
+
 ## v1.14.12 (2026-12-11)
 
 - #swarmhive fixes since 1.14.11 (2026-12-04..12-11), thanks to Vykaax, Grigory and LuckyStrikz - a death now counts as a bug, the causes you reported come first
