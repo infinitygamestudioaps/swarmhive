@@ -7,7 +7,7 @@
   // NAVGROUPS-PURE-BEGIN
   const GROUPS = [
     { key: 'watch', label: 'Watch', tabs: ['overview', 'parties', 'logs', 'map', 'auto', 'dispatch', 'tp'] },
-    { key: 'hunt', label: 'Hunting', tabs: ['spots', 'zones', 'rooms', 'aoe', 'rotation', 'circuit', 'powerlevel', 'spoil', 'raids', 'kamaloka', 'quests', 'sevensigns', 'l2day'] },
+    { key: 'hunt', label: 'Hunting', tabs: ['spots', 'zones', 'rooms', 'aoe', 'rotation', 'circuit', 'powerlevel', 'spoil', 'raids', 'zaken', 'rift', 'kamaloka', 'quests', 'sevensigns', 'l2day'] },
     { key: 'combat', label: 'Combat', tabs: ['combat', 'classes', 'buffs', 'skillenchant', 'boost'] },
     { key: 'gear', label: 'Gear & items', tabs: ['gear', 'upgrade', 'enchanting', 'items', 'augments', 'loot', 'crafting', 'crystals', 'storage'] },
     { key: 'money', label: 'Money & trade', tabs: ['trade', 'adena', 'market', 'runner', 'crafter'] },

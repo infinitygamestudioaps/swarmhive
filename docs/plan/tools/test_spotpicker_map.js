@@ -39,6 +39,12 @@ function patchState(j) {
   if (!PORT) throw new Error('sandbox server did not start');
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'spm-edge-')), DBG = 9300 + Math.floor(Math.random() * 500);
   const br = cp.spawn(EDGE, ['--headless=new', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--no-first-run', '--no-default-browser-check', `--remote-debugging-port=${DBG}`, `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
+  const killProfile = () => {
+    try { cp.execSync('taskkill /PID ' + br.pid + ' /T /F', { stdio: 'ignore' }); } catch (e) { }
+    const psCmd = "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like ('*' + $env:SPM_PROF + '*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+    try { cp.execFileSync('powershell', ['-NoProfile', '-Command', psCmd], { stdio: 'ignore', timeout: 20000, env: Object.assign({}, process.env, { SPM_PROF: path.basename(prof) }) }); } catch (e) { }
+  };
+  process.on('exit', () => { killProfile(); });
   process.on('exit', () => { try { cp.execSync('taskkill /PID ' + br.pid + ' /T /F', { stdio: 'ignore' }); } catch (e) { } });   // BROWSERLEAK 2026-10-26: br.kill() left Chrome's child processes (60+ after one publish) - the whole tree goes on every exit
   let ws = null;
   for (let i = 0; i < 60 && !ws; i++) { await sleep(250); try { const l = await (await fetch(`http://127.0.0.1:${DBG}/json/list`)).json(); const p = l.find(x => x.type === 'page'); if (p) ws = p.webSocketDebuggerUrl; } catch (e) { } }
@@ -155,8 +161,11 @@ function patchState(j) {
   ok('Save my spot -> POST /api/zones { poly 4 {x,y} corners (the server format), team, levels }', ZP && ZP.body.name === 'Test spot spotmap' && ZP.body.poly.length === 4 && ZP.body.poly.every(p => isFinite(p.x) && isFinite(p.y)) && ZP.body.team === PARTY && ZP.body.levelMax >= ZP.body.levelMin, JSON.stringify(ZP && ZP.body).slice(0, 200));
   ok('the new zone is chosen (bar: Hunt here)', await waitFor(`/your own zone/.test(document.getElementById('spmBar').textContent)`, 5000));
   // ---- keep out inside the new zone (its own holes) ----
-  await click('[data-spmkeep]');
-  ok('Keep out: keep-out drawing on', await ev(`SpotMap._state.edit && SpotMap._state.edit.mode === 'keep'`));
+  // FLAKEFIX-2026-12-12 (failed 1 of 2 package runs): the bar re-renders right after the zone is chosen, so a click at once can hit the old
+  // button -> wait for the button, then click again (max 3) until the keep-out mode is on
+  let keepOn = false;
+  for (let i = 0; i < 3 && !keepOn; i++) { await waitFor(`!!document.querySelector('[data-spmkeep]')`, 3000); await click('[data-spmkeep]'); keepOn = await waitFor(`!!(SpotMap._state.edit && SpotMap._state.edit.mode === 'keep')`, 1500); }
+  ok('Keep out: keep-out drawing on', keepOn);
   for (const [dx, dy] of [[-800, -800], [800, -800], [0, 800]]) await clickGame(C[0] + dx, C[1] + dy);
   const n2 = posts.length; await click('[data-spmkeepsave]');
   const KP = await lastPost(/\/api\/zones/, n2);
@@ -232,6 +241,8 @@ function patchState(j) {
   ok('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   ok('the real party_spots.json / custom_zones.json were not touched', stamp() === live0);
   console.log(`\n${fails ? fails + ' FAILED' : 'all spot map checks passed'} — screenshots in ${OUT}`);
-  try { sock.close(); } catch (e) { } br.kill(); srv.kill();
+  // BROWSERLEAK2-2026-12-12 (7-8 Chrome processes left per run, 88 after a publish + reruns): br.kill() first orphaned the children, so the
+  // exit handler's taskkill /T found no tree -> kill every process of THIS test's profile folder, then the server
+  try { sock.close(); } catch (e) { } killProfile(); srv.kill();
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

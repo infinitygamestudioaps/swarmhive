@@ -11,13 +11,13 @@ t('epic guide 29176 (Daytime Zaken 60) exists', !!b);
 if (b) {
   t('level 60, instance template 133, 9-27 members, level >= 55, 60 min, Mon/Wed/Fri', b.level.datapack === 60 && b.instance.template === 133 && b.instance.players[0] === 9 && b.instance.players[1] === 27 && b.instance.level[0] === 55 && b.instance.timeLimitMin === 60 && /Mon\/Wed\/Fri/.test(b.instance.reentry), b.instance);
   const st = b.route.steps.map(s => s.do);
-  t('route: npctrip > dialog > rebuff > probe', st.join(' > ') === 'npctrip > dialog > rebuff > probe', st);
+  t('route: npctrip > dialog > rebuff > candles (ZAKENSEARCH 2026-12-12: the candle search replaced the middle-room probe)', st.join(' > ') === 'npctrip > dialog > rebuff > candles', st);
   const d = b.route.steps[1];
   t('the Pathfinder Worker link is the easy day one ("Challenge Daytime Zaken.", never the Difficult / Nighttime one)', d.npc.id === 32713 && d.links[d.links.length - 1] === 'Challenge Daytime Zaken.' && !d.links.some(x => /Difficult|Nighttime/.test(x)), d.links);
   t('never in the automatic raid hunt; marked "verify live"', b.raidhunt === false && /verify live/.test(JSON.stringify(b.notes)));
   t('the day-83 guide 29181 is unchanged (Difficult link)', /Challenge Daytime Zaken \(Difficult\)\./.test(JSON.stringify(J.bosses['29181'].route)));
 }
-t('epic route step kind "rebuff" known to the bots and the page', /kinds: \['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'\]/.test(S) && /kinds: \['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'\]/.test(PG));
-t('the route runner hands "rebuff" to the guide step', /s\.do === 'probe' \|\| s\.do === 'rebuff'\) \{   \/\/ ZAKEN60/.test(S));
+t('epic route step kind "rebuff" known to the bots and the page', /kinds: \['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'(, 'candles')?\]/.test(S) && /kinds: \['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'(, 'candles')?\]/.test(PG));
+t('the route runner hands "rebuff" to the guide step', /s\.do === 'probe' \|\| s\.do === 'rebuff'( \|\| s\.do === 'candles')?\) \{   \/\/ ZAKEN60/.test(S));
 t('rebuff = the Kamaloka team rebuff (every member buffs inside), never stops the run', /if \(s\.do === 'rebuff'\) \{[^]*?await teamStep\(runId, 'kamarebuff', 60000\);[^]*?return \{ ok: true \};\n  \}/.test(S));
 console.log(`\n${ok}/${ok + bad} ok`); process.exit(bad ? 1 : 0);

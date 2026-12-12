@@ -732,6 +732,8 @@ html:not(.cc-ready) .ccsheetbtn { display: none; }
       <button data-tab="logs"><img class="gi" src="/icons/L2UI_CT1/crop/Icon_DF_MenuWnd_Action.png" alt=""> What they do</button>
       <button data-tab="tp"><img class="gi" src="/icons/icon/etc_scroll_of_return_i00.png" alt=""> Teleports</button>
       <button data-tab="raids"><img class="gi" src="/icons/icon/accessory_raid_master_i00.png" alt=""> Raid bosses</button>
+      <button data-tab="zaken" title="Zaken run live: candles, rooms, team, what needs you (INSTPAGE-2026-12-12)"><img class="gi" src="/icons/icon/accessory_earring_of_zaken_i00.png" alt=""> Zaken</button>
+      <button data-tab="rift" title="Dimensional Rift run live: rooms, entries, fragments, what needs you (INSTPAGE-2026-12-12)"><img class="gi" src="/icons/icon/etc_broken_crystal_blue_i00.png" alt=""> Rift</button>
       <button data-tab="kamaloka"><img class="gi" src="/icons/icon/accessary_kamael_circlet_i00.png" alt=""> Kamaloka</button>
       <button data-tab="forts"><img class="gi" src="/icons/L2UI_CT1/ICON_DF_SIEGE_SHIELD.png" alt=""> Fortresses</button>
       <button data-tab="castles"><img class="gi" src="/icons/L2UI_CT1/ICON_DF_SIEGE_SWORD.png" alt=""> Castles</button>
@@ -1309,6 +1311,7 @@ function route() {
   if (window.FundPage && FundPage.route(kind, arg)) return;     // ADENA 2026-10-12: #/adena cross-party adena rules (Dashboard/fundpage.js); closes itself on other pages
   if (window.MarketPage && MarketPage.route(kind, arg)) return;   // MARKET 2026-10-14: #/market player shops (Dashboard/marketpage.js)
   if (window.StoragePage && StoragePage.route(kind, arg)) return;
+  if (window.InstPage && InstPage.route(kind, arg)) return;   // INSTPAGE-2026-12-12: #/zaken[/<leader>] + #/rift[/<leader>] live runs (Dashboard/instpage.js); closes itself on other pages
   if (window.AoePage && AoePage.route(kind, arg)) return;   // AOETEAM-2026-10-30: #/aoe[/<leader>] the AOE team page (Dashboard/aoepage.js)
   if (window.L2DayPage && L2DayPage.route(kind, arg)) return;   // L2DAY-2026-10-31: #/l2day the event letters + Louie the Cat exchange (Dashboard/l2daypage.js)
   if (window.SpoilPage && SpoilPage.route(kind, arg)) return;   // SPOIL 2026-10-19: #/spoil[/<leader>] which monsters the Bounty Hunters spoil (Dashboard/spoilpage.js); closes itself on other pages   // STORAGE 2026-10-13: #/storage warehouse settings + event letters (Dashboard/storagepage.js); closes itself on other pages
@@ -1376,7 +1379,7 @@ async function setClientMode(name, mode) {
 // what the switch is doing now — waiting for the logins / l2.exe starting / in game — refreshed every 5 s until it is in game or out of game
 const CMW = {};
 function cmStatusShow(name, all) {
-  const s = all && all[name]; const ic = !s ? '' : s.state === 'ingame' ? UI.yes : s.state === 'braked' ? UI.warn : UI.time || UI.warn;
+  const s = all && all[name]; const ic = !s ? '' : s.state === 'ingame' ? UI.yes : (s.stale || s.state === 'braked') ? UI.warn : UI.time || UI.warn;
   document.querySelectorAll(`[data-cmstat="${CSS.escape(name)}"]`).forEach(el => { el.innerHTML = s && s.state !== 'oog' ? (ic ? GI(ic, 'sm') + ' ' : '') + esc(s.why) : ''; el.title = s && s.last ? 'last: ' + s.last : ''; el.className = 'muted cm-stat ' + (s ? 'cm-' + s.state : ''); });
   return s;
 }
@@ -1400,6 +1403,7 @@ async function relogin(name) {
     $('msg').innerHTML = d.ok ? GI(UI.yes, 'sm') + ` ${esc(name)}: logging in — it reports in again within a minute` : GI(UI.warn, 'sm') + ` ${esc(name)}: ${esc(d.error || (d.steps || []).join(' | '))}`;
   } catch (e) { $('msg').innerHTML = GI(UI.warn, 'sm') + ' ' + esc(e.message); }
 }
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-cmoog]'); if (b) { e.preventDefault(); e.stopPropagation(); setClientMode(b.dataset.cmoog, 'oog'); } }, true);   // HANDSOFFSTALE: asks first (setClientMode -> uiConfirm)
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-relogin]'); if (b) { e.preventDefault(); e.stopPropagation(); relogin(b.dataset.relogin); } }, true);
 
 // --- Commands -----------------------------------------------------------------
@@ -1452,6 +1456,8 @@ document.addEventListener('click', async (e) => {
 function problems(c) {
   const out = [];
   const live = c.ageSec <= 30;
+  // HANDSOFFSTALE-2026-12-12 (safety.md S11): switched to "In game" with no client for > 10 min = said here, with the Out of game button
+  const cms = ((STATE && STATE.cmStale) || []).find(r => r.name === c.name); if (cms) out.push(['bad', cms.text, c.name, 'oog']);
   if (c.ageSec > 30) out.push(['bad', `${c.name}: not reporting for ${fmt(c.ageSec)} (offline or script stopped)`, c.name]);   // 3rd = "Log in again" button (2026-10-12: no 6 h cut-off, a character offline for a day needs the button most)
   if (!live) return out;
   if (c.dead) out.push(['bad', `${c.name} is dead`]);
@@ -1763,7 +1769,7 @@ function alertsHtml(alerts, list) {
   const all = alerts.slice().sort((a, b) => (a[0] === 'bad' ? 0 : 1) - (b[0] === 'bad' ? 0 : 1));
   if (noSoe.length) all.push(['warn', 'No Scroll of Escape: ' + noSoe.join(', ') + ' — restock buys them']);
   if (!all.length) return '';
-  const row = ([k, t, who]) => `<div class="alert ${k}">${GI(UI.warn, 'sm')} <span>${esc(t)}</span>${who ? ` <button class="reloginbtn" data-relogin="${esc(who)}" title="Log ${esc(who)} in again (a hanging session is closed first)">Log in again</button>` : ''}</div>`;
+  const row = ([k, t, who, kind]) => `<div class="alert ${k}">${GI(UI.warn, 'sm')} <span>${esc(t)}</span>${who && kind === 'oog' ? ` <button class="reloginbtn" data-cmoog="${esc(who)}" title="Switch ${esc(who)} to Out of game (asks first)">Out of game</button>` : who ? ` <button class="reloginbtn" data-relogin="${esc(who)}" title="Log ${esc(who)} in again (a hanging session is closed first)">Log in again</button>` : ''}</div>`;
   return '<div class="alerts">' + all.slice(0, 3).map(row).join('') +
     (all.length > 3 ? `<details><summary class="muted" style="cursor:pointer">${all.length - 3} more</summary><div class="alerts" style="margin-top:3px">${all.slice(3).map(row).join('')}</div></details>` : '') + '</div>';
 }
@@ -5407,7 +5413,7 @@ setInterval(() => { if (TAB === 'pc' && !document.hidden) loadSystem(); }, 15000
 <!-- PARTY STATUS 2026-10-09: Parties tab banner (what the party does + step bar), plain-words member rows, trade lines on the party map -->
 <link rel="stylesheet" href="/partystatus.css">
 <script src="/partyhealth.js"></script>
-<script src="/navgroups.js"></script><!-- NAVGROUPS-2026-12-10 (pages.md D4) --><script src="/pagehelp.js"></script><!-- PAGEHELP-2026-12-10 (pages.md D4) --><link rel="stylesheet" href="/phonebar.css"><script src="/phonebar.js"></script><!-- PHONEBAR-2026-12-10 (pages.md D2): phone bottom bar --><!-- TRUSTSTATUS-2026-12-10 (pages.md D1): one health state per party --><script src="/partystatus.js"></script>
+<script src="/navgroups.js"></script><!-- NAVGROUPS-2026-12-10 (pages.md D4) --><script src="/pagehelp.js"></script><!-- PAGEHELP-2026-12-10 (pages.md D4) --><script src="/logexport.js"></script><!-- LOGEXPORT-2026-12-12 (pages.md #/pc) --><link rel="stylesheet" href="/phonebar.css"><script src="/phonebar.js"></script><!-- PHONEBAR-2026-12-10 (pages.md D2): phone bottom bar --><!-- TRUSTSTATUS-2026-12-10 (pages.md D1): one health state per party --><script src="/partystatus.js"></script>
 <!-- TYPOGRAPHY 2026-10-09: SVG map labels in screen pixels (one size site-wide, never 30 px when a map is drawn wider than planned) -->
 <script>
 // mapTextFix: every <text font-size> in an <svg viewBox> is set so it RENDERS at --fs-map (11 px) or --fs-map + 1 (a label its code drew
@@ -5482,6 +5488,9 @@ setInterval(() => { if (TAB === 'pc' && !document.hidden) loadSystem(); }, 15000
      (Dashboard/kamapage.js + .css, data /api/kamapage via kamapage_api.js; served by server.js once restarted; without it the old tab stays) -->
 <link rel="stylesheet" href="/kamapage.css">
 <script src="/kamapage.js"></script>
+<!-- INSTPAGE-2026-12-12 (pages.md #/zaken, #/rift): live Zaken / Rift runs; data /api/instlive (instlive_api.js) -->
+<link rel="stylesheet" href="/instpage.css">
+<script src="/instpage.js"></script>
 <script>if (window.KamaPage && /^#\/kamaloka(\/|$)/.test(location.hash)) route();</script>
 <!-- NAV ATLAS 2026-10-12: #/navatlas (look up any target: its precomputed route steps on the map + the unreachable / blocked lists). Data: /api/navatlas (Dashboard/navatlas_api.js; served once server.js is restarted). -->
 <!-- ROUTE VIEW 2026-10-12: the shared route block (computed path + saved route + which one the bots use + obstacles + where to get needed items) on the boss page, circuit list, quest page and nav atlas page. Data /api/routeview (Dashboard/routeview_api.js; served once server.js is restarted). -->
@@ -6457,5 +6466,7 @@ function spmBind(ov) {
 window.SpotMap = { _state: SPM, render: spmRender, destroy: spmDestroy, fit: spmFit };
 </script>
 
+<!-- CLIENTSKIN-2026-12-12 (pages.md DESIGN2026 D6): the client's window parts on every page; last stylesheet on purpose -->
+<link rel="stylesheet" href="/clientskin.css">
 </body>
 </html>

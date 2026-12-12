@@ -3637,6 +3637,10 @@ function deathRingPrune(ring, nowMs) { ['hits', 'heals'].forEach(k => { ring[k] 
 /** a system message about ME: { kind: 'hit'|'heal', who, amt } or null. me = my name; text = the flattened message */
 function deathParseSys(id, text, me) {
   const s = String(text == null ? '' : text).replace(/^#\d+\s*/, ''), num = (x) => Number(String(x).replace(/[,.]/g, ''));
+  if (id === 297) {   // LAVAOUT-2026-12-12: "You have taken N damage because you were unable to breathe" (lava / water)
+    const b = s.match(/taken\s+(\d[\d,.]*)\s+damage/i); if (b) { const amt = num(b[1]); return amt > 0 ? { kind: 'hit', who: 'no air (lava / water)', amt } : null; }
+    return null;
+  }
   if (id === 2262 || id === 36) {
     const m = s.match(/(\S+)\s+has received\s+(\d[\d,.]*)\s+(?:points? of )?damage(?:\s+from\s+([^.]+?))?\s*(?:\.|$)/i);
     if (m) { if (me && m[1] !== me) return null; const amt = num(m[2]); return amt > 0 ? { kind: 'hit', who: (m[3] || '?').trim(), amt } : null; }
@@ -3660,7 +3664,8 @@ function deathLine(d) {
   return `[${new Date(t).toISOString()}] ${d.name} (lv ${d.lvl || '?'}) DIED at ${Math.round(d.x)},${Math.round(d.y)},${Math.round(d.z)}`
     + ` — doing: ${d.doing || 'nothing'} — monsters on me: ${(d.mobs && d.mobs.length) ? d.mobs.join(', ') : 'none seen'}`
     + ` — taken 15 s: ${deathSum(d.ring && d.ring.hits, t)} — healed 15 s: ${deathSum(d.ring && d.ring.heals, t)}`
-    + ` — leader ${d.leader || '?'}: ${d.iLead ? 'I lead' : 'I follow'} — healer: ${d.healer || 'none in the party'}`;
+    + ` — leader ${d.leader || '?'}: ${d.iLead ? 'I lead' : 'I follow'} — healer: ${d.healer || 'none in the party'}`
+    + (d.env ? ` — standing in: ${d.env}` : '');   // LAVAOUT-2026-12-12: the lava burn sends no damage message ("taken: none")
 }
 // DEATHLOG-PURE-END
 const deathRing = deathRingNew();
@@ -3682,7 +3687,8 @@ function deathWrite() {
       if (hs.length) healer = hs.map(n => { const p = livePos[n]; return p.IsDead ? `${n} dead` : `${n} ${Math.round(Math.hypot(num(p.X) - Me.X, num(p.Y) - Me.Y))} away`; }).join(', ');
     }
   } catch (e) { }
-  const line = deathLine({ at: t, name: String(Me.Name), lvl: num(Me.Level), x: num(Me.X), y: num(Me.Y), z: num(Me.Z), doing: String(doing).slice(0, 200), mobs: mobs.slice(0, 8), ring: deathRing, leader: CONFIG.leader, iLead: isLeader(), healer });
+  let env = ''; try { env = lavaEnvText(deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z)), lavaMyDebuffs()); } catch (e) { }
+  const line = deathLine({ at: t, name: String(Me.Name), lvl: num(Me.Level), x: num(Me.X), y: num(Me.Y), z: num(Me.Z), doing: String(doing).slice(0, 200), mobs: mobs.slice(0, 8), ring: deathRing, leader: CONFIG.leader, iLead: isLeader(), healer, env });
   appendShared(`${SWARM_ROOT}\\Logs\\deaths.log`, line + '\r\n');
   try { App.emit('swarm.death', { name: String(Me.Name), line }); } catch (e) { }
 }
@@ -3738,6 +3744,7 @@ App.on('swarm.buff.state', (event) => {
 });
 
 globalThis.OnAttack = (atkId, targetId) => {
+  try { if (IsMe(atkId)) mageSwingCheck(targetId); } catch (e) { }   // MAGESWING-2026-12-12: a mage member's weapon swing is stopped at once
   try { posTrackHit(atkId, targetId); } catch (e) { }                // POSBEHIND: a monster faces whom it hits
   try { if ((state.mode === 'raid' || kamaLive.on) && isLeader()) raidAct(atkId, targetId, 'hit', 0); } catch (e) { }
   if (IsMe(targetId)) {
@@ -5208,6 +5215,7 @@ function crLive(cands, T, dist, worth) {
   if (!skillPlan || !skillPlan.cr || !T) return cands;
   const tid = num(T.objId), fight = !!(IsAttacking || Me.IsInCombat || now() - lastAttackerOnMe.at < 6000);
   const x = { T, tid, dist, worth, fight };
+  let tsw = null; try { tsw = partyTactics(CONFIG.leader); } catch (e) { }   // TACTSW-2026-12-12
   cands.forEach(s => {
     if (!s.cr) return;
     const w = s.cr.when || {};
@@ -5221,7 +5229,9 @@ function crLive(cands, T, dist, worth) {
     // yet - every one of them would turn on the caster. countFightMobsNear also counted idle aggressive kinds as "in the fight".
     // PROVOKE-2026-12-11 (owner YES, Grigory: the Warlord never cast Provoke): a row with when.noPull (Provoke: aggro on EVERY monster within 900)
     // takes this check on the tank too - it only holds a pack that already fights us, never pulls a new one
-    if (s.crOk && (s.cr.a === 'aoe' || s.cr.a === 'aoe-self') && (!aoeImTank() || w.noPull)) {
+    // TACTSW-2026-12-12: Provoke only with the party switch on; the AoE rule can be switched off per party; spoil / sweep / AoE stuns are exempt
+    if (s.crOk && w.noPull && !provokeOn(tsw)) s.crOk = false;
+    if (s.crOk && (s.cr.a === 'aoe' || s.cr.a === 'aoe-self') && (!aoeImTank() || w.noPull) && (w.noPull || (aoeSafeOn(tsw) && !aoeAlwaysOk(s.name, s.ab)))) {
       const cx = s.cr.a === 'aoe-self' ? Me.X : T.X, cy = s.cr.a === 'aoe-self' ? Me.Y : T.Y;
       s.crFree = aoeFreeMobs(cx, cy, Math.max(150, num(s.cr.radius)) + 50);
       if (s.crFree > 0) s.crOk = false;
@@ -7901,6 +7911,64 @@ function deadlyLine(a, b, zs) {
   return false;
 }
 // DEADLYZ-PURE-END
+// LAVAOUT-2026-12-12 (safety.md S9; owner FoG test 2026-12-12: Destroyer3's party lay dead in the FoG lava since 2026-11-13, a !resall raised
+// them THERE, nothing took them out: Chanter2 + Spoiler1 burned to death "doing: nothing", Destroyer4 died while walking out, the rest lived only
+// on Scrolls of Escape read by hand). Every path finder keeps OUT of the deadly zones (S5), but a character already IN one had no rule.
+// Now: alive in a deadly zone = read a Scroll of Escape at once (a safety exception to the ".townname only" rule: the lava DOT keeps the
+// combat flag, .townname is refused, walking out burns); the healer heals first while a teammate burns next to it; no scroll = .townname /
+// walk out. Dead in a deadly zone = respawn in the village (a revive there burns again; nobody resurrects a body in one).
+// LAVAOUT-PURE-BEGIN (no host calls: docs/plan/tools/test_lavaout.js)
+const LAVAOUT = {
+  scrolls: [1538, 3958, 10650, 736, 7117, 7118, 7554, 7555, 7556, 7557, 7558, 7559, 7618, 7619],   // Blessed SoE first (short cast), then the plain ones
+  healerWaitMs: 25000,  // the healer keeps healing a burning teammate next to it this long before it reads its own scroll
+  healerHpMin: 50,      // ... unless its own HP is below this
+  mateNear: 900,        // a teammate this close counts as "next to the healer"
+  retryMs: 6000,        // a scroll read that did not take me out is read again after this
+  respawnMs: 3000       // dead in the zone: the village after this (the res dialog never comes)
+};
+/** the burn / drown debuffs and the zone flag the server puts on a character in lava (Flame 4150, Danger Area 4268) */
+function lavaDebuff(ids) { return (ids || []).some(i => Number(i) === 4150 || Number(i) === 4268); }
+/**
+ * what a character does about a deadly zone. o = { me: { x, y, z, dead, healer, hp }, zone (deadlyPoint(me) or null), scroll (item id or 0),
+ *   mates: [{ name, x, y, z, dead, hp, inZone }], since (ms in the zone so far), lastTry (ms since my last scroll / town try; Infinity = none) }
+ * -> { act: 'none'|'respawn'|'heal'|'scroll'|'town', why }
+ */
+function lavaOutDecide(o) {
+  o = o || {}; const me = o.me || {}, z = o.zone;
+  if (!z) return { act: 'none', why: '' };
+  const where = z.what || z.name || 'a deadly zone';
+  if (me.dead) return { act: 'respawn', why: `dead in ${where}: a revive there burns again — to the village` };
+  if (o.lastTry !== undefined && o.lastTry !== null && Number(o.lastTry) < LAVAOUT.retryMs) return { act: 'none', why: 'waiting for the last try' };   // Infinity = never tried
+  if (me.healer) {
+    const burning = (o.mates || []).filter(m => m && !m.dead && m.inZone && Math.hypot(num0(m.x) - num0(me.x), num0(m.y) - num0(me.y)) <= LAVAOUT.mateNear);
+    if (burning.length && num0(me.hp) >= LAVAOUT.healerHpMin && num0(o.since) < LAVAOUT.healerWaitMs)
+      return { act: 'heal', why: `in ${where} — healing ${burning.map(m => m.name).join(', ')} first (they read their scrolls), then my own` };
+  }
+  if (o.scroll) return { act: 'scroll', why: `in ${where} — reading a Scroll of Escape at once (the burn keeps me in combat: .townname is refused, walking out burns)` };
+  return { act: 'town', why: `in ${where} and no Scroll of Escape — .townname / walking out` };
+}
+function num0(v) { const n = typeof v === 'bigint' ? Number(v) : Number(v); return isFinite(n) ? n : 0; }
+/** the death line's "standing in" part: the zone and / or the lava debuffs */
+function lavaEnvText(zone, debIds) {
+  const d = lavaDebuff(debIds);
+  if (!zone && !d) return '';
+  return `${zone ? (zone.what || zone.name) : 'lava'}${d ? ' (Flame / Danger Area: burn damage, no message)' : ''}`;
+}
+/**
+ * ENVFIGHT-2026-12-12 (safety.md S10; FoG test 2026-12-12: the Flame burn and "#297 unable to breathe" kept Destroyer3 "fighting first" with no
+ * monster within 2500, so .giran never came and the members waited while they burned): is this HP loss the ENVIRONMENT, not a fight?
+ * o = { attackerAgo (ms since a monster hit me or a teammate I defend), mobsNear (live monsters within 1200 of me), debIds (my debuff ids),
+ *       breathAgo (ms since my last #297), inZone (I stand in a known deadly zone) } -> true = environment (never a fight for a wait / hold / pull-back)
+ */
+const ENVFIGHT = { quietMs: 8000, breathMs: 3000 };
+function envHpDrop(o) {
+  o = o || {};
+  const ago = (v) => { const n = Number(v); return isNaN(n) ? Infinity : n; };   // missing / Infinity = never (num0 would make it 0)
+  if (ago(o.attackerAgo) < ENVFIGHT.quietMs) return false;   // a monster hit me lately: a fight
+  if (num0(o.mobsNear) > 0) return false;                                                               // a monster next to me: could be one
+  return lavaDebuff(o.debIds) || ago(o.breathAgo) < ENVFIGHT.breathMs || !!o.inZone;
+}
+// LAVAOUT-PURE-END
 /** A point near me outside every aggressive monster's aggro range (24 directions x 4 distances); best clearance, then shortest walk. */
 function safeSpot() {
   const dm = dangerMobs();
@@ -21235,6 +21303,12 @@ async function missionTeamAction(action, data) {
     const ok = await buffSelf('kamaloka', true);
     return { ok, msg: ok ? `${longBuffCount()} buffs` : 'board not working in the instance?' };
   }
+  if (action === 'riftfight') {                 // RIFT-2026-12-12: hold the landing spot until the rift moves us (teleport) or sends us back
+    const p0 = num(data.portAt) || 0, mine = state.portAt || 0;
+    const end = () => (state.portAt || 0) > Math.max(p0, mine) + 1000 || riftHere();
+    const r = await instanceFight(data.boss || 'Anakazel', (riftData() || {}).roomMaxMs || RIFTDEF.roomMaxMs, { stay: true, end });
+    return { ok: r === 'moved' || r === 'cleared', msg: r };
+  }
   if (action === 'kamaclear') {
     const r = leadMode() ? await instanceFight(data.boss, CONFIG.mission.kamalokaTimeoutMs) : await clearInstance(data.boss, CONFIG.mission.kamalokaTimeoutMs);
     return { ok: r === 'cleared', msg: r };
@@ -21747,7 +21821,7 @@ function epicSkillFilter(list, rules) {
 }
 // ---- EPIC GUIDES (owner, 2026-10-12; EPIC-GUIDES-PATCH 2026-10-12): the 8 later L2Toggle guides (Zaken night / day, Baium, Valakas, Antharas,
 // Frintezza, Freya, Tiat). Route step kinds, the opener (Baium: the first hitter dies), counters (Freya: Frozen Core on her ultimate).
-var EPICGP = { kinds: ['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff'], who: ['leader', 'each', 'expendable', 'ranged', 'tank'],
+var EPICGP = { kinds: ['npctrip', 'link', 'travel', 'room', 'search', 'dialog', 'need', 'wait', 'probe', 'rebuff', 'candles'], who: ['leader', 'each', 'expendable', 'ranged', 'tank'],
   expendRank: { melee: 0, other: 1, buffer: 2, caster: 3, healer: 5, tank: 6 } };
 /** problems of the route steps + counters of a tactic (epicValidate adds them) */
 function epicGuidesProblems(t) {
@@ -22241,7 +22315,7 @@ function epicData() {
 /** the tactic of a raid boss (raidbosses_h5 entry / { name } / name), or null */
 function epicFor(b) { try { return epicTacticOf(epicData(), b && typeof b === 'object' ? { id: b.id, name: b.name } : b); } catch (e) { return null; } }
 function epicDef() { return epicDefaults(epicData()); }
-function epicEvent(m) { try { raidEvent(`EPIC: ${m}`); } catch (e) { } epicCtl.events.push({ t: new Date().toTimeString().slice(0, 8), msg: m }); if (epicCtl.events.length > 40) epicCtl.events.shift(); }
+function epicEvent(m) { try { raidEvent(`EPIC: ${m}`); } catch (e) { } try { if (typeof INST !== 'undefined' && INST.on && INST.kind === 'zaken') instEvent(m); } catch (e) { } epicCtl.events.push({ t: new Date().toTimeString().slice(0, 8), msg: m }); if (epicCtl.events.length > 40) epicCtl.events.shift(); }
 /** the broadcast phase (any window) when fresh and for my current boss, else null */
 function epicRx() {
   const r = epicCtl.rx; if (!r || now() - r.at > epicDef().staleMs) return null;
@@ -22401,7 +22475,7 @@ async function epicRoute(t, b, runId) {
     } else if (s.do === 'room') {                                       // ROOMS (2026-10-11): a room before the boss, fought with its own phases
       const rr = await epicRoomFight(t, b, s.room, runId);
       if (!rr.ok) return { ok: false, why: `${s.say || 'room ' + s.room}: ${rr.why}` };
-    } else if (s.do === 'dialog' || s.do === 'need' || s.do === 'wait' || s.do === 'probe' || s.do === 'rebuff') {   // ZAKEN60-2026-12-11: rebuff   // EPIC GUIDES (2026-10-12)
+    } else if (s.do === 'dialog' || s.do === 'need' || s.do === 'wait' || s.do === 'probe' || s.do === 'rebuff' || s.do === 'candles') {   // ZAKEN60-2026-12-11: rebuff   // ZAKENSEARCH-2026-12-12: candles   // EPIC GUIDES (2026-10-12)
       const gr = await epicGuideStep(s, t, b, runId);
       if (!gr.ok && !s.optional) return { ok: false, why: `${s.say || s.do}: ${gr.why || 'failed'}`, notFound: !!gr.notFound };
       if (!gr.ok) note(`epic: optional step '${s.say || s.do}' failed — ${gr.why || ''}`, true);
@@ -22574,11 +22648,272 @@ async function epicProbeStep(s, t, b, runId) {
   }
   return regroupAlive(runId) ? { ok: false, why: `${name} not found on any floor`, notFound: true } : { ok: false, why: 'stopped' };
 }
+// INSTLIVE-2026-12-12 (owner: "I want detailed page to follow progress the same for rifts ... if something breaks or goes wrong the user can
+// help fix it"; hunting.md INSTLIVE, pages.md #/zaken + #/rift). While a Zaken or Rift run goes, the leader writes
+// Logs/inst_live_<kind>_<leader>.json every second: phase, the current step, the team, the board (candles / rooms), the last events and the
+// open NEEDS (a question for the owner with its fix buttons and what happens by itself when nobody answers). The page sends fixes as
+// '!inst <fix>' (commands.js instfix, asks first); the run reads them: mark a candle, Zaken is in room N, skip / retry the step, the tank
+// lights the next candle, go on without a member, wait longer, Rift jump / exit / stay, pause / resume. A need with a default goes on by
+// itself after its time (the old automatic behaviour); nothing waits forever on the owner.
+// INSTLIVE-PURE-BEGIN
+/** '!inst <fix>' text -> { verb, args } or null. Known verbs only. */
+function instFixParse(text) {
+  const p = String(text || '').trim().split(/\s+/).filter(Boolean); if (!p.length) return null;
+  const v = p[0].toLowerCase(), a = p.slice(1);
+  const VERBS = { mark: 1, room: 1, skip: 1, tanklight: 1, without: 1, jump: 1, exit: 1, stay: 1, pause: 1, resume: 1, answer: 1 };
+  if (!VERBS[v]) return null;
+  if (v === 'mark') { const id = Number(a[0]), c = String(a[1] || '').toLowerCase(); if (!(id >= 1 && id <= 36) || !/^(red|blue|clear)$/.test(c)) return null; return { verb: v, id, colour: c }; }
+  if (v === 'room') { const n = Number(a[0]); if (!(n >= 1 && n <= 15) && String(a[0]).toLowerCase() !== 'clear') return null; return { verb: v, room: n >= 1 ? n : 0 }; }
+  if (v === 'without') { if (!a[0]) return null; return { verb: v, name: a[0] }; }
+  if (v === 'answer') { if (!a[0] || !a[1]) return null; return { verb: v, need: a[0], pick: a.slice(1).join(' ') }; }
+  return { verb: v };
+}
+/** apply a mark to a copy of the candle observations */
+function instMarkApply(obs, fix) { const o = Object.assign({}, obs || {}); if (fix.colour === 'clear') delete o[fix.id]; else o[fix.id] = fix.colour; return o; }
+/** a need's state at time t: open until answered or until its default time -> { open, pick, why } */
+function instNeedState(n, t) {
+  if (!n) return { open: false, pick: null, why: 'none' };
+  if (n.pick) return { open: false, pick: n.pick, why: 'answered' };
+  if (n.until && t >= n.until) return { open: false, pick: n.def || null, why: 'default' };
+  return { open: true, pick: null, why: 'open' };
+}
+// INSTLIVE-PURE-END
+const INST = { on: false, kind: '', startedAt: 0, phase: '', step: '', events: [], needs: [], queue: [], without: {}, paused: false, board: {}, result: '', endedAt: 0, seq: 0 };
+function instActive(kind) { return INST.on && isLeader() && (!kind || INST.kind === kind); }
+function instStart(kind, extra) {
+  Object.assign(INST, { on: true, kind, startedAt: now(), phase: 'start', step: '', events: [], needs: [], queue: [], without: {}, paused: false, board: Object.assign({}, extra || {}), result: '', endedAt: 0 });
+  instEvent(`${kind} run started`); instWrite();
+}
+function instEnd(result) { if (!INST.on) return; INST.result = String(result || 'done'); INST.endedAt = now(); INST.needs.forEach(n => { if (!n.pick) n.pick = '(run ended)'; }); instEvent(`run ended: ${INST.result}`); INST.on = false; instWrite(); }
+function instPhase(phase, step) { if (!INST.on) return; if (phase) INST.phase = phase; if (step !== undefined) INST.step = String(step || ''); instWrite(); }
+function instEvent(m) { INST.events.push({ t: new Date().toTimeString().slice(0, 8), at: now(), msg: String(m).slice(0, 240) }); if (INST.events.length > 80) INST.events.shift(); }
+function instBoard(o) { Object.assign(INST.board, o || {}); }
+function instWithout(n) { return INST.on && !!INST.without[n]; }
+/** a question for the owner: { id, text, why, fixes: [{ label, fix }], def (label done by itself), waitMs } -> resolves with the picked label */
+async function instAsk(q, runId, earlyOut) {
+  const n = { id: String(q.id || ('n' + (++INST.seq))), text: q.text, why: q.why || '', fixes: q.fixes || [], def: q.def || null, at: now(), until: q.waitMs ? now() + q.waitMs : 0, pick: null, block: q.block !== false };
+  INST.needs = INST.needs.filter(x => x.id !== n.id); INST.needs.push(n); instEvent(`needs you: ${n.text}`); instWrite();
+  if (!n.block) return null;
+  while (regroupAlive(runId)) {
+    const st = instNeedState(n, now());
+    if (!st.open) { if (!n.pick) n.pick = st.pick || '(nobody answered)'; n.how = st.why; instEvent(`${n.text} -> ${n.pick}${st.why === 'default' ? ' (by itself)' : ''}`); instWrite(); return n.pick; }
+    if (earlyOut && earlyOut()) { n.pick = '(fixed)'; n.how = 'fixed'; instWrite(); return n.pick; }
+    await sleep(700);
+  }
+  n.pick = '(stopped)'; return n.pick;
+}
+function instNeedDone(id) { INST.needs.forEach(n => { if (n.id === id && !n.pick) { n.pick = '(no longer needed)'; n.how = 'gone'; } }); }
+/** the next queued fix of these verbs (removed from the queue) */
+function instTake(verbs) { const i = INST.queue.findIndex(f => verbs.includes(f.verb)); return i < 0 ? null : INST.queue.splice(i, 1)[0]; }
+async function instPauseGate(runId) { let said = false; while (INST.paused && regroupAlive(runId)) { if (!said) { said = true; instPhase(null, 'paused by you - press Resume'); } await sleep(1000); } }
+/** '!inst ...' from the owner (dashboard, asks first) */
+function instFixOrder(text) {
+  const f = instFixParse(text);
+  if (!f) { note(`inst: unknown fix "${text}"`, true); return; }
+  if (!INST.on) { note(`inst: no Zaken / Rift run is going - "${text}" ignored`, true); return; }
+  instEvent(`you: ${text}`);
+  if (f.verb === 'answer') { const n = INST.needs.find(x => x.id === f.need && !x.pick); if (n) { n.pick = f.pick; n.how = 'answered'; } instWrite(); return; }
+  if (f.verb === 'pause') { INST.paused = true; SayToParty(`[${INST.kind}] paused by the owner`); instWrite(); return; }
+  if (f.verb === 'resume') { INST.paused = false; SayToParty(`[${INST.kind}] going on`); instWrite(); return; }
+  if (f.verb === 'without') { INST.without[f.name] = now(); SayToParty(`[${INST.kind}] going on without ${f.name}`); }
+  INST.queue.push(Object.assign({ at: now() }, f)); if (INST.queue.length > 20) INST.queue.shift();
+  try { if (INST.onFix) INST.onFix(f); } catch (e) { logError('inst onFix', e); }
+  instWrite();
+}
+function instTeam() {
+  const out = [{ name: Me.Name, role: state.role || '', lvl: num(Me.Level), hp: Math.round(num(Me.HpPercent)), mp: Math.round(num(Me.MpPercent)), x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), dead: !!Me.IsDead, age: 0, without: false }];
+  try { teamNames().forEach(n => { if (n === Me.Name) return; const lp = livePos[n]; out.push(lp ? { name: n, role: lp.role || '', lvl: num(lp.lvl), hp: lp.hp === undefined ? null : Math.round(num(lp.hp)), mp: lp.mp === undefined ? null : Math.round(num(lp.mp)), x: Math.round(num(lp.X)), y: Math.round(num(lp.Y)), z: Math.round(num(lp.Z)), dead: !!lp.IsDead, age: Math.round((now() - lp.at) / 1000), fight: !!lp.fight, without: instWithout(n), bench: benched(n) } : { name: n, age: null, without: instWithout(n) }); }); } catch (e) { }
+  return out;
+}
+let instWroteAt = 0;
+function instWrite() {
+  try {
+    if (!isLeader() || !INST.kind) return; instWroteAt = now();
+    const o = { kind: INST.kind, leader: Me.Name, on: INST.on, phase: INST.phase, step: INST.step, paused: INST.paused, startedAt: INST.startedAt ? new Date(INST.startedAt).toISOString() : null,
+      endedAt: INST.endedAt ? new Date(INST.endedAt).toISOString() : null, result: INST.result, team: instTeam(), board: INST.board, events: INST.events.slice(-40),
+      needs: INST.needs.slice(-8).map(n => ({ id: n.id, text: n.text, why: n.why, fixes: n.fixes, def: n.def, at: new Date(n.at).toISOString(), until: n.until ? new Date(n.until).toISOString() : null, pick: n.pick, how: n.how || '' })),
+      without: Object.keys(INST.without), updatedAt: new Date().toISOString() };
+    try { const B = INST.kind === 'zaken' && epicCtl.on ? epicCtl.bossLast : null; if (B && now() - B.at < 15000) o.boss = { x: Math.round(B.x), y: Math.round(B.y), hp: Math.round(num(B.hp)), range: num(INST.board.killRange && INST.board.killRange.range) || 0 }; } catch (e) { }   // the fight: Zaken + the Day 83 kill range on the page
+    File.WriteAllText(`${SWARM_ROOT}\\Logs\\inst_live_${INST.kind}_${liveFileName()}.json`, JSON.stringify(o));
+  } catch (e) { }
+}
+setInterval(() => { if (INST.on && isLeader() && now() - instWroteAt > 900) instWrite(); }, 1000);
+
+// ZAKENSEARCH-2026-12-12 (owner's "Zaken farming guide (Day 60, Night 60, Day 83)"): the candle hunt as a search. The datapack
+// (CavernOfThePirateCaptain.java -> Scripts/data/zaken_cavern.json, docs/plan/tools/zaken_cavern.js): Zaken sits in one random room of 15
+// (3 floors x 5), the 4 candles of his room burn blue, every other candle burns red and sends 4 monsters. The old probe assumed the MIDDLE
+// room after one blue candle (rooms 1-3 share candle 4: two reds and the floor given up when he was in a side room). Now every candle seen
+// narrows the rooms; the next one is the candle that touches the most rooms still possible (the guide: one red rules out several rooms at
+// once), then a middle-room candle (L2Toggle's "middle room" first), then the nearest. A candle every possible room has = a sure blue (no
+// risk). The 4th blue wakes Zaken and his adds go for whoever lit it: the team gathers first and the TANK lights it (the guide).
+// ZKSEARCH-PURE-BEGIN
+/** rooms whose candles fit what was seen. obs = { <candle id>: 'red' | 'blue' } */
+function zkCandidates(rooms, obs) {
+  const o = obs || {};
+  return (rooms || []).filter(r => { const c = r.candles || []; for (const k of Object.keys(o)) { const id = Number(k), has = c.includes(id); if (o[k] === 'blue' && !has) return false; if (o[k] === 'red' && has) return false; } return true; });
+}
+/** the next candle. data = zaken_cavern.json, o = { floor: where the team is, at: { x, y }, skip: [candle ids not found] }
+ *  -> { kind: 'light' | 'last' | 'none', candle, room, left, why } */
+function zkNext(data, obs, o) {
+  const D = data || {}, rooms = D.rooms || [], candles = D.candles || [], ob = obs || {}, c = o || {}, skip = c.skip || [];
+  const C = c.room ? rooms.filter(r => r.id === c.room) : zkCandidates(rooms, ob); if (!C.length) return { kind: 'none', left: 0, why: 'no room fits the candles seen' };   // INSTLIVE: c.room = the owner said "Zaken is here"
+  const open = (id) => ob[id] === undefined && !skip.includes(id), K = (id) => candles.find(x => x.id === id);
+  const dist = (k) => c.at ? Math.hypot(k.x - c.at.x, k.y - c.at.y) : 0;
+  if (C.length === 1) {
+    const R = C[0], un = R.candles.filter(id => ob[id] === undefined).map(K).filter(Boolean);
+    if (!un.length) return { kind: 'none', room: R.id, left: 1, why: `room ${R.id}: all 4 candles lit` };
+    if (un.length === 1) return skip.includes(un[0].id) ? { kind: 'none', room: R.id, left: 1, why: `room ${R.id}: its last candle ${un[0].id} is not in sight` } : { kind: 'last', candle: un[0], room: R.id, left: 1, why: `Zaken is in room ${R.id}: the 4th blue candle wakes him` };
+    const sure = un.filter(k => !skip.includes(k.id)).sort((a, b) => dist(a) - dist(b));
+    if (!sure.length) return { kind: 'none', room: R.id, left: 1, why: `room ${R.id}: its candles are not in sight` };
+    return { kind: 'light', candle: sure[0], room: R.id, left: 1, why: `Zaken is in room ${R.id}: a sure blue candle` };
+  }
+  const floors = [...new Set(C.map(r => r.floor))].sort((a, b) => a - b);
+  const F = floors.includes(c.floor) ? c.floor : (floors.find(f => f > (c.floor || 0)) || floors[0]);
+  const mid = rooms.find(r => r.floor === F && r.middle) || { candles: [] };
+  let best = null;
+  candles.filter(k => k.floor === F && open(k.id)).forEach(k => {
+    const a = C.filter(r => r.candles.includes(k.id)).length; if (!a) return;
+    const key = [-a, mid.candles.includes(k.id) ? 0 : 1, dist(k), k.id];
+    const less = (p, q) => { for (let i = 0; i < p.length; i++) { if (p[i] !== q[i]) return p[i] < q[i]; } return false; };
+    if (!best || less(key, best.key)) best = { k, a, key };
+  });
+  if (!best) return { kind: 'none', left: C.length, why: `floor ${F}: no candle left to light (${C.length} rooms possible)` };
+  return { kind: 'light', candle: best.k, left: C.length, why: `${C.length} rooms possible; candle ${best.k.id} touches ${best.a} of them` };
+}
+/** ZAKENANCHOR + ZAKEN83RANGE: a member far from the fight (Zaken teleported it: another room / floor) walks back; in Day 83 everyone comes
+ *  within the kill range when Zaken is low. back = { x, y, z, far, keepIn, keepHp } -> null | { x, y, z, why } */
+function zkBackDecide(o) {
+  const c = o || {}, b = c.back, m = c.me; if (!b || !m || c.dead) return null;
+  const d = Math.hypot(Number(b.x) - Number(m.x), Number(b.y) - Number(m.y)), dz = Math.abs(Number(b.z) - Number(m.z));
+  if (Number(b.far) > 0 && (d > Number(b.far) || dz > 250)) return { x: b.x, y: b.y, z: b.z, why: 'ported' };
+  if (Number(b.keepIn) > 0 && c.bossHp !== null && c.bossHp !== undefined && Number(c.bossHp) <= Number(b.keepHp) && d > Number(b.keepIn) - 300) return { x: b.x, y: b.y, z: b.z, why: 'kill range' };
+  return null;
+}
+// ZKSEARCH-PURE-END
+const ZKC = { data: null, file: '' };
+function zkData(f) { const name = String(f || 'zaken_cavern.json'); if (!ZKC.data || ZKC.file !== name) { try { ZKC.data = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\${name}`)).replace(/^\uFEFF/, '')); ZKC.file = name; } catch (e) { ZKC.data = null; } } return ZKC.data; }
+function zkFloorOf(D, z) { const fl = (D && D.floors) || []; let best = 1, bd = 1e9; fl.forEach((fz, i) => { const d = Math.abs(fz - z); if (d < bd) { bd = d; best = i + 1; } }); return best; }
+/** route step 'candles' (Day Zaken 60 / 83): the search above. s = { npcId, data, quietMs, redRange } */
+async function epicCandlesStep(s, t, b, runId) {
+  const D = zkData(s.data); if (!D || !(D.rooms || []).length) return { ok: false, why: 'no Scripts/data/zaken_cavern.json (docs/plan/tools/zaken_cavern.js)' };
+  const name = (t && t.fightName) || b.name, npcId = num(s.npcId) || num(D.npc && D.npc.candle) || 32705, quiet = Math.max(2000, num(s.quietMs) || 6000), rr = num(s.redRange) || 3000;
+  const N = { id: npcId, name: "Zaken's Candle" }, mobNames = {}; ((t && t.minions) || []).forEach(m => { mobNames[m.name] = 1; });
+  const mobIds = (r) => { const ids = {}; try { snapMobs().forEach(m => { if (!m.IsDead && mobNames[String(m.Name)] && Math.hypot(m.X - Me.X, m.Y - Me.Y) < r && Math.abs(num(m.Z) - Me.Z) < 400) ids[num(m.objId)] = 1; }); } catch (e) { } return ids; };
+  const bossUp = () => { try { const m = findMobByName(name, 3500); return m && !m.IsDead && Math.abs(num(m.Z) - Me.Z) < 250 ? m : null; } catch (e) { return null; } };
+  let obs = {}; const skip = [], zk = EPICG.zk = { start: now(), reds: 0, blues: 0, lit: [], room: 0, boss: name };
+  let forceRoom = 0, nextByTank = false, lastNext = null;
+  const zkB = () => { try { const nx = lastNext; instBoard({ zaken: { obs, skip: skip.slice(), lit: zk.lit.slice(), reds: zk.reds, blues: zk.blues, room: zk.room || forceRoom || 0, forced: forceRoom || 0, left: (forceRoom ? [forceRoom] : zkCandidates(D.rooms, obs).map(r => r.id)), next: nx && nx.candle ? { id: nx.candle.id, kind: nx.kind, why: nx.why, by: nx.kind === 'last' || nextByTank ? epicTankName() : Me.Name } : null, floor: zkFloorOf(D, Me.Z), searchStart: new Date(zk.start).toISOString(), foundAt: zk.foundAt ? new Date(zk.foundAt).toISOString() : null } }); instWrite(); } catch (e) { } };
+  const zkFixes = () => { let f; while ((f = instTake(['mark', 'room', 'skip', 'tanklight']))) {
+      if (f.verb === 'mark') { obs = instMarkApply(obs, f); epicEvent(`owner: candle ${f.id} = ${f.colour}`); }
+      else if (f.verb === 'room') { forceRoom = f.room; epicEvent(forceRoom ? `owner: Zaken is in room ${forceRoom}` : 'owner: room cleared'); }
+      else if (f.verb === 'skip') { if (lastNext && lastNext.candle) { skip.push(lastNext.candle.id); epicEvent(`owner: skip candle ${lastNext.candle.id}`); } }
+      else if (f.verb === 'tanklight') { nextByTank = true; epicEvent('owner: the tank lights the next candle'); } } zkB(); };
+  const woke = (m) => { zk.foundAt = now(); epicEvent(`${name} woke at ${P(m.X, m.Y, m.Z)} after ${Math.round((now() - zk.start) / 1000)} s, ${zk.reds} red / ${zk.blues} blue (${zk.lit.join(' ')})`); return { ok: true }; };
+  const walkTo3 = async (k) => { if (Math.hypot(k.x - Me.X, k.y - Me.Y) > 220 || Math.abs(k.z - Me.Z) > 150) await leadTeamWalk(k.x, k.y, k.z, 180, 240000, () => !regroupAlive(runId)); };
+  instPhase('candles', 'the candle search starts'); zkB();
+  for (let n = 0; n < 45 && regroupAlive(runId); n++) {
+    { const m = bossUp(); if (m) { zkB(); return woke(m); } }
+    await instPauseGate(runId); zkFixes();
+    let nx = zkNext(D, obs, { floor: zkFloorOf(D, Me.Z), at: { x: Me.X, y: Me.Y }, skip, room: forceRoom }); lastNext = nx; zkB();
+    if (nx.kind === 'none') {
+      // INSTLIVE: no room fits / a candle out of sight -> ask the owner (mark the wrong candle, say the room) before giving up (3 min)
+      epicEvent(`candles: ${nx.why} (${zk.lit.join(' ') || 'none lit'})`);
+      const before = JSON.stringify(obs) + forceRoom + skip.length;
+      const pick = await instAsk({ id: 'zk-none', text: `Zaken not found: ${nx.why}`, why: 'Tap the candle that was read wrong, or the room where Zaken is. Nothing changes in 3 min = the run stops.', fixes: [{ label: 'Stop the run', fix: 'answer zk-none Stop the run' }], def: 'Stop the run', waitMs: 180000 }, runId, () => { zkFixes(); return JSON.stringify(obs) + forceRoom + skip.length !== before; });
+      if (pick !== '(fixed)') return { ok: false, why: `Zaken not found: ${nx.why}`, notFound: true };
+      n--; continue;
+    }
+    const k = nx.candle;
+    epicSetPre('search', `candle ${k.id} (floor ${k.floor}): ${nx.why}`); instPhase('candles', `candle ${k.id} (floor ${k.floor}) - ${nx.why}`);
+    epicSetPre('search', `candle ${k.id} (floor ${k.floor}): ${nx.why}`);
+    await walkTo3(k); if (!regroupAlive(runId)) break;
+    zkFixes(); if (skip.includes(k.id)) continue;                       // INSTLIVE: skipped by the owner on the way
+    if (nx.kind === 'last') {
+      // PREPARE_PULL: everyone here and alive, then the tank lights the 4th blue (Zaken's adds go for whoever lights it)
+      // INSTLIVE: somebody missing = a need (go on without / wait 2 more min / stop); nobody answers in 90 s = go on (as before)
+      { let w = wholeTeamHere(700);
+        if (!w.ok) {
+          instPhase('gather', `waiting for ${w.missing.join(', ')} before the last candle`);
+          let waitMore = 0;
+          const ask = instAsk({ id: 'zk-gather', text: `Missing before the last candle: ${w.missing.join(', ')}`, why: 'The 4th blue candle wakes Zaken. Nobody answers in 90 s = the team goes on without them.', fixes: [{ label: 'Go on without them', fix: 'answer zk-gather Go on without them' }, { label: 'Wait 2 more min', fix: 'answer zk-gather Wait 2 more min' }, { label: 'Stop the run', fix: 'answer zk-gather Stop the run' }], def: 'Go on without them', waitMs: 90000 }, runId, () => { w = wholeTeamHere(700); return w.ok; });
+          const pick = await ask;
+          if (pick === 'Stop the run') return { ok: false, why: 'stopped by the owner before the last candle' };
+          if (pick === 'Wait 2 more min') { waitMore = now() + 120000; while (now() < waitMore && regroupAlive(runId)) { w = wholeTeamHere(700); if (w.ok) break; setTask(`epic: waiting for ${w.missing.join(', ')} (owner: 2 more min)`); await sleep(2000); } }
+          if (!w.ok) epicEvent(`last candle: still missing ${w.missing.join(', ')} - going on`);
+        } }
+      const tank = epicTankName(); zk.room = nx.room; zk.lastBy = tank; instPhase('lastcandle', `${tank} lights the last candle ${k.id} - Zaken is in room ${nx.room}`); zkB();
+      SayToParty(`[epic] Zaken is in room ${nx.room} (floor ${k.floor}): ${tank} lights the last candle - get ready`); epicEvent(`room ${nx.room}: ${tank} lights the last candle ${k.id}`);
+      let ok = false;
+      if (tank === Me.Name) { gkFail = ''; ok = await epicDialogChain(N, [], null, {}); }
+      else {
+        const t0 = now(); App.emit('swarm.zkcandle', { only: tank, at: [k.x, k.y, k.z], npcId });
+        while (regroupAlive(runId) && now() - t0 < 60000 && !(EPICG.dialogDone[tank] && EPICG.dialogDone[tank].at > t0) && !bossUp()) await sleep(1000);
+        const d = EPICG.dialogDone[tank]; ok = !!(d && d.at > t0 && d.ok) || !!bossUp();
+        if (!ok) { epicEvent(`${tank} did not light it (${d && d.at > t0 ? d.why : 'no answer'}) - I light it`); gkFail = ''; ok = await epicDialogChain(N, [], null, {}); }
+      }
+      obs[k.id] = 'blue'; zk.blues++; zk.lit.push(k.id + 'B'); zkB();
+      { const t1 = now(); while (regroupAlive(runId) && now() - t1 < 25000) { const m = bossUp(); if (m) { zkB(); return woke(m); } await sleep(1000); } }
+      return { ok: false, why: `4 blue candles lit in room ${nx.room}, ${name} not in sight`, notFound: true };
+    }
+    const before = mobIds(rr);
+    gkFail = '';
+    let litOk;
+    if (nextByTank && epicTankName() !== Me.Name) {             // INSTLIVE tanklight: the tank lights this one (he walks there, reports back)
+      nextByTank = false; const tank = epicTankName(), t0 = now(); App.emit('swarm.zkcandle', { only: tank, at: [k.x, k.y, k.z], npcId });
+      while (regroupAlive(runId) && now() - t0 < 60000 && !(EPICG.dialogDone[tank] && EPICG.dialogDone[tank].at > t0)) await sleep(1000);
+      const d = EPICG.dialogDone[tank]; litOk = !!(d && d.at > t0 && d.ok); if (!litOk) epicEvent(`${tank} did not light candle ${k.id} - I light it`);
+    }
+    if (!litOk) { nextByTank = false; litOk = await epicDialogChain(N, [], null, {}); }
+    if (!litOk) { skip.push(k.id); epicEvent(`candle ${k.id}: not in sight (${gkFail}) - another one`); instAsk({ id: 'zk-sight-' + k.id, text: `Candle ${k.id} was not in sight - skipped`, why: gkFail || 'no candle NPC near that spot', fixes: [{ label: 'OK', fix: `answer zk-sight-${k.id} OK` }], block: false }, runId); zkB(); continue; }
+    const t0 = now(); let red = false;
+    while (now() - t0 < quiet && regroupAlive(runId)) { await sleep(700); { const m = bossUp(); if (m) return woke(m); } const ids = mobIds(rr); if (Object.keys(ids).some(id => !before[id])) { red = true; break; } }
+    obs[k.id] = red ? 'red' : 'blue'; if (red) zk.reds++; else zk.blues++; zk.lit.push(k.id + (red ? 'R' : 'B'));
+    if (!red) {                                                    // INSTLIVE colour doubt: monsters 4 s after the quiet window = ask (keeps blue by itself)
+      const t2 = now(); let late = false; while (now() - t2 < 4000 && regroupAlive(runId)) { await sleep(700); if (Object.keys(mobIds(rr)).some(id => !before[id])) { late = true; break; } }
+      if (late) instAsk({ id: 'zk-doubt-' + k.id, text: `Candle ${k.id}: blue, but monsters came ${Math.round((now() - t0) / 1000)} s after lighting it`, why: 'If it was really red, mark it red: the rooms are worked out again.', fixes: [{ label: 'It was blue', fix: `answer zk-doubt-${k.id} It was blue` }, { label: 'It was red', fix: `mark ${k.id} red` }], def: 'It was blue', waitMs: 120000, block: false }, runId);
+    }
+    zkB();
+    const left = zkCandidates(D.rooms, obs).length;
+    epicEvent(`candle ${k.id} (floor ${k.floor}): ${red ? 'red' : 'blue'} - ${left} room(s) left`);
+    if (red) {
+      SayToParty(`[epic] candle ${k.id}: red - kill the monsters (${left} room(s) left)`);
+      const t1 = now(); while (regroupAlive(runId) && Object.keys(mobIds(2500)).length && now() - t1 < 180000) await sleep(1500);
+    } else SayToParty(`[epic] candle ${k.id}: blue - ${left} room(s) left`);
+  }
+  zkB();
+  return regroupAlive(runId) ? { ok: false, why: `${name} not found after ${zk.lit.length} candles`, notFound: true } : { ok: false, why: 'stopped' };
+}
+// the tank (or the named member) lights one candle at a place: walk there, talk, report back like an epic dialog
+App.on('swarm.zkcandle', async (e) => {
+  try {
+    if (e.source.characterName !== CONFIG.leader || isLeader() || Me.IsDead) return;
+    const d = e.data || {}; if (d.only !== Me.Name) return;
+    const at = d.at || []; followHold(90000); let ok = false;
+    try { if (num(at[0]) && (Math.hypot(num(at[0]) - Me.X, num(at[1]) - Me.Y) > 200 || Math.abs(num(at[2]) - Me.Z) > 150)) await walkTo(num(at[0]), num(at[1]), num(at[2]), 150, 60000, () => Me.IsDead);
+      gkFail = ''; ok = await epicDialogChain({ id: num(d.npcId) || 32705, name: "Zaken's Candle" }, [], null, {}); note(`epic: the last candle ${ok ? 'lit' : 'FAILED - ' + gkFail}`, !ok); }
+    finally { state.followHoldUntil = 0; }
+    App.emit('swarm.epicdialogr', { ok, why: ok ? '' : String(gkFail || '') });
+  } catch (er) { logError('swarm.zkcandle', er); }
+});
+/** ZAKENRUNLOG: one line per Zaken run (mode, search time, reds, kill time after the entry, who was within the kill range) */
+function zkRunLog(t, outcome) {
+  try {
+    const zk = EPICG.zk; if (!zk || !(zk.start >= (epicCtl.startedAt || 0))) return;
+    const ent = EPICG.enteredAt && EPICG.enteredAt >= (epicCtl.startedAt || 0) ? EPICG.enteredAt : zk.start, B = epicCtl.bossLast;
+    const range = num(t && t.killRange && t.killRange.range) || 1500, inR = [], outR = [];
+    if (B) [Me.Name, ...teamNames().filter(n => n !== Me.Name)].forEach(n => { const p = n === Me.Name ? { X: Me.X, Y: Me.Y, IsDead: Me.IsDead } : livePos[n]; if (!p) return; (Math.hypot(num(p.X) - B.x, num(p.Y) - B.y) <= range && !p.IsDead ? inR : outR).push(n); });
+    const line = [new Date().toISOString(), Me.Name, String(t && t.id), outcome, `search ${zk.foundAt ? Math.round((zk.foundAt - zk.start) / 1000) + ' s' : 'not found'}`, `reds ${zk.reds}`, `blues ${zk.blues}`, `room ${zk.room || '?'}`,
+      `candles ${zk.lit.join(' ')}`, `kill ${outcome === 'dead' ? ((now() - ent) / 60000).toFixed(1) + ' min after the entry' : '-'}`, `in ${range}: ${inR.join(',') || '-'}`, `out: ${outR.join(',') || '-'}`].join('\t');
+    appendShared(SWARM_ROOT + '\\Logs\\zaken_runs.log', line + '\r\n');
+    epicEvent(`Zaken run: ${line.split('\t').slice(3).join(' | ')}`);
+  } catch (e) { logError('zkRunLog', e); }
+}
 async function epicGuideStep(s, t, b, runId) {
-  if (s.do === 'dialog') return await epicDialogStep(s, t, b, runId);
+  if (s.do === 'dialog') { const r = await epicDialogStep(s, t, b, runId); if (r && r.ok && s.teleport) EPICG.enteredAt = now(); return r; }   // ZAKENRUNLOG: the entry time
   if (s.do === 'need') return await epicNeedStep(s, runId);
   if (s.do === 'wait') return await epicWaitStep(s, t, b, runId);
   if (s.do === 'probe') return await epicProbeStep(s, t, b, runId);
+  if (s.do === 'candles') return await epicCandlesStep(s, t, b, runId);   // ZAKENSEARCH-2026-12-12
   if (s.do === 'rebuff') {   // ZAKEN60-2026-12-11 (Day Zaken 60: the instance removes every buff): everyone rebuffs inside, like the Kamaloka entry
     epicEvent(s.say || 'rebuffing inside (the instance removed every buff)'); try { epicSetPre('rebuff', 'rebuffing inside'); } catch (e) { }
     const r = await teamStep(runId, 'kamarebuff', 60000); const bad = Object.keys((r && r.got) || {}).filter(n => r.got[n] && r.got[n].ok === false);
@@ -23087,7 +23422,7 @@ async function epicRoomFight(t, b, roomId, runId) {
 }
 
 // ---- leader: the mission -------------------------------------------------------------------------------------------------------------
-function epicSetPre(phase, text) { epicCtl.pre = phase; epicCtl.preText = text || ''; try { setTask(`epic ${epicCtl.boss}: ${text || phase}`); } catch (e) { } epicLiveWrite(phase); }
+function epicSetPre(phase, text) { epicCtl.pre = phase; epicCtl.preText = text || ''; try { setTask(`epic ${epicCtl.boss}: ${text || phase}`); } catch (e) { } epicLiveWrite(phase); try { if (instActive('zaken')) instPhase(phase, text || phase); } catch (e) { } }
 /** the raid live view runs before the fight too (travel / search / stage), like the area clear */
 function epicPreLive() { return isLeader() && epicCtl.mission && !epicCtl.on && !!epicCtl.boss; }
 /**
@@ -23097,6 +23432,9 @@ function epicPreLive() { return isLeader() && epicCtl.mission && !epicCtl.on && 
 async function epicMission(b, t, runId) {
   if (t && t.fightName && String(t.fightName) !== String(b.name)) b = Object.assign({}, b, { name: String(t.fightName), epicFrom: b.name });   // EPIC GUIDES: Frintezza -> Scarlet van Halisha
   Object.assign(epicCtl, { mission: true, on: false, key: String(t.id), boss: b.name, bossDb: b, t, st: null, flags: {}, seenMin: {}, focus: 0, bossLast: null, result: '', startedAt: now(), events: [] });
+  const zkInst = ((t.route && t.route.steps) || []).some(x => x.do === 'candles') || /zaken/i.test(String(t.name || b.name));   // INSTLIVE
+  if (zkInst) instStart('zaken', { boss: String(t.name || b.name), id: String(t.id), mode: String(t.id) === '29181' ? 'Day 83' : String(t.id) === '29022' ? 'Night 60' : 'Day 60', killRange: t.killRange || null });
+  let zkOutcome = 'stopped';
   try {
     epicEvent(`${t.name}: the L2Toggle guide tactic (${(t.phases || []).map(p => p.label).join(' -> ')})`);
     const r = await epicRoute(t, b, runId);
@@ -23121,6 +23459,7 @@ async function epicMission(b, t, runId) {
     epicCtl.st = epicPhaseInit(t, now());
     epicCtl.tank = epicTankName();
     epicCtl.on = true;
+    if (zkInst) instPhase('fight', `fighting ${b.name}`);
     const P0 = epicPhaseOf(t, epicCtl.st.phase) || {};
     SayToParty(`[epic] ${t.name}: ${P0.label || epicCtl.st.phase} — ${String(P0.say || '').slice(0, 200)}`);
     epicEvent(`phase ${P0.label || epicCtl.st.phase}`);
@@ -23131,10 +23470,12 @@ async function epicMission(b, t, runId) {
     EnableBot();
     const follows = (t.phases || []).some(p => p.rules && (p.rules.team === 'goto' || p.rules.tank === 'goto'));
     const outcome = await (typeof epicWaitBossDead === 'function' ? epicWaitBossDead : waitBossDead)(b, runId, CONFIG.mission.raidTimeoutMs, { range: epicDef().searchRange, lostMs: follows ? Math.max(epicDef().lostMs, 300000) : epicDef().lostMs });
-    epicCtl.result = outcome;
+    epicCtl.result = outcome; zkOutcome = outcome;
     epicEvent(`RESULT ${outcome} in phase ${epicCtl.st ? epicCtl.st.phase : '?'}`);
+    try { if (((t.route && t.route.steps) || []).some(x => x.do === 'candles')) zkRunLog(t, outcome); } catch (e) { }   // ZAKENRUNLOG-2026-12-12
     return outcome;
   } finally {
+    if (zkInst) { try { instEnd(epicCtl.result || zkOutcome); } catch (e) { } }   // INSTLIVE
     epicCtl.on = false; epicCtl.mission = false;
     try { App.emit('swarm.epic', { key: epicCtl.key, boss: epicCtl.boss, phase: 'done', rules: null, done: true }); } catch (e) { }
     epicCtl.rx = null;
@@ -23217,6 +23558,12 @@ function epicTick() {
   const pts = {}; Object.keys(Object.assign({ hold: 1, pull: 1, larva: 1, boss: 1, nest: 1, nestEntrance: 1 }, t.points || {})).filter(k => !/Note$|^stage$|^search$/.test(k)).forEach(k => { const p = pt(k); if (p) pts[k] = { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z || 0) }; });
   const msg = { key: String(t.id), boss: epicCtl.boss, phase: st.phase, label: (epicPhaseOf(t, st.phase) || {}).label || st.phase, since: st.since, rules, anchor: anc ? { x: Math.round(anc.x), y: Math.round(anc.y), z: Math.round(anc.z || Me.Z) } : null,
     enemy: enemy ? { x: Math.round(enemy.x), y: Math.round(enemy.y) } : null, tank: epicCtl.tank, pts, bossObj: live.boss ? live.boss.id : 0, larvaObj: live.larva ? live.larva.id : 0 };
+  // ZAKENANCHOR + ZAKEN83RANGE-2026-12-12 (owner's Zaken guide): t.portBack = a member farther than this (or on another floor) walks back to
+  // the boss (else the anchor); t.killRange { range, hpBelow } = everyone within range when the boss is at or below hpBelow %
+  if (num(t.portBack) > 0 || (t.killRange && num(t.killRange.range) > 0)) {
+    const bp = live.boss || anc; if (bp) msg.back = { x: Math.round(bp.x), y: Math.round(bp.y), z: Math.round(bp.z || (anc && anc.z) || Me.Z), far: num(t.portBack) || 0, keepIn: t.killRange ? num(t.killRange.range) : 0, keepHp: t.killRange ? num(t.killRange.hpBelow) || 20 : 0 };
+    msg.bossHp = live.boss ? live.boss.hp : null;
+  }
   try { msg.opener = epicGuideOpener(t, st, rules); } catch (e) { }   // EPIC GUIDES: who opens in this phase
   epicCtl.rx = Object.assign({}, msg, { at: now() });                 // my own windows' gates read the same thing
   if (ch.changed || now() - epicCtl.sent > 1500) { epicCtl.sent = now(); try { App.emit('swarm.epic', msg); } catch (e) { } }
@@ -23281,10 +23628,19 @@ async function epicRunMine(bossName) {
   } finally { if (raidSeq.runs === myRun) raidSeq.running = false; }
 }
 let epicMoveBusy = false, epicTargetSaid = 0;
+const ZKBACK = { busy: false, said: 0 };
 setInterval(() => {
   try {
     const r = epicRx(); if (!r || !r.rules || r.done || Me.IsDead || !IsCharacterReady()) return;
     followHold(8000);                                                  // no L2Swarm follow: the formation / the tank routine move us
+    // ZAKENANCHOR + ZAKEN83RANGE-2026-12-12: ported away = a real walk back (never a fight alone over there); Day 83 = inside the kill range
+    if (ZKBACK.busy) return;
+    if (r.back) { const g = zkBackDecide({ me: { x: Me.X, y: Me.Y, z: Me.Z }, back: r.back, bossHp: r.bossHp, dead: Me.IsDead });
+      if (g) { ZKBACK.busy = true; const stop = g.why === 'kill range' ? Math.max(300, num(r.back.keepIn) - 500) : 350;
+        if (now() - ZKBACK.said > 15000) { ZKBACK.said = now(); note(`epic: ${g.why === 'ported' ? 'teleported away - walking back to the fight' : 'into the kill range of ' + (r.boss || 'the boss')}`, true); try { epicEvent(`${Me.Name}: ${g.why === 'ported' ? 'teleported away, walking back' : 'into the kill range'}`); } catch (e) { } }
+        try { stopCombatG(); } catch (e) { }
+        walkTo(num(g.x), num(g.y), num(g.z), stop, 120000, () => { const q = epicRx(); return !q || !q.rules || q.done || Me.IsDead; }).catch(() => { }).then(() => { ZKBACK.busy = false; });
+        return; } }
     const R = r.rules;
     // boss off limits: never keep the boss as my target before the tactic says so
     if (R.bossOffLimits && r.bossObj && r.opener !== Me.Name) { let tg = 0; try { tg = Target ? num(Target.objId) : 0; } catch (e) { } if (tg && tg === num(r.bossObj)) { try { Send.RequestTargetCancel(0); } catch (e) { } if (now() - epicTargetSaid > 15000) { epicTargetSaid = now(); note(`epic: ${r.boss} is off limits in this phase — target dropped`); } } }
@@ -24152,6 +24508,351 @@ async function missionOrderLoop(kind, arg) {
 // RESUPOPT-2026-10-27: opt.auto = an automatic mission (daily Kamaloka, raidhunt / circuit boss, quest farm): its extra mission supplies at the
 // grocer follow the party switch missionSupplies (default ON); your !mission / !jointraid / quest order (no opt) always buys them
 const missionSupplyOk = (opt) => !(opt && opt.auto) || pautoGate('missionSupplies');
+// ===== DIMENSIONAL RIFT (RIFT-2026-12-12; owner: "Here is guide for dimensional rift", Grigory #swarmhive 2026-12-12 08:08 "can we add rift
+// farm pls" / 08:18 "just need to farm 1 room, if we dont get dat room, reenter ... 30min to farm and then room will change"; hunting.md RIFTDAILY)
+// The leader takes the team to the outer Ziggurat of the nearest catacomb / necropolis (the Dimensional Gate Keeper stands next to it), every
+// member goes to the waiting room (Gate Keeper first, else the Ziggurat), the leader enters at the Rift Post of the tier, and the team holds its
+// landing spot in each room (instanceFight with stay) until the rift moves it on. Rooms are recognised by their monster ids (Scripts/data/rift.json,
+// docs/plan/tools/rift_data.js); timers are never assumed (L2Toggle changes them): a teleport = a new room, the waiting room = the run is over.
+// Settings per party: party_tactics.json riftTier (auto|name), riftRooms ("5,7" = wanted rooms), riftReenter, riftRuns (party settings -> Fighting).
+// Link texts are not known for L2Toggle yet: they are matched by words, and every Rift page is saved to Logs/rift_page_<step>_<name>.html for the first live run.
+// RIFT-PURE-BEGIN
+const RIFTDEF = { tier: 'auto', rooms: [], reenter: false, runs: 1, spawnMs: 12000, roomMaxMs: 45 * 60000 };
+/** levels of the party -> the tier (highest band the LOWEST member fits; a named tier only when the lowest member reaches its band: never above it) | null */
+function riftTierFor(levels, tiers, want) {
+  const lo = Math.min(...levels.map(Number)), hi = Math.max(...levels.map(Number));
+  if (!isFinite(lo) || !tiers || !tiers.length) return null;
+  if (want && want !== 'auto') { const t = tiers.find(x => x.name.toLowerCase() === String(want).toLowerCase() || String(x.n) === String(want)); return t && lo >= t.min && hi <= Math.max(t.max, 99) ? t : null; }
+  return tiers.filter(t => lo >= t.min && lo <= t.max).sort((a, b) => b.n - a.n)[0] || null;
+}
+/** [{ name, frags }] + the cost per member -> { ok, short: ['Name 12/21'] } (every member pays the whole cost) */
+function riftFragShort(members, cost) {
+  const short = (members || []).filter(m => !(Number(m.frags) >= cost)).map(m => `${m.name} ${Number(m.frags) || 0}/${cost}`);
+  return { ok: !short.length, short };
+}
+/** tierRooms = rift.json rooms[tier]; ids = monster ids I see -> the room id with the most hits (0 = not known yet) */
+function riftRoomOf(tierRooms, ids) {
+  const seen = new Set((ids || []).map(Number)); let best = 0, bh = 0;
+  Object.keys(tierRooms || {}).forEach(r => { const h = (tierRooms[r].mobs || []).filter(m => seen.has(Number(m.id))).length; if (h > bh) { bh = h; best = Number(r); } });
+  return best;
+}
+/** the waiting room box (datapack zone rift_between_worlds_waitroom): the rooms lie right next to it, so never a radius */
+function riftInWaiting(x, y, W) { return !!W && W.xMin !== undefined && Number(x) >= W.xMin && Number(x) <= W.xMax && Number(y) >= W.yMin && Number(y) <= W.yMax; }
+/** a room was recognised: o = { room, wanted [ids], jumpUsed, reenter, frags ok for one more entry } -> 'fight' | 'jump' | 'exit' */
+function riftRoomDecide(o) {
+  const want = (o.wanted || []).map(Number).filter(Boolean);
+  if (!want.length || !o.room || want.includes(Number(o.room))) return 'fight';
+  if (!o.jumpUsed) return 'jump';
+  if (o.reenter && o.fragsOk) return 'exit';
+  return 'fight';
+}
+/** the link to click: kind 'waiting' (Gate Keeper / Ziggurat -> the waiting room), 'enter' (Rift Post), 'jump' (another room), 'exit'.
+ *  hunting.md RIFTDAILY: "nothing is guessed" -> conf = Scripts/data/rift_links.json { waiting: [texts], enter: [...], jump, exit } (texts seen
+ *  live, a link matches when its text contains one; enter texts may hold {tier}); words = the owner's switch _wordMatch (default OFF): then a
+ *  link may be picked by its words, but only when exactly ONE link on the page matches. null = nothing clicked (the page is saved). */
+function riftLinkPick(links, kind, tierName, conf, words) {
+  const L = (links || []).filter(l => l && l.text), low = (x) => String(x || '').toLowerCase();
+  const known = ((conf && conf[kind]) || []).map(x => low(String(x).replace(/\{tier\}/gi, tierName || '')).trim()).filter(Boolean);
+  if (known.length) { const hit = L.filter(l => known.some(k => low(l.text).includes(k))); if (kind === 'enter' && tierName && hit.length > 1) { const tt = hit.filter(l => low(l.text).includes(low(tierName))); if (tt.length === 1) return tt[0]; } if (hit.length === 1) return hit[0]; if (hit.length > 1) return null; }
+  if (!words) return null;
+  const not = /quest|fragment|contract|guardian|who are|break|information|\binfo\b/i, one = (a) => (a.length === 1 ? a[0] : null);
+  if (kind === 'waiting') return one(L.filter(l => /dimension(al)? ?(rift|gap)|\brift\b/i.test(l.text) && !not.test(l.text)));
+  if (kind === 'enter') { const tt = tierName ? L.filter(l => new RegExp(tierName, 'i').test(l.text) && /enter|go|rift/i.test(l.text)) : []; return tt.length ? one(tt) : one(L.filter(l => /\benter\b/i.test(l.text) && !not.test(l.text))); }
+  if (kind === 'jump') return one(L.filter(l => /another room|other room|change|move to/i.test(l.text)));
+  if (kind === 'exit') return one(L.filter(l => /exit|leave|return|go back/i.test(l.text) && !/another/i.test(l.text)));
+  return null;
+}
+/** the guide's bad room: healer below 30 % MP with 3+ monsters alive, or 2+ of us dead */
+function riftBadRoom(o) { return !!((o.healerMp != null && o.healerMp < 30 && o.mobs >= 3) || o.dead >= 2); }
+/** rift_rules.json -> this party's rules (defaults filled in) */
+function riftRulesOf(all, leader) {
+  const r = Object.assign({}, RIFTDEF, (all && all._defaults) || {}, (all && all[leader]) || {});
+  r.rooms = Array.isArray(r.rooms) ? r.rooms.map(Number).filter(n => n > 0 && n < 20) : [];
+  r.runs = Math.max(1, Math.min(20, Math.round(Number(r.runs) || 1)));
+  r.reenter = r.reenter === true; r.tier = String(r.tier || 'auto');
+  return r;
+}
+// RIFT-PURE-END
+const RIFTS = { data: null, dataAt: 0, live: null };
+function riftData() { if (!RIFTS.data || now() - RIFTS.dataAt > 600000) { RIFTS.dataAt = now(); try { RIFTS.data = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\rift.json`)).replace(/^﻿/, '')); } catch (e) { RIFTS.data = null; } } return RIFTS.data; }
+/** the party's Rift settings live in party_tactics.json (party settings -> Fighting -> Dimensional Rift): riftTier, riftRooms "5,7", riftReenter, riftRuns */
+function riftRules(leader) {
+  const L = leader || CONFIG.leader; let t = {}; try { t = partyTactics(L) || {}; } catch (e) { }
+  return riftRulesOf({ [L]: { tier: t.riftTier || 'auto', rooms: String(t.riftRooms || '').split(/[^0-9]+/), reenter: t.riftReenter === true, runs: t.riftRuns } }, L);
+}
+function riftLog(msg) { try { appendShared(SWARM_ROOT + '\\Logs\\rift.log', `${new Date().toISOString()}\t${Me.Name}\t${msg}\r\n`); } catch (e) { } }
+function riftLinks() { try { return JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\rift_links.json`)).replace(/^\uFEFF/, '')); } catch (e) { return {}; } }
+function riftSavePage(what, html) { try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\rift_page_${what}_${Me.Name}.html`, String(html || '')); } catch (e) { } }
+function riftHere() { const R = riftData(); return R ? riftInWaiting(Me.X, Me.Y, R.waiting) : false; }
+/** the nearest NPC of a name pattern within r (snapNpcs) */
+function riftNpcNear(re, r) { let best = null, bd = r || 1500; try { snapNpcs().forEach(n => { if (!re.test(String(n.Name))) return; const d = Math.hypot(n.X - Me.X, n.Y - Me.Y); if (d < bd && Math.abs(n.Z - meSnap().Z) < 500) { bd = d; best = n.ref; } }); } catch (e) { } return best; }
+/** open an NPC, pick the link of kind, click it. -> { ok, why, r ('tp'|'page'|...) } ; every page is saved */
+async function riftClick(re, kind, tierName, r) {
+  const npc = riftNpcNear(re, r || 1500); if (!npc) return { ok: false, why: `no ${re.source} near me` };
+  if (Distance(npc) > 120) { try { await walkDirect(npc.X, npc.Y, npc.Z, 90, 15000); } catch (e) { } }
+  const html = await openNpc(npc); riftSavePage(kind, html);
+  if (!html) return { ok: false, why: `${npc.Name} did not answer` };
+  const LC = riftLinks(), wm = LC._wordMatch === true;
+  let links = npcLinks(html), link = riftLinkPick(links, kind, tierName, LC, wm);
+  // one sub-page deep (a "Dimensional Rift" topic page before the real link)
+  if (!link && kind !== 'jump' && kind !== 'exit') { const sub = riftLinkPick(links, kind + 'Sub', tierName, LC, false) || (wm ? (links.filter(l => /rift|dimension/i.test(l.text)).length === 1 ? links.find(l => /rift|dimension/i.test(l.text)) : null) : null); if (sub) { const r2 = await dlgTpOrPage(sub, 8000, npc.Name); if (r2 === 'page') { riftSavePage(kind + '2', lastNpcHtml); links = npcLinks(lastNpcHtml || ''); link = riftLinkPick(links, kind, tierName, LC, wm); } } }
+  if (!link) { const t = links.map(l => l.text).join(' | ').slice(0, 300); riftLog(`${kind}: no link at ${npc.Name}: ${t}`); return { ok: false, why: `the "${kind}" link at ${npc.Name} is not confirmed yet - nothing clicked; page saved in Logs/rift_page_${kind}_${Me.Name}.html (links: ${t}). Add the right text to Scripts/data/rift_links.json "${kind}"` }; }
+  riftLog(`${kind}: ${npc.Name} -> "${link.text}"`);
+  const res = await dlgTpOrPage(link, 10000, npc.Name, { reclick: kind === 'waiting' });
+  if (res === 'page') riftSavePage(kind + '_after', lastNpcHtml);
+  return { ok: res === 'tp', why: res === 'tp' ? '' : `"${link.text}" at ${npc.Name}: ${res}${res === 'page' ? ' (' + String(lastNpcHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160) + ')' : ''}`, r: res };
+}
+/** member side (and the leader): from the outer Ziggurat to the waiting room. -> true when there */
+async function riftToWaiting() {
+  if (riftHere()) return true;
+  stopCombatG(); followHold(120000);
+  try {
+    for (let i = 0; i < 2 && !riftHere() && !Me.IsDead; i++) {
+      let r = await riftClick(/Dimensional Gate Keeper/i, 'waiting', '', 1800);
+      if (!r.ok && !riftHere()) r = await riftClick(/Ziggurat/i, 'waiting', '', 1800);
+      await sleep(2500);
+      if (!riftHere()) riftLog(`to the waiting room: try ${i + 1} failed (${r.why})`);
+    }
+  } finally { state.followHoldUntil = 0; }
+  if (riftHere()) { appearBurst('rift waiting room'); return true; }
+  return false;
+}
+App.on('swarm.riftwait', async (e) => {
+  try { if (e.source.characterName !== CONFIG.leader || isLeader()) return;
+    await sleep(((e.data.order || {})[Me.Name] || 0) * 3000 + 500);
+    const ok = await riftToWaiting(); note(`rift: ${ok ? 'in the waiting room' : 'could NOT get into the waiting room'}`, true);
+  } catch (er) { logError('riftwait', er); }
+});
+function riftMates() { const out = [{ name: Me.Name, lvl: num(Me.Level), frags: itemCount(7079) }]; try { teamNames().forEach(n => { if (n === Me.Name || benched(n)) return; const p = partyMember(n), lp = livePos[n] || {}; out.push({ name: n, lvl: Number(p && p.Level) || Number(lp.lvl) || 0, frags: Number(lp.rf) || 0 }); }); } catch (e) { } return out; }
+function riftSeenIds() { const ids = []; try { snapMobs().forEach(m => { if (!m.IsDead && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 3000) ids.push(num(m.NpcId !== undefined ? m.NpcId : m.Id)); }); } catch (e) { } return ids; }
+// RIFTFRAG-2026-12-12 (owner 2026-12-12: "Dimensional fragments are gained from questing inside catacombs or necropolises"; the Rift waiting
+// room itself needs fragments, live 11:07). Quest 634 "In Search of Fragments of Dimension" (repeatable, level 20+): accepted once at the
+// Dimensional Gate Keeper INSIDE a catacomb / necropolis (14 of them, next to the inner landing); after that every catacomb / necropolis monster
+// (levels 20-77) drops Dimensional Fragments (7079, datapack 10 %), no turn-in. Two parts:
+//  - every character accepts the quest when its party enters a catacomb / necropolis (party setting riftFragQuest, default ON): the leader
+//    asks the team on the inner landing (swarm.fragaccept), each walks to the Gate Keeper and clicks the quest's own datapack pages:
+//    "Quest" -> "In Search of Fragments of Dimension" -> "I'll do it!" (one clear match each, every page saved to Logs/frag_page_*).
+//  - '!riftfrag [dungeon]': the team levels in a fitting catacomb / necropolis (or the one you name) until EVERY member carries the fragments
+//    for the party's Rift settings (tier cost x runs), then it stops, says so and goes to Giran.
+// RIFTFRAG-PURE-BEGIN (no host calls: docs/plan/tools/test_riftfrag.js)
+const FRAGQ = { id: 634, steps: [/^\s*quest\s*$/i, /in search of fragments of dimension/i, /i'?ll do it/i] };
+/** the one link of a quest page step (exactly one match, else null) */
+function fragLinkPick(links, step) { const re = FRAGQ.steps[step]; if (!re) return null; const m = (links || []).filter(l => l && re.test(String(l.text || '').replace(/&#39;|&apos;|’/g, "'"))); return m.length === 1 ? m[0] : null; }
+/** the catacomb / necropolis for a fragment farm: has a Dimensional Gate Keeper (gkDungeons), its level range starts at or below the
+ *  lowest member; of those the highest range (the best drops and exp), then the name. list = catacombs.json [{ name, lvl: [a, b] }] */
+function fragPickDungeon(list, gkDungeons, minLvl) {
+  const ok = (list || []).filter(d => d && d.name && Array.isArray(d.lvl) && (gkDungeons || []).includes(d.name) && Number(d.lvl[0]) <= Number(minLvl));
+  ok.sort((a, b) => Number(b.lvl[1]) - Number(a.lvl[1]) || Number(b.lvl[0]) - Number(a.lvl[0]) || String(a.name).localeCompare(String(b.name)));
+  return ok[0] || null;
+}
+/** how many fragments each member needs: the tier's cost x the party's Rift runs */
+function fragTarget(cost, runs) { return Math.max(1, Math.round(Number(cost) || 0)) * Math.max(1, Math.min(20, Math.round(Number(runs) || 1))); }
+/** done when every member carries the target. mates = [{ name, frags }] -> { done, short: ["Bishop1 4/33", ...] } */
+function fragDone(mates, target) { const short = (mates || []).filter(m => Number(m.frags || 0) < target).map(m => `${m.name} ${Number(m.frags || 0)}/${target}`); return { done: !short.length && (mates || []).length > 0, short }; }
+// RIFTFRAG-PURE-END
+function fragQuestOn(leader) { try { const t = partyTactics(leader || CONFIG.leader) || {}; return t.riftFragQuest !== false; } catch (e) { return true; } }
+function fragHasQuest() { try { if (typeof Context !== 'undefined' && Context && Context.HasQuest && Context.HasQuest(FRAGQ.id)) return true; } catch (e) { } try { return typeof HasQuest === 'function' && !!HasQuest(FRAGQ.id); } catch (e) { return false; } }
+function fragLog(msg) { try { appendShared(SWARM_ROOT + '\\Logs\\rift.log', `${new Date().toISOString()}\t${Me.Name}\tfragments: ${msg}\r\n`); } catch (e) { } }
+/** this character: accept quest 634 at the Dimensional Gate Keeper near me. -> 'had' | 'accepted' | reason text */
+async function fragAccept() {
+  if (fragHasQuest()) return 'had';
+  if (num(Me.Level) < 20) return 'below level 20';
+  const npc = riftNpcNear(/Dimensional Gate Keeper|Gatekeeper Ziggurat/i, 2500); if (!npc) return 'no Gatekeeper Ziggurat / Dimensional Gate Keeper within 2500';   // live 12-12: the client calls it Gatekeeper Ziggurat (page: Teleport | Enter the Dimensional Rift | Quest)
+  stopCombatG(); followHold(90000);
+  try {
+    if (Distance(npc) > 120) { try { await walkDirect(npc.X, npc.Y, npc.Z, 90, 20000); } catch (e) { } }
+    let html = await openNpc(npc);
+    for (let step = 0; step < FRAGQ.steps.length && html; step++) {
+      try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\frag_page_${step}_${Me.Name}.html`, String(html)); } catch (e) { }
+      const links = npcLinks(html);
+      let link = fragLinkPick(links, step);
+      if (!link && step === 0) { link = fragLinkPick(links, 1); if (link) step = 1; }   // the Gate Keeper may list the quest on its first page
+      if (!link) { fragLog(`no step ${step + 1} link at ${npc.Name}: ${links.map(l => l.text).join(' | ').slice(0, 200)}`); return `step ${step + 1}: no clear link (page saved)`; }
+      const r = await dlgTpOrPage(link, 8000, npc.Name, {});
+      html = r === 'page' ? lastNpcHtml : '';
+      if (fragHasQuest()) break;
+    }
+    await sleep(1000);
+    return fragHasQuest() ? 'accepted' : 'the quest did not start (pages in Logs/frag_page_*)';
+  } finally { state.followHoldUntil = 0; }
+}
+App.on('swarm.fragaccept', async (e) => {
+  try { if (e.source.characterName !== CONFIG.leader || isLeader()) return;
+    await sleep(((e.data.order || {})[Me.Name] || 0) * 4000 + 500);
+    const r = await fragAccept(); if (r !== 'had') { fragLog(r); note(`fragment quest: ${r}`, true); }
+  } catch (er) { logError('fragaccept', er); }
+});
+/** leader, on the inner landing of a catacomb / necropolis: the whole team takes quest 634 (party setting, default ON) */
+async function fragTeamAccept(d) {
+  if (!fragQuestOn() || !d || !d.name) return;
+  const R = riftData(); if (!R || !(R.gateKeepers || []).some(g => g.dungeon === d.name)) return;
+  const order = {}; teamNames().filter(n => n !== Me.Name).forEach((n, i) => { order[n] = i; });
+  setTask(`fragments: the team takes the Dimensional Fragment quest in ${d.name}`);
+  App.emit('swarm.fragaccept', { order });
+  const r = await fragAccept(); if (r !== 'had') { fragLog(r); note(`fragment quest: ${r}`, true); }
+  await sleep(Object.keys(order).length * 4000 + 6000);
+}
+// the leader's '!riftfrag' farm: persisted, checked every 30 s
+const FRAG = { on: false, target: 0, dungeon: '', tier: '', at: 0 };
+function fragFile() { return `${SWARM_ROOT}\\Logs\\riftfrag_${Me.Name}.json`; }
+function fragSave() { try { File.WriteAllText(fragFile(), JSON.stringify(FRAG)); } catch (e) { } }
+try { const j = JSON.parse(String(File.ReadAllText(fragFile()))); if (j && j.on) Object.assign(FRAG, j); } catch (e) { }
+async function fragStart(arg) {
+  const R = riftData(); if (!R) { note('fragments: no Scripts/data/rift.json', true); return; }
+  const mates = riftMates(), rules = riftRules(), minL = Math.min(...mates.map(m => m.lvl || 99));
+  const tier = riftTierFor(mates.map(m => m.lvl), R.tiers, rules.tier); if (!tier) { note('fragments: no Rift tier fits the party', true); return; }
+  const gkd = (R.gateKeepers || []).map(g => g.dungeon).filter(Boolean);
+  const d = arg ? findDungeon(arg) : fragPickDungeon(catacombs(), gkd, minL);
+  if (!d) { note(`fragments: ${arg ? 'unknown dungeon "' + arg + '"' : 'no catacomb / necropolis fits level ' + minL}`, true); return; }
+  const target = fragTarget(tier.cost, rules.runs), fd = fragDone(mates, target);
+  if (fd.done) { note(`fragments: everyone already carries ${target} (${tier.name} x ${rules.runs}) — press Dimensional Rift`, true); return; }
+  Object.assign(FRAG, { on: true, target, dungeon: d.name, tier: tier.name, at: now() }); fragSave();
+  SayToParty(`[rift] farming Dimensional Fragments in ${d.name} until everyone has ${target} (${tier.name} x ${rules.runs}); short: ${fd.short.join(', ').slice(0, 150)}`);
+  fragLog(`farm start ${d.name} target ${target} (${fd.short.join(', ')})`);
+  fragCmd('!dungeon ' + d.name);
+}
+/** run one of my own orders in this window (as the party plan does) */
+function fragCmd(text) { try { handleSay(Me.Name, text, 3); } catch (e) { logError(`fragments order '${text}'`, e); } }
+function fragStop(why) { if (!FRAG.on) return; FRAG.on = false; fragSave(); fragLog('farm end: ' + why); }
+setInterval(() => {
+  try {
+    if (!FRAG.on || !isLeader()) return;
+    const fd = fragDone(riftMates(), FRAG.target);
+    if (!fd.done) return;
+    fragStop('everyone has ' + FRAG.target);
+    SayToParty(`[rift] fragments done: everyone carries ${FRAG.target} — leaving ${FRAG.dungeon}; press Dimensional Rift`);
+    note(`fragments: done (${FRAG.target} each) — the dungeon farm ends, the team goes to Giran`, true);
+    fragCmd('!dungeon off'); autoLvl.stop = true; setTimeout(() => leadGoGiran('fragments done').catch(e => logError('frag done', e)), 3000);
+  } catch (e) { logError('frag tick', e); }
+}, 30000);
+
+/** the leader's whole run (leaderMission 'rift'). -> result text */
+async function riftRun(runId, arg) {
+  const R = riftData(); if (!R) return 'no Scripts/data/rift.json';
+  const rules = riftRules(CONFIG.leader), mates = riftMates();
+  // CAPTURE (hunting.md RIFTDAILY step 1): no fragments needed - to the waiting room, open the Rift Post, save its page, never enter
+  const capture = /^capture$/i.test(String(arg || '').trim());
+  const tier = riftTierFor(mates.map(m => m.lvl), R.tiers, arg && arg !== 'auto' && !capture ? arg : rules.tier);
+  if (!tier) return `no Rift tier fits the party (levels ${mates.map(m => m.lvl).join(', ')}${rules.tier !== 'auto' ? ', chosen ' + rules.tier : ''})`;
+  if (mates.length < (R.minParty || 2)) return `the Rift needs a party of ${R.minParty || 2} or more`;
+  const fr = riftFragShort(mates, tier.cost);
+  if (!fr.ok && !capture) return `not enough Dimensional Fragments for ${tier.name} (${tier.cost} each): ${fr.short.join(', ')}`;
+  SayToParty(`[rift] ${tier.name} (levels ${tier.min}-${tier.max}, ${tier.cost} fragments each)${rules.rooms.length ? ', rooms ' + rules.rooms.join(', ') : ''}`);
+  // INSTLIVE: the live board of this run
+  const rb = { tier: tier.name, tierN: tier.n, cost: tier.cost, wanted: rules.rooms, reenter: rules.reenter, runs: rules.runs, entries: 0, rooms: [], room: 0, jumpUsed: false, capture };
+  const riftB = () => { try { rb.frags = riftMates().map(m => ({ name: m.name, frags: m.frags, lvl: m.lvl })); rb.inWaiting = riftHere(); instBoard({ rift: rb }); instWrite(); } catch (e) { } };
+  instStart('rift', {}); instPhase('travel', `${tier.name}: to the Dimensional Gate Keeper`); riftB();
+  riftLog(`start ${tier.name} rooms=${rules.rooms.join(',') || 'any'} reenter=${rules.reenter} runs=${rules.runs}`);
+  // 1) to the outer Ziggurat of the nearest dungeon that has a Gate Keeper
+  if (!riftHere()) {
+    const gks = (R.gateKeepers || []).filter(g => g.dungeon && findDungeon(g.dungeon));
+    if (!gks.length) return 'no catacomb with a Dimensional Gate Keeper in catacombs.json';
+    const g = gks.sort((a, b) => Math.hypot(a.x - Me.X, a.y - Me.Y) - Math.hypot(b.x - Me.X, b.y - Me.Y))[0], d = findDungeon(g.dungeon);
+    setTask(`rift: travelling to ${d.name} (Dimensional Gate Keeper)`);
+    if (Math.hypot(g.x - Me.X, g.y - Me.Y) > 1500) {
+      const ok = await dungeonToZiggurat(d);
+      if (!ok) return `could not get to ${d.name}: ${gkFail || '?'}`;
+    }
+    if (!regroupAlive(runId)) return 'stopped';
+    await waitForTeamHere(`rift: ${d.name}`);
+    const order = {}; teamNames().filter(n => n !== Me.Name).forEach((n, i) => { order[n] = i; });
+    App.emit('swarm.riftwait', { order });
+    await sleep(Object.keys(order).length * 3000 + 4000);
+    if (!(await riftToWaiting())) return 'could not get into the Rift waiting room (pages in Logs/rift_page_waiting_*.html)';
+  }
+  instPhase('waiting', 'in the waiting room'); riftB();
+  if (capture) {
+    if (tier.postAt && Math.hypot(tier.postAt.x - Me.X, tier.postAt.y - Me.Y) > 200) await leadTeamWalk(tier.postAt.x, tier.postAt.y, tier.postAt.z, 150, 60000);
+    const post = riftNpcNear(/Rift Post|Dimension/i, 900);
+    if (!post) return `capture: in the waiting room, but no Rift Post near (${Math.round(Me.X)},${Math.round(Me.Y)})`;
+    if (Distance(post) > 120) { try { await walkDirect(post.X, post.Y, post.Z, 90, 15000); } catch (e) { } }
+    const html = await openNpc(post); riftSavePage('enter', html);
+    const t = html ? npcLinks(html).map(l => l.text).join(' | ').slice(0, 300) : '';
+    riftLog(`capture: ${post.Name} links: ${t}`);
+    return html ? `capture done: ${post.Name} page saved (Logs/rift_page_enter_${Me.Name}.html), links: ${t}` : `capture: ${post.Name} did not answer`;
+  }
+  let runs = 0, entries = 0, result = '';
+  while (runs < rules.runs && regroupAlive(runId) && !Me.IsDead) {
+    // 2) the waiting room: the whole team, then the Rift Post of the tier
+    await instPauseGate(runId);
+    { const t0 = now(); let miss = []; let asked = null;
+      while (now() - t0 < 180000 && regroupAlive(runId)) {
+        if (!asked && now() - t0 > 20000) { const m2 = teamNames().filter(n => { const lp = livePos[n]; return n !== Me.Name && !benched(n) && !(lp && !lp.IsDead && riftInWaiting(lp.X, lp.Y, R.waiting)); }); if (m2.length) { asked = 1; instAsk({ id: 'rift-wait', text: `Not in the waiting room yet: ${m2.join(', ')}`, why: 'Nobody answers = the team waits up to 3 min, then the run ends.', fixes: m2.map(n => ({ label: `Go on without ${n}`, fix: `without ${n}` })), block: false }, runId); } } miss = teamNames().filter(n => { const lp = livePos[n]; return n !== Me.Name && !benched(n) && !(lp && !lp.IsDead && riftInWaiting(lp.X, lp.Y, R.waiting)); }); if (!miss.length) break; setTask(`rift: waiting room - waiting for ${miss.join(', ')}`); await sleep(3000); }
+      if (miss.length) { result = `not entered: ${miss.join(', ')} not in the waiting room`; break; } }
+    const now2 = riftMates(), f2 = riftFragShort(now2, tier.cost);
+    if (!f2.ok) { result = (entries ? `${entries} entr${entries === 1 ? 'y' : 'ies'} done, ` : '') + `out of fragments (${f2.short.join(', ')})`; break; }
+    if (tier.postAt && Math.hypot(tier.postAt.x - Me.X, tier.postAt.y - Me.Y) > 200) await leadTeamWalk(tier.postAt.x, tier.postAt.y, tier.postAt.z, 150, 60000);
+    { const t0 = now(); let w = wholeTeamHere(900); while (!w.ok && now() - t0 < 60000) { await sleep(2000); w = wholeTeamHere(900); } }
+    let en = null;
+    for (let tr = 0; tr < 3 && regroupAlive(runId); tr++) {
+      en = await riftClick(new RegExp('Rift Post|' + tier.name, 'i'), 'enter', tier.name, 900);
+      if (en.ok || !riftHere()) break;
+      if (/full|capacity|too many|already/i.test(en.why)) { setTask('rift: the tier is full - waiting 60 s'); await sleep(60000); continue; }
+      break;
+    }
+    await sleep(2000);
+    if (riftHere()) {
+      const why = en ? en.why : '?';
+      const pick = await instAsk({ id: 'rift-post', text: `The Rift Post did not let us in`, why: String(why).slice(0, 200), fixes: [{ label: 'Try again', fix: 'answer rift-post Try again' }, { label: 'Stop the run', fix: 'answer rift-post Stop the run' }], def: 'Stop the run', waitMs: 120000 }, runId);
+      if (pick === 'Try again') { runs = runs; continue; }
+      result = `the Rift Post did not let us in: ${why}`; break;
+    }
+    instNeedDone('rift-wait');
+    entries++; runs++; riftLog(`entered ${tier.name} (entry ${entries})`); rb.entries = entries; instPhase('room', `entry ${entries}: the first room`); riftB();
+    // 3) the rooms: until the rift sends us back to the waiting room
+    let jumpUsed = false, rooms = 0;
+    while (!riftHere() && regroupAlive(runId) && !Me.IsDead) {
+      const portAt = state.portAt || 0, t0 = now();
+      setTask('rift: new room - the team gathers'); App.emit('swarm.appear', { why: 'rift room' });
+      await sleep(R.spawnMs || RIFTDEF.spawnMs);
+      let room = 0; for (let i = 0; i < 10 && !room; i++) { room = riftRoomOf(R.rooms[tier.n], riftSeenIds()); if (!room) await sleep(2000); }
+      rooms++;
+      const boss = !!(room && R.rooms[tier.n][room] && R.rooms[tier.n][room].boss);
+      let dec = riftRoomDecide({ room, wanted: rules.rooms, jumpUsed, reenter: rules.reenter, fragsOk: riftFragShort(riftMates(), tier.cost).ok });
+      { const f = instTake(['jump', 'exit', 'stay']); if (f) { dec = f.verb === 'stay' ? 'fight' : f.verb; riftLog(`owner: ${f.verb} in room ${room || '?'}`); } }   // INSTLIVE: the owner's call wins
+      rb.room = room; rb.boss = boss; rb.rooms.push({ entry: entries, n: room, boss, dec, at: new Date().toISOString() }); if (rb.rooms.length > 30) rb.rooms.shift();
+      instPhase('room', `room ${room || '?'}${boss ? ' (Anakazel)' : ''}: ${dec === 'fight' ? 'fighting' : dec === 'jump' ? 'jumping to another room' : 'out and in again'}`); riftB();
+      SayToParty(`[rift] room ${room || '?'}${boss ? ' (Anakazel)' : ''}: ${dec === 'fight' ? 'fighting here' : dec === 'jump' ? 'not my room - jumping to another' : 'not my room - out and in again'}`);
+      riftLog(`room ${room || '?'} boss=${boss} -> ${dec}`);
+      if (dec === 'jump' || dec === 'exit') {
+        const c = await riftClick(/./, dec, tier.name, 1500);
+        if (dec === 'jump') { jumpUsed = true; rb.jumpUsed = true; }
+        if (c.ok) { await sleep(3000); if (dec === 'exit') break; continue; }
+        riftLog(`${dec} failed: ${c.why} - fighting here`);
+      }
+      // INSTLIVE: Jump / Exit pressed during the fight = the leader clicks it at once (the rift moves us, the hold step ends on the port)
+      INST.onFix = (f) => { if ((f.verb === 'jump' || f.verb === 'exit') && !INST.fixBusy) { INST.fixBusy = true; instTake([f.verb]); riftClick(/./, f.verb, tier.name, 1500).then(c => { riftLog(`owner ${f.verb}: ${c.ok ? 'ok' : c.why}`); instEvent(`${f.verb}: ${c.ok ? 'done' : 'failed - ' + c.why}`); if (c.ok && f.verb === 'jump') { jumpUsed = true; rb.jumpUsed = true; } }).catch(() => { }).then(() => { INST.fixBusy = false; }); } };
+      const fight = await teamStep(runId, 'riftfight', (R.roomMaxMs || RIFTDEF.roomMaxMs) + 60000, { boss: 'Anakazel', portAt });
+      INST.onFix = null;
+      const res = (fight.got[Me.Name] || {}).msg || '?';
+      { const last = rb.rooms[rb.rooms.length - 1]; if (last) { last.result = res; last.min = Math.round((now() - t0) / 6000) / 10; } } riftB();
+      riftLog(`room ${room || '?'} ended: ${res} after ${Math.round((now() - t0) / 60000)} min`);
+      if (res === 'wiped' || Me.IsDead) { result = `wiped in room ${room || '?'}`; break; }
+      if (res === 'timeout' && !riftHere()) { const c = await riftClick(/./, 'exit', tier.name, 1500); riftLog(`room took too long - exit: ${c.ok ? 'ok' : c.why}`); await sleep(3000); }
+    }
+    result = `${entries} entr${entries === 1 ? 'y' : 'ies'}, last one ${rooms} room${rooms === 1 ? '' : 's'}`;
+    instPhase('waiting', `back in the waiting room after entry ${entries}`); riftB();
+    if (Me.IsDead) break;
+  }
+  return result || 'done';
+}
+/** the travel half of enterDungeon: to the outer Ziggurat (Seven Signs is NOT needed for the waiting room) -> true when there */
+async function dungeonToZiggurat(d) {
+  const ent = d.entranceNpc; if (!ent) { gkFail = `${d.name} has no Ziggurat in catacombs.json`; return false; }
+  const near = () => Math.hypot(ent.x - Me.X, ent.y - Me.Y) < 1500 && Math.abs(ent.z - Me.Z) < 600;
+  if (near()) return true;
+  const g = d.gatekeeperRoute || {}, town = g.town || d.town;
+  if (town && townKeyFor(town) && currentTownKey() !== townKeyFor(town)) { if (!(await teamTeleport(town, 'rift'))) { gkFail = gkFail || `could not get to ${town}`; return false; } }
+  if (g.destination) { if (!(await teamTeleport(g.destination, 'rift'))) { gkFail = gkFail || `the gatekeeper link "${g.destination}" failed`; return false; } appearBurst('dungeon landing'); await sleep(1500); }
+  const E = d.entrance;
+  state.walkOnly = true;
+  try {
+    if (E && Math.abs(Me.Z - ent.z) > 600 && Math.hypot(E.x - Me.X, E.y - Me.Y) > 400 && !(await leadTeamWalk(E.x, E.y, E.z, 300, 900000))) { gkFail = `could not walk to the entrance of ${d.name}`; return false; }
+    if (!near() && !(await leadTeamWalk(ent.x, ent.y, ent.z, 300, 600000))) { gkFail = `could not get down to the Ziggurat of ${d.name}`; return false; }
+  } finally { state.walkOnly = false; }
+  return near();
+}
+
 async function leaderMission(kind, arg, opt) {
   if (!isLeader()) return;
   // ORDERSTICK (2026-10-10): another team task (supply run / regroup) = WAIT for it (max 10 min), it was "busy" = the order dropped
@@ -24273,6 +24974,18 @@ async function leaderMission(kind, arg, opt) {
       await teamStep(runId, 'home', g.homeTimeoutMs);
       await teamStep(runId, 'resume', 15000);
       SayToParty(`[mission] done: ${k.name} (${res})`);
+      return;
+    } else if (kind === 'rift') {
+      // RIFT-2026-12-12: the Dimensional Rift (riftRun above); the team's mission mode keeps the watchdogs off while it runs
+      await teamStep(runId, 'pause', 15000);
+      let res = '?';
+      try { res = await riftRun(runId, arg); } catch (e) { logError('rift', e); res = 'error: ' + String(e && e.message || e).slice(0, 120); }
+      try { INST.onFix = null; if (instActive('rift')) instEnd(res); } catch (e) { }   // INSTLIVE
+      riftLog('end: ' + res); SayToParty(`[rift] ${res}`); note(`rift: ${res}`, true);
+      daily.lastResult = { id: 'rift', ok: !/^(no |not |could not|the Rift|wiped|error)/i.test(res), msg: res };
+      if (riftHere()) { try { lastTownCmd = 0; await townCommand('rift: done - out of the waiting room', 'Giran'); } catch (e) { } }
+      await teamStep(runId, 'home', g.homeTimeoutMs);
+      await teamStep(runId, 'resume', 15000);
       return;
     } else { SayToParty(`[mission] unknown type '${kind}'`); return; }
 
@@ -25642,7 +26355,7 @@ function huntTarget(cx, cy, radius) {
       if (lvl && lvl > L + lvlAbove) { lvHigh[String(mb.Name)] = lvl; return no(mb); }   // SKIPSAY
       if (userSpot && lvl && lvl > L + SOLOSAFE.levelAbove && now() - (soloSafe.userLvlNoteAt || 0) > 600000) { soloSafe.userLvlNoteAt = now(); note(`solo: WARNING — ${mb.Name} (lvl ${lvl}) is ${lvl - L} levels above me; attacking it anyway because you chose this spot`, true); }
       {
-        const pk = soloPullOk({ id: num(mb.objId), x: num(mb.X), y: num(mb.Y), z: num(mb.Z) }, sMobs, { raids: sRaids }, SOLOSAFE);
+        const pk = soloPullOk({ id: num(mb.objId), x: num(mb.X), y: num(mb.Y), z: num(mb.Z) }, sMobs, { raids: sRaids }, soloPullCfg(SOLOSAFE, partyTactics(CONFIG.leader)));   // TACTSW-2026-12-12
         if (!pk.ok) { sSkipped++; sWhy = `${mb.Name}: ${pk.why}`; if (userSpot && pk.others) uFall.push({ d, n: pk.others.length, mb }); return no(mb); }
       }
     }
@@ -29436,6 +30149,7 @@ function crunCallRunner(low, own) {
     CRUNS.outSince = crit ? (CRUNS.outSince || now()) : 0;
     if (crit && now() - CRUNS.outSince > 40 * 60000) { CRUNS.outSince = now(); note('supply: the runner did not bring shots in 40 min - our own supply run', true); return false; }
   }
+  if (runnerSkipsHere()) { if (now() - (CRUNS.skipSaidAt || 0) > 600000) { CRUNS.skipSaidAt = now(); note('supply: the runner cannot enter this dungeon at its level and "Runner meets us at the dungeon door" is off - our own supply run', true); } return false; }   // TACTSW-2026-12-12
   const S = crafterSet(), lp = livePos[S.runner];
   let full100 = false; try { let c = 0; Inventory.forEach(() => { c++; }); full100 = crunFull100({ count: c, limit: num(Me.InventoryLimit), refusedN: FULLW.refused ? num(FULLW.refused.n) : 0, load: num(Me.Load), maxLoad: num(Me.MaxLoad) }); } catch (e) { }
   const d = crunCallDecide({ runner: S.runner, runnerOn: S.runnerOn, runnerFresh: !!(lp && now() - lp.at < 60000), me: Me.Name, isCrafter: Me.Name === S.crafter, lastCallAt: CRUNS.lastCallAt, now: now(), low, full100 });
@@ -32975,6 +33689,23 @@ function nextRoomPick(chosen, cands, maxDist) {
 /** NEXTROOMSW-2026-12-10: the party's "Also use the room next to my picks" switch (default ON = the owner's NEXTROOM rule) */
 function nextRoomWanted(tac) { return !(tac && tac.nextRoom === false); }
 // NEXTROOM-PURE-END
+// TACTSW-PURE-BEGIN  TACTSW-2026-12-12 (owner "Yes" to Vykaax #swarmhive 2026-12-12 02:27: Provoke, the AoE rule, the Cruma runner meeting and
+// the solo pack rule become party switches in party_tactics.json; defaults follow the death rule S1)
+/** Provoke (Warlord / Dreadnought row with when.noPull): OFF unless the party switches it on ("great in FoG, probably death in AL, Seed, DV") */
+function provokeOn(tac) { return !!(tac && tac.provoke === true); }
+/** AOENOPULL: ON unless the party switches it off */
+function aoeSafeOn(tac) { return !(tac && tac.aoeSafe === false); }
+/** AoE rows the AOENOPULL check never holds back: spoil / sweep skills and AoE stuns (Vykaax: "not a bad thing that Warlords aoe stun") */
+function aoeAlwaysOk(name, ab) { return /spoil|sweep/i.test(String(name || '')) || /thunder storm|shock blast|earthquake|shock stomp/i.test(String(name || '')) || /stun/i.test(String(ab || '')); }
+/** RUNNERCAP: ON unless the party switches it off (OFF = the runner does not serve the party there; the party makes its own supply trip) */
+function runnerMeetOn(tac) { return !(tac && tac.runnerMeet === false); }
+/** the party hunts where the runner cannot enter at its level and the party switched the meeting off: no runner call, own supply trip */
+function runnerSkipsParty(cap, tac) { return !!cap && !runnerMeetOn(tac); }
+/** SOLOSAFE pull rule: ON unless the party switches it off (OFF = a solo character may pull a pack; never next to a raid boss) */
+function soloNoPacksOn(tac) { return !(tac && tac.soloNoPacks === false); }
+/** the solo pull config: the pack count is lifted when the switch is off (the raid boss check stays) */
+function soloPullCfg(base, tac) { return soloNoPacksOn(tac) ? base : Object.assign({}, base, { pullOthers: 999 }); }
+// TACTSW-PURE-END
 /** NEXTROOM: a target (like multiTargets' rooms) for the nearest free room next to the chosen rooms of sel, or null */
 function nextRoomFor(sel, T) {
   try {
@@ -36690,6 +37421,7 @@ async function enterDungeon(name) {
     if (missing.length) { note(`dungeon: ${missing.join(', ')} did not get inside — they try once more`, true); App.emit('swarm.zig', { name: d.name, order: {} }); await sleep(15000); } }
   if (!insideDungeon(d)) { gkFail = `not inside ${d.name} after the Ziggurat (${Math.round(Me.X)},${Math.round(Me.Y)},${Math.round(Me.Z)})`; dungeonLog(gkFail); return false; }
   note(`dungeon: inside ${d.name}`, true); dungeonLog('inside');
+  try { await fragTeamAccept(d); } catch (e) { logError('fragment quest', e); }   // RIFTFRAG-2026-12-12
   return true;
 }
 
@@ -38461,7 +39193,8 @@ setInterval(() => {
     if (inst.lastWeapon && now() - (inst.reequipAt || 0) > 2000) { inst.reequipAt = now(); Send.UseItem(inst.lastWeapon); note('instance: disarmed — weapon back on'); }
   } catch (e) { }
 }, 1500);
-async function instanceFight(bossName, ms) {
+async function instanceFight(bossName, ms, o) {
+  o = o || {};   // RIFT-2026-12-12: { stay, end }
   inst.bossName = bossName; inst.tactic = kamaTactic(bossName); inst.dodgeUntil = 0;
   if (inst.tactic.note && isLeader()) { try { kamaEvent('tactic: ' + inst.tactic.note); } catch (e) { } note(`instance tactic (${bossName}): ${inst.tactic.note}`, true); }
   if (inst.tactic.tankPole && /^sk$/.test(state.role || '')) await polearmSwap(true, true);
@@ -38477,16 +39210,18 @@ async function instanceFight(bossName, ms) {
       inst.anchor = { x: Me.X, y: Me.Y, z: Me.Z }; App.emit('swarm.ihold', inst.anchor);
       const start = { x: Me.X, y: Me.Y };
       while (now() < until && !Me.IsDead && state.running) {
+        if (o.end && o.end()) return 'moved';                                // RIFT: the rift moved us to another room / out
         if (now() < (inst.dodgeUntil || 0)) { await sleep(400); continue; }   // stepping away from the boss's area attack
         const mobs = alive(4500);
         { const bm = findMobByName(bossName, 4500); if (bm && !bm.IsDead) bossSeen = true; if (bossSeen && (!bm || bm.IsDead)) bossDead = true; }
-        if (bossDead && !mobs.length) return 'cleared';
+        if (bossDead && !mobs.length && !o.stay) return 'cleared';
         if (!mobs.length) {
           // nothing in sight but the boss is not dead: the labyrinth goes on (Kamaloka rooms lie in a line, 2-3k apart) — move the team on
           // in the direction we came in (2026-10-05: the first version stopped after room 1 and called it 'cleared')
           if (!quiet) quiet = now();
           // the room is done: everyone alive, rested and buffed before we move on (user 2026-10-05 22:05)
           if (!inst.roomReady) { await instRoomRest(inst.anchor, () => alive(1300).length > 0); inst.roomReady = true; quiet = now(); continue; }
+          if (o.stay) { setTask('rift: room quiet - holding the spot for the next spawn'); await sleep(1500); continue; }   // RIFT: the monsters respawn here
           if (now() - quiet > 8000) {
             if (!dir) dir = Math.atan2(inst.anchor.y - start.y, inst.anchor.x - start.x) || Math.PI;
             if (advanced > 14) return 'timeout';
@@ -38541,7 +39276,7 @@ async function instanceFight(bossName, ms) {
           if (roomClear && !inst.roomReady) { await instRoomRest(A, () => alive(1300).some(m => hit(m) || dist(m, inst.anchor) < 700)); inst.roomReady = true; continue; }
           const p = mobs.sort((a, b) => dist(a, A) - dist(b, A))[0];
           if (!dir && Math.hypot(p.X - start.x, p.Y - start.y) > 500) dir = Math.atan2(p.Y - start.y, p.X - start.x);
-          if (dist(p, A) > 2500) {                                   // the next group is far: the team moves up together, 1500 short of it
+          if (dist(p, A) > 2500 && !o.stay) {                        // the next group is far: the team moves up together, 1500 short of it (RIFT: never)
             const ang = Math.atan2(p.Y - A.y, p.X - A.x), step = Math.min(1200, dist(p, A) - 1500);
             inst.anchor = { x: Math.round(A.x + Math.cos(ang) * step), y: Math.round(A.y + Math.sin(ang) * step), z: Me.Z };
             App.emit('swarm.ihold', inst.anchor); setTask('instance: moving the team forward'); kamaEvent(`team moves forward together (next: ${p.Name})`); instMove(inst.anchor.x, inst.anchor.y, Me.Z); await sleep(3000); continue;
@@ -38556,6 +39291,7 @@ async function instanceFight(bossName, ms) {
     // members
     let leaderGone = 0;
     while (now() < until && !Me.IsDead && state.running) {
+      if (o.end && o.end()) return 'moved';                                // RIFT: the rift moved us
       if (inst.ended) return 'cleared';
       if (now() < (inst.dodgeUntil || 0)) { await sleep(400); continue; }   // stepping away from the boss's area attack                           // the leader says the instance is done (2026-10-05: members looped 30 min after the Hall boss died)
       // the leader left the instance (died -> town, mission over): stop at once, never walk to instance coordinates from a town
@@ -41324,7 +42060,7 @@ function nnFight(force) {
     let bd = 1e9, pullNo = 0, pullWhy = '';                           // SOLOCROWD-2026-12-11: monsters the solo pull rule refused
     const solo = soloChar(), sMobs = solo ? soloMobList() : null, sRaids = solo ? soloRaidSpots() : null, L = num(Me.Level);   // solo pull discipline (SOLOSAFE 2026-10-09)
     try { snapMobs().forEach(m => { if (!ok(m) || huntBlacklisted(m.objId) || (boss && String(m.Name) === boss)) return; const dz = Math.hypot(m.X - Z.x, m.Y - Z.y); if (dz > Z.r) return; if (!inHuntRoom(m) || foreignTagged(m)) return; const d = Math.hypot(m.X - meSnap().X, m.Y - meSnap().Y);
-      if (solo && d < bd) { const lv = npcLevel(m.NpcId !== undefined ? m.NpcId : m.Id) || num(m.Level); if (lv && lv > L + ((autoLvl.spot && autoLvl.spot.manual) ? 6 : SOLOSAFE.levelAbove)) return; const pk = soloPullOk({ id: num(m.objId), x: num(m.X), y: num(m.Y), z: num(m.Z) }, sMobs, { raids: sRaids }, SOLOSAFE); if (!pk.ok) { pullNo++; pullWhy = pk.why; return; } }
+      if (solo && d < bd) { const lv = npcLevel(m.NpcId !== undefined ? m.NpcId : m.Id) || num(m.Level); if (lv && lv > L + ((autoLvl.spot && autoLvl.spot.manual) ? 6 : SOLOSAFE.levelAbove)) return; const pk = soloPullOk({ id: num(m.objId), x: num(m.X), y: num(m.Y), z: num(m.Z) }, sMobs, { raids: sRaids }, soloPullCfg(SOLOSAFE, partyTactics(CONFIG.leader))); if (!pk.ok) { pullNo++; pullWhy = pk.why; return; } }
       if (d < bd) { bd = d; t = m; } }); } catch (e) { }
     if (t) t = t.ref;                                                  // HOSTTOUCH: .ref only for the winner (null when it left view, as before)
     if (solo) { try { const sc = soloCrowdStep(SOLOCROWD, { found: !!t, refused: pullNo, why: pullWhy, now: now() }); if (sc) { state.soloCrowd = { at: new Date().toISOString(), n: pullNo, why: pullWhy }; setTask(`autolevel: ${sc}`); note(`solo: ${sc}`, true); } else if (t) state.soloCrowd = null; } catch (e) { } }
@@ -41850,7 +42586,7 @@ setInterval(() => {
 const bench = { until: 0, names: [] };
 function benchedHall(n) { return now() < bench.until && bench.names.includes(n || Me.Name); }
 // SCOUT (2026-10-10): a character away on a scout trip counts as benched for its party (no split watchdog / left-behind regroup / stuck follow)
-function benched(n) { return runHeld(n) || handsOffOf(n) || benchedHall(n) || (typeof scoutCtl !== 'undefined' && !!scoutCtl && scoutAwayIs(n || Me.Name)) || qeAwayIs(n || Me.Name); }   // QENGINE-2026-10-12
+function benched(n) { return runHeld(n) || handsOffOf(n) || benchedHall(n) || (typeof INST !== 'undefined' && instWithout(n || Me.Name)) || (typeof scoutCtl !== 'undefined' && !!scoutCtl && scoutAwayIs(n || Me.Name)) || qeAwayIs(n || Me.Name); }   // QENGINE-2026-10-12
 App.on('swarm.bench', (e) => {
   // only MY party leader's bench counts (HALL TEAM PER PARTY 2026-10-09: two parties can run Halls at the same time; another leader's
   // bench used to land in every leader window too and its "until 0" ended my party's bench)
@@ -46380,6 +47116,10 @@ function resDecide(o) {
   const how = (man && man.how) || '';
   const dead = all.slice().sort((a, b) => resDeadRank(a) - resDeadRank(b) || String(a.name).localeCompare(String(b.name)));
   for (const d of dead) {
+    // LAVAOUT-2026-12-12 (safety.md S9): a body in the FoG lava / pool is never resurrected there — it burns again at once (Chanter2 + Spoiler1
+    // 2026-12-12 10:19, one minute after !resall); the dead one respawns in the village by itself
+    { const dz = typeof deadlyPoint === 'function' && d.z !== undefined && d.z !== null ? deadlyPoint(resNum(d.x), resNum(d.y), resNum(d.z)) : null;
+      if (dz) { waits.push({ dead: d.name, why: `${d.name} lies in ${dz.what || dz.name} — a revive there burns again; ${d.name} goes to the village instead` }); continue; } }
     // RESLOOP-2026-11-22 (Vykaax: died, resurrected and died again endlessly): dead twice within 3 min at the same place with monsters still on the spot = wait
     // (raids and your orders never wait)
     if (!man && !o.raid && resNum(d.loopN) >= 2 && resNum(d.foes) > 0) { waits.push({ dead: d.name, why: `${d.name} died here ${d.loopN} times in 3 min and ${d.foes} monster(s) are still at the body — waiting until it is safe` }); continue; }
@@ -47854,8 +48594,51 @@ setInterval(() => {
   } catch (e) { }
 }, 30000);
 // HP watch: any HP loss counts as 'taking damage' (DoT, archers out of sight, ...) for the teleport safety check (user 2026-10-04)
-const hpWatch = { hp: 0, dropAt: 0 };
-setInterval(() => { try { const h = num(Me.HP); if (hpWatch.hp && h < hpWatch.hp - 1 && !Me.IsDead) hpWatch.dropAt = now(); hpWatch.hp = h; } catch (e) { } }, 1000);
+// ENVFIGHT-2026-12-12 (safety.md S10): ... except lava / no-air with no monster on or near me: that goes to envAt, never to dropAt, so the port
+// hold, the 60 s pull-back, the escape check and my swarm.pos fight / hit report do not see a fight (the character leaves the zone: S9 LAVAOUT)
+const hpWatch = { hp: 0, dropAt: 0, envAt: 0 };
+function envMobsNear(r) { let n = 0; try { MobsList.forEach(m => { try { if (m && !m.IsDead && !ignoredMob(m) && Distance(m) <= r) n++; } catch (e) { } }); } catch (e) { } return n; }
+function envBreathAgo() { let t = 0; try { (deathRing.hits || []).forEach(h => { if (/no air/.test(String(h.who || '')) && num(h.at) > t) t = num(h.at); }); } catch (e) { } return t ? now() - t : Infinity; }
+setInterval(() => { try { const h = num(Me.HP); if (hpWatch.hp && h < hpWatch.hp - 1 && !Me.IsDead) {
+  let env = false;
+  try { env = envHpDrop({ attackerAgo: now() - (lastAttackerOnMe.at || 0), mobsNear: envMobsNear(1200), debIds: lavaMyDebuffs(), breathAgo: envBreathAgo(), inZone: !!deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z)) }); } catch (e) { env = false; }
+  if (env) hpWatch.envAt = now(); else hpWatch.dropAt = now();
+} hpWatch.hp = h; } catch (e) { } }, 1000);
+// LAVAOUT-HOST-2026-12-12 (safety.md S9): out of a deadly zone at once (see LAVAOUT-PURE)
+function lavaMyDebuffs() { const out = []; try { BuffsList.forEach(b => { const id = num(b.Id !== undefined ? b.Id : b.SkillId); if (id === 4150 || id === 4268) out.push(id); }); } catch (e) { } return out; }
+const LAVAST = { since: 0, lastTry: 0, said: 0, deadAt: 0, busy: false };
+setInterval(() => {
+  if (LAVAST.busy) return;
+  try {
+    if (!IsCharacterReady()) return;
+    const me = { x: num(Me.X), y: num(Me.Y), z: num(Me.Z), dead: !!Me.IsDead, healer: isHealerRole(), hp: num(Me.HpPercent) };
+    const zone = deadlyPoint(me.x, me.y, me.z);
+    if (!zone) { if (LAVAST.since) note('lava: out of the deadly zone', true); LAVAST.since = 0; LAVAST.deadAt = 0; return; }
+    if (typeof DLV !== 'undefined' && DLV.on) return;            // a delevel run dies on purpose (never in lava, but never in its way)
+    const t = now(); if (!LAVAST.since) LAVAST.since = t;
+    const mates = teamNames().filter(n => n !== Me.Name && livePos[n] && t - (livePos[n].at || 0) < 15000).map(n => { const p = livePos[n]; return { name: n, x: num(p.X), y: num(p.Y), z: num(p.Z), dead: !!p.IsDead, hp: num(p.hp), inZone: !!deadlyPoint(num(p.X), num(p.Y), num(p.Z)) }; });
+    const scroll = LAVAOUT.scrolls.find(id => itemCount(id) > 0) || 0;
+    const d = lavaOutDecide({ me, zone, scroll, mates, since: t - LAVAST.since, lastTry: LAVAST.lastTry ? t - LAVAST.lastTry : Infinity });
+    if (d.act === 'none') return;
+    if (t - LAVAST.said > 20000) { LAVAST.said = t; note('lava: ' + d.why, true); try { SayToParty('lava: ' + d.why.slice(0, 120)); } catch (e) { } try { intent('lava escape', d.why); } catch (e) { } }
+    if (d.act === 'respawn') { if (!LAVAST.deadAt) LAVAST.deadAt = t; if (t - LAVAST.deadAt >= LAVAOUT.respawnMs && t - LAVAST.lastTry > 10000) { LAVAST.lastTry = t; try { Send.RequestRestartPoint(0); } catch (e) { } } return; }
+    if (d.act === 'heal') return;                                 // healTick keeps healing (it is a separate fast loop)
+    LAVAST.lastTry = t; LAVAST.busy = true;
+    (async () => {
+      try {
+        takeControl('lava escape', PRIO.SURVIVE);
+        let botWas = false; try { botWas = !!IsEnabled; if (botWas) DisableBot(); } catch (e) { }   // follow / combat would break the cast
+        try { Send.StopMove(); } catch (e) { }
+        if (d.act === 'scroll') { UseItem(scroll); const t0 = now(); while (now() - t0 < 25000 && !Me.IsDead && deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z))) await sleep(500); }
+        else { lastTownCmd = 0; await townCommand('lava'); }
+        const out = !deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z));
+        try { intentDone('lava escape', out, out ? (d.act === 'scroll' ? 'Scroll of Escape took me out' : '.townname took me out') : (Me.IsDead ? 'died' : 'still in the zone — trying again')); } catch (e) { }
+        try { if (botWas && !Me.IsDead) EnableBot(); } catch (e) { }
+      } catch (e) { logError('lava escape', e); }
+      finally { releaseControl('lava escape'); LAVAST.busy = false; }
+    })();
+  } catch (e) { logError('lava tick', e); }
+}, 1500);
 // Alle vinduer melder deres position hvert 3. s (var 2 s); PartyList-positioner er ofte forældede.
 // FAN-OUT (perf audit 2026-10-07 F6): App.emit delivered every report to ALL ~38 other engines (~760 JS deliveries/s). With App.emitTo the
 // report now goes only to my own team (teamOf) + every team leader + the main leader (cross-team readers: joint raids, fund rounds,
@@ -47893,7 +48676,7 @@ setInterval(() => {
     er: (() => { try { return errandNow() || ''; } catch (e) { return ''; } })(),   // NPCTRIPHOLD: the leader does not wait for a member on its errand
     keys: dungeonKeysHeld(),                                           // DUNGEON ENTRY ITEMS 2026-10-12 (pickRoom: the party holds a mark)
     deb: myDebuffs(),                                                  // abnormal types of my debuffs (healers cure them)
-    hp: Math.round(Me.HpPercent), mp: Math.round(Me.MpPercent), role: state.role || '', lvl: num(Me.Level),
+    hp: Math.round(Me.HpPercent), mp: Math.round(Me.MpPercent), role: state.role || '', lvl: num(Me.Level), rf: itemCount(7079),   // RIFT: Dimensional Fragments
     cls: num(Me.ClassId), sur: mySurrenders(),                         // CASTPRIO team element: my class + the Surrender skills I know
     draining: !!state.draining, dlv: !!DLV.on,   // DELEVEL (2026-10-11): nobody resurrects me
     rescuing: (typeof rescueRun !== 'undefined' && rescueRun.who) || '', escaping: ESC.on ? (ESC.phase || 'on') : '',   // escape from a fight (2026-10-08): the leader's map + rescue
@@ -47915,7 +48698,7 @@ App.on('swarm.pos', (event) => {
   const d = event.data;
   if (!d || !d.name) return;
   try { const src = event.source; if (src && src.accountId) posAcct[d.name] = String(src.accountId); } catch (e) { }
-  livePos[d.name] = { Name: d.name, objId: num(d.oid) || 0, X: d.x, Y: d.y, Z: d.z, IsDead: d.dead, at: now(), resSkill: !!d.resSkill, healer: !!d.healer, scrolls: d.scrolls || 0, fight: !!d.fight, hit: d.hit === undefined ? undefined : !!d.hit, atk: d.atk === undefined ? undefined : !!d.atk, tid: num(d.tid) || 0, thp: d.thp === null || d.thp === undefined ? null : num(d.thp), withLeader: !!d.withLeader, lead: d.lead ? String(d.lead) : '', low: d.low || '', deb: d.deb || [], hp: d.hp, mp: d.mp, role: d.role || '', frenzy: !!d.frenzy, shots: d.shots || null, lvl: d.lvl || 0, acPark: !!d.acPark, rescuing: d.rescuing || '', escaping: d.escaping || '', cls: num(d.cls) || 0, dlv: !!d.dlv, sur: d.sur || null, ab: d.ab || null, bufNeed: num(d.bufNeed) || 0 };
+  livePos[d.name] = { Name: d.name, objId: num(d.oid) || 0, X: d.x, Y: d.y, Z: d.z, IsDead: d.dead, at: now(), resSkill: !!d.resSkill, healer: !!d.healer, scrolls: d.scrolls || 0, fight: !!d.fight, hit: d.hit === undefined ? undefined : !!d.hit, atk: d.atk === undefined ? undefined : !!d.atk, tid: num(d.tid) || 0, thp: d.thp === null || d.thp === undefined ? null : num(d.thp), withLeader: !!d.withLeader, lead: d.lead ? String(d.lead) : '', low: d.low || '', deb: d.deb || [], hp: d.hp, mp: d.mp, role: d.role || '', frenzy: !!d.frenzy, shots: d.shots || null, lvl: d.lvl || 0, rf: num(d.rf) || 0, acPark: !!d.acPark, rescuing: d.rescuing || '', escaping: d.escaping || '', cls: num(d.cls) || 0, dlv: !!d.dlv, sur: d.sur || null, ab: d.ab || null, bufNeed: num(d.bufNeed) || 0 };
   try { if (livePos[d.name]) livePos[d.name].keys = Array.isArray(d.keys) ? d.keys : []; } catch (e) { }   // DUNGEON ENTRY ITEMS 2026-10-12
   try { if (livePos[d.name]) livePos[d.name].er = d.er ? String(d.er) : ''; } catch (e) { }   // NPCTRIPHOLD
   try { if (livePos[d.name]) livePos[d.name].rk = d.rk && typeof d.rk === 'object' ? d.rk : null; } catch (e) { }   // RESURRECTION 2026-10-13: its res kit (resGather)
@@ -49689,7 +50472,9 @@ function levelByUser(why) { return /^(!|level to |your order|clan quest)/i.test(
 // watchdog) went back to Giran for another run with nothing low. Now such a trip also needs someone to be low, and never while the party's
 // runner is on and answering (crafter.md: a low party CALLS the runner instead of a supply run; the supply watch already does that).
 function supplyAnyLow() { try { return !!supplyLow.what || teamNames().some(n => { const lp = livePos[n]; return !!(lp && lp.low && now() - lp.at < 60000); }); } catch (e) { return true; } }
-function runnerCovers() { try { const S = crafterSet(), lp = S.runner ? livePos[S.runner] : null; return !!(S.runnerOn && S.runner && S.runner !== Me.Name && lp && now() - lp.at < 60000 && !(typeof crafterModeMe === 'function' && crafterModeMe())); } catch (e) { return false; } }
+function runnerCovers() { try { const S = crafterSet(), lp = S.runner ? livePos[S.runner] : null; return !!(S.runnerOn && S.runner && S.runner !== Me.Name && lp && now() - lp.at < 60000 && !(typeof crafterModeMe === 'function' && crafterModeMe()) && !runnerSkipsHere()); } catch (e) { return false; } }
+/** TACTSW-2026-12-12: my party hunts in a dungeon the runner cannot enter at its level (RUNNERCAP) and its "Runner meets us at the dungeon door" switch is OFF */
+function runnerSkipsHere() { try { const S = crafterSet(), lp = S.runner ? livePos[S.runner] : null; const w = dzFloor(dungeonRooms(), num(Me.X), num(Me.Y), num(Me.Z)); const cap = w && w.d && w.fi >= 0 ? crunCapFor(w.d.key, lp ? num(lp.lvl) : 0) : 0; return runnerSkipsParty(cap, partyTactics(CONFIG.leader)); } catch (e) { return false; } }
 /** pure: does a re-travel / regroup go through Giran for supplies? */
 function supplyTripDecide(o) { return !!(o && o.due && o.watchOn && o.anyLow && !o.runner); }
 function supplyTripWanted() { return supplyTripDecide({ due: supplyDueNow(), watchOn: pautoOn('supplyWatch'), anyLow: supplyAnyLow(), runner: runnerCovers() }); }
@@ -51928,6 +52713,23 @@ function sfMember() { try { return !isLeader() && swarmFightOn() && !sfExcluded(
 function sfMageDecide(o) { const c = o || {}; if (!c.sfMember || !c.phase || c.healer || c.buffer || c.handsOff) return false; const ct = String(c.classType == null ? '' : c.classType).toUpperCase();
   if (ct) return ct === 'MAGE' || ct === 'SUPPORT' || ct === '0' || ct === '2'; return /necromancer|nuker|mage|wizard|summoner/.test(String(c.role || '')); }
 // SFMAGE-PURE-END
+// MAGESWING-2026-12-12 (Grigory 2026-12-12 08:47: "i choose l2swarm skills" - Storm Screamers cast OldTank / Hurricane, then melee 2-3 s,
+// cast again, melee again; SFMAGE took Follow Attack away but L2Swarm's OWN combat still swings the weapon while no spell is ready). Every own
+// weapon hit (OnAttack with me as the attacker; spells are MagicSkillUse, never OnAttack) of a Fight-with-L2Swarm mage member stops the swing at
+// once (Send.StopMove: the server drops the attack intention, the target stays selected) so L2Swarm's next spell goes out on the same target.
+// At most once a second; never while casting; never for a hands-off character / healer / buffer (sfMageNow already says no to them).
+// MAGESWING-PURE-BEGIN
+function mageSwingDecide(o) { const c = o || {}; if (!c.mage || c.casting || c.dead) return false; return !(Number(c.sinceLast) < 1000); }
+// MAGESWING-PURE-END
+const MAGESWING = { last: 0, n: 0 };
+function mageSwingCheck(targetId) {
+  let mage = false; try { mage = sfMageNow(); } catch (e) { mage = false; }
+  let casting = false; try { casting = !!(Me.IsCasting); } catch (e) { }
+  if (!mageSwingDecide({ mage, casting, dead: !!Me.IsDead, sinceLast: now() - MAGESWING.last })) return;
+  MAGESWING.last = now(); MAGESWING.n++;
+  try { Send.StopMove(); } catch (e) { }
+  if (MAGESWING.n === 1 || MAGESWING.n % 50 === 0) intent('fight', `mage: stopped a weapon swing between spells (${MAGESWING.n} so far) - L2Swarm's next spell goes on the same target`);
+}
 const SFMAGE = { at: 0, v: false };
 function sfMageNow() { if (now() - SFMAGE.at < 2000) return SFMAGE.v; SFMAGE.at = now();
   let ct = ''; try { const v = Me.ClassType; ct = v == null ? '' : (typeof v === 'object' && typeof v.ToString === 'function') ? String(v.ToString()) : String(v); } catch (e) { ct = ''; }
@@ -53278,6 +54080,18 @@ function handleSay(charName, text, messageType) {
     if (sub === 'hunt') { if (isLeader()) leadSoulHunt(String(parts[2] || '').toLowerCase()).then(r => soulLog('!soul hunt: ' + r)).catch(e => logError('!soul hunt', e)); return; }
     const c = myCrystals();
     SayToParty(`[soul] ${Me.Name}: ${c.length ? c.map(x => x.color + ' ' + x.stage + (x.count > 1 ? ' x' + x.count : '')).join(', ') : 'no crystal'} (${soulPref(Me.Name)}) ${JSON.stringify(soulUse.results)}${soulUse.why ? ' | ' + soulUse.why : ''}`);
+    return;
+  }
+  if (cmd === '!inst') {   // INSTLIVE-2026-12-12: the owner's fix for the running Zaken / Rift run (dashboard #/zaken, #/rift)
+    if (!isLeader()) return;
+    instFixOrder(parts.slice(1).join(' '));
+    return;
+  }
+  if (cmd === '!riftfrag') {   // RIFTFRAG-2026-12-12: farm Dimensional Fragments in a catacomb / necropolis until the Rift settings are covered
+    const arg = parts.slice(1).join(' ').trim();
+    if (!isLeader()) return;
+    if (/^(off|stop)$/i.test(arg)) { fragStop('your order'); note('fragments: farm off', true); fragCmd('!dungeon off'); return; }
+    fragStart(arg).catch(e => logError('!riftfrag', e));
     return;
   }
   if (cmd === '!dungeon') {

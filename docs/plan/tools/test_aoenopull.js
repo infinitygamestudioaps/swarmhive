@@ -44,7 +44,7 @@ t('a monster fighting another player (not one of us) is free: an AoE would pull 
 // ---- the gate in crLive
 const cr = fnSrc('crLive') || '';
 t('crLive: every AoE row (aoe / aoe-self) of a non-tank asks aoeFreeMobs and is off when it finds one',
-  /AOENOPULL[\s\S]*s\.cr\.a === 'aoe' \|\| s\.cr\.a === 'aoe-self'\) && (?:!aoeImTank\(\)|\(!aoeImTank\(\) \|\| w\.noPull\))\) \{[\s\S]*aoeFreeMobs\([\s\S]*if \(s\.crFree > 0\) s\.crOk = false/.test(cr));
+  /AOENOPULL[\s\S]*s\.cr\.a === 'aoe' \|\| s\.cr\.a === 'aoe-self'\) && (?:!aoeImTank\(\)|\(!aoeImTank\(\) \|\| w\.noPull\))(?: && \(w\.noPull \|\| \(aoeSafeOn\(tsw\) && !aoeAlwaysOk\(s\.name, s\.ab\)\)\))?\) \{[\s\S]*aoeFreeMobs\([\s\S]*if \(s\.crFree > 0\) s\.crOk = false/.test(cr));
 t('crLive: aoe-self is measured around me, aoe around the target, radius at least 150 + 50 margin',
   /cx = s\.cr\.a === 'aoe-self' \? Me\.X : T\.X/.test(cr) && /Math\.max\(150, num\(s\.cr\.radius\)\) \+ 50/.test(cr));
 vm.runInContext(fnSrc('aoeImTank'), ctx);

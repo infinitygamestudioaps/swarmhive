@@ -67,7 +67,7 @@
     { key: 'spotLevelCheck', char: false, group: 'combat', label: 'Ask me before hunting a chosen spot above our level', help: 'Off (default): a hunting spot you choose (party card, plan step, order) is always used, even when its monsters are above the safe level; the party only warns in party chat and on the party card. On: such a spot waits for your OK (the Override button on the party card) and the party hunts its automatic spot meanwhile.' }];
   const CB_SHORT = { skills: 'skills', heals: 'heals', potions: 'potions', swarmFight: 'L2Swarm fights' };
   const GMODES = ['collector', 'auto', 'list', 'none'];   // FUNDCOLLECTOR-2026-10-25: the collector is the default giver
-  const TACT_DEF = { mode: 'off', pairSize: 2, maxPairs: 3, leash: 900, zoneScale: 1, minDealers: 4, levelMargin: 2, fallbackHp: 40, includeBuffers: false, aoeMin: 3, raidAoe: 'primary', assist: true, destroyerDrain: false, spotEmptySec: 0, soloEscape: true, drainKit: true, drainDuel: true };   // DRAINWAY-2026-10-30: + drainKit / drainDuel; soloEscape was missing here, so the page dropped it before saving
+  const TACT_DEF = { mode: 'off', pairSize: 2, maxPairs: 3, leash: 900, zoneScale: 1, minDealers: 4, levelMargin: 2, fallbackHp: 40, includeBuffers: false, aoeMin: 3, raidAoe: 'primary', assist: true, destroyerDrain: false, spotEmptySec: 0, soloEscape: true, drainKit: true, drainDuel: true, nextRoom: true, provoke: false, aoeSafe: true, runnerMeet: true, soloNoPacks: true, riftTier: 'auto', riftRooms: '', riftReenter: false, riftRuns: 1, riftFragQuest: true };   // TACTSW-2026-12-12, RIFT-2026-12-12: + the four party switches (nextRoom was missing too)   // DRAINWAY-2026-10-30: + drainKit / drainDuel; soloEscape was missing here, so the page dropped it before saving
   const DESTS = [['auto', 'Clan if a member, else its own'], ['clan', 'Clan warehouse'], ['private', 'Its own warehouse']];
   const MODES = [['rules', 'Smart: materials, old gear, letters…'], ['all', 'Everything except what it uses'], ['off', 'Nothing']];
   const TRIGS = [['bag', 'When the bag holds more than … kinds'], ['weight', 'When it carries more than … % weight'], ['supply', 'Only during supply runs'], ['town', 'Whenever it is idle in its town']];
@@ -567,6 +567,31 @@
         <label class="ps-chk"><input type="checkbox" data-pschk="tactics.drainDuel"${t.drainDuel !== false ? ' checked' : ''}> Hit each other down to low HP</label>
         <div class="ps-what">${t.drainDuel !== false ? 'On — what the gear swap did not do, the two destroyers do by hitting each other (one careful swing at a time).' : 'Off — destroyers never hit each other (high levels: they kill each other); the gear swap is all.'}</div></div>`;
       if (t.destroyerDrain) sum += ' · destroyer drain' + (t.drainKit === false ? ' (no kit)' : '') + (t.drainDuel === false ? ' (no hitting)' : '');
+      // TACTSW-2026-12-12 (owner YES to Vykaax #swarmhive 2026-12-12): four rules the party chooses
+      body += `<label class="ps-chk"><input type="checkbox" data-pschk="tactics.provoke"${t.provoke === true ? ' checked' : ''}> Warlords / Dreadnoughts use Provoke</label>
+        <div class="ps-what">${t.provoke === true ? 'On — Provoke holds a pack of 2+ monsters that already fight the party (never when an idle monster stands in its reach, never near a raid boss). Good in Forge of the Gods; risky where monsters hit hard.' : 'Off (default) — Provoke is never cast. Switch it on where your tank can hold a whole pack, e.g. Forge of the Gods.'}</div>
+        <label class="ps-chk"><input type="checkbox" data-pschk="tactics.aoeSafe"${t.aoeSafe !== false ? ' checked' : ''}> Area skills only when every monster in range already fights us</label>
+        <div class="ps-what">${t.aoeSafe !== false ? 'On (default) — an area skill (Mass Gloom, Corpse Burst, Hurricane ...) from anyone but the tank waits while an idle monster stands in its blast. Spoil / sweep skills and area stuns are never held back.' : 'Off — area skills fire whenever enough monsters stand at the target, also into idle ones (faster, but the caster can pull extra monsters).'}</div>
+        <label class="ps-chk"><input type="checkbox" data-pschk="tactics.runnerMeet"${t.runnerMeet !== false ? ' checked' : ''}> Runner meets us at the dungeon door (Cruma Tower)</label>
+        <div class="ps-what">${t.runnerMeet !== false ? 'On (default) — when the runner is above the dungeon\'s level limit (Cruma Tower: 55), one member walks out to it, takes the party\'s shots, hands over the loot and walks back.' : 'Off — in such a dungeon the party does not call the runner; it makes its own town supply trip when something runs low.'}</div>
+        <label class="ps-chk"><input type="checkbox" data-pschk="tactics.soloNoPacks"${t.soloNoPacks !== false ? ' checked' : ''}> Solo: never pull a monster standing in a pack</label>
+        <div class="ps-what">${t.soloNoPacks !== false ? 'On (default) — a character hunting alone only pulls a monster with at most 1 other aggressive monster near it.' : 'Off — a character hunting alone also pulls monsters in packs (your choice that the area is safe for it). Never next to a raid boss.'}</div>`;
+      if (t.provoke === true) sum += ' · Provoke on';
+      if (t.aoeSafe === false) sum += ' · area skills free';
+      if (t.runnerMeet === false) sum += ' · no runner at the door';
+      if (t.soloNoPacks === false) sum += ' · solo pulls packs';
+      // RIFT-2026-12-12 (owner's Dimensional Rift guide, Grigory #swarmhive 12-12 "farm 1 room, if we dont get dat room, reenter"): the order Dimensional Rift
+      body += `<div class="ps-sub"><b>Dimensional Rift</b></div>
+        ${sel('tactics.riftTier', t.riftTier || 'auto', [['auto', 'Auto (fits the lowest level)'], ['Recruit', 'Recruit 20-30'], ['Soldier', 'Soldier 31-41'], ['Officer', 'Officer 42-51'], ['Captain', 'Captain 52-61'], ['Commander', 'Commander 62-71'], ['Hero', 'Hero 72+']], 'Rift tier')}
+        ${inp('tactics.riftRooms', t.riftRooms || '', 'Rooms we want (empty = any)', { mode: 'text', ph: 'e.g. 5,7', small: true })}
+        ${sel('tactics.riftRuns', Number(t.riftRuns) || 1, [[1, '1 entry'], [2, '2 entries'], [3, '3 entries'], [5, '5 entries'], [10, '10 entries']], 'Entries per order (fragments allowing)')}
+        <label class="ps-chk"><input type="checkbox" data-pschk="tactics.riftReenter"${t.riftReenter === true ? ' checked' : ''}> Wrong room: out and in again</label>
+        <div class="ps-what">Rooms 1-9 of the tier (9 = Anakazel). Soldier rooms 5 + 7 hold the Invader Food monsters (EAC / EWC drops). A wrong room is first left with the one free jump to another room${t.riftReenter === true ? '; if that is wrong too, the party leaves and enters again (costs every member the fragments again)' : '; then the party fights where it lands'}. Every member needs the Dimensional Fragments of the tier.</div>`;
+      // RIFTFRAG-2026-12-12 (owner: fragments come from questing inside catacombs / necropolises): quest 634 on every catacomb entry
+      body += `<label class="ps-chk"><input type="checkbox" data-pschk="tactics.riftFragQuest"${t.riftFragQuest !== false ? ' checked' : ''}> Take the Dimensional Fragment quest in catacombs</label>
+        <div class="ps-what">${t.riftFragQuest !== false ? 'On (default) — when the party enters a catacomb / necropolis, everyone accepts quest 634 at its Dimensional Gate Keeper; every monster there can then drop Dimensional Fragments (the Rift needs them). Order "Farm Dimensional Fragments" hunts until everyone has enough.' : 'Off — nobody takes quest 634: catacomb monsters drop no Dimensional Fragments.'}</div>`;
+      if (t.riftFragQuest === false) sum += ' · no fragment quest';
+      if (t.riftTier && t.riftTier !== 'auto') sum += ' · Rift ' + t.riftTier;
       // SOLOESC-2026-10-28 (Hero): the solo escape is a choice (default ON)
       body += `<label class="ps-chk"><input type="checkbox" data-pschk="tactics.soloEscape"${t.soloEscape !== false ? ' checked' : ''}> Solo: escape when a fight goes badly</label>
         <div class="ps-what">${t.soloEscape !== false ? 'On — a character hunting alone below 50 % HP with 2+ monsters on it (or below 30 % still hit) uses crowd control, runs to a safe spot and goes to town.' : 'Off — a character hunting alone never runs away; it fights on with potions and heals.'}</div>`;
@@ -933,7 +958,7 @@
     if (e.target && e.target.dataset && e.target.dataset.pslootin) { PS_LOOTIN[e.target.dataset.pslootin] = e.target.value; return; }   // LOOT RULES: the "add an item" boxes (not part of Save)
     const t = e.target; if (!t.dataset || !t.dataset.psin) return;
     const p = t.dataset.psin; validate(p, t.value.trim());
-    setP(p, /^routes\./.test(p) ? (t.value.trim() === '' ? null : PS.bad[p] ? t.value.trim() : Number(t.value.trim())) : /^tactics\./.test(p) ? (PS.bad[p] ? t.value.trim() : Number(t.value.trim())) : t.value.trim());   // MOVETOGETHER step 2: route numbers (empty = default)
+    setP(p, /^routes\./.test(p) ? (t.value.trim() === '' ? null : PS.bad[p] ? t.value.trim() : Number(t.value.trim())) : /^tactics\.(?!riftRooms$)/.test(p) ? (PS.bad[p] ? t.value.trim() : Number(t.value.trim())) : t.value.trim());   // MOVETOGETHER step 2: route numbers (empty = default)
     t.toggleAttribute('aria-invalid', !!PS.bad[p]);
     renderBar();
   }
@@ -943,7 +968,7 @@
     if (t.dataset.pssel) {
       const p = t.dataset.pssel; let v = t.value;
       if (t.dataset.kind === 'tri') v = v === '' ? null : v === 'on';
-      else if (/^tactics\./.test(p)) v = Number(v);
+      else if (/^tactics\./.test(p) && p !== 'tactics.riftTier') v = Number(v);
       setP(p, v); render(true); return;
     }
     if (t.dataset.pschk) { setP(t.dataset.pschk, !!t.checked); render(true); }

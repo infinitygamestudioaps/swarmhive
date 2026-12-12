@@ -16,6 +16,7 @@ async function run(opts) {
     oqLive: (seq, d) => { S.live += d; }, oqSeqOk: (seq, w) => { S.ok = w; }, oqSeqFail: (seq, w) => { S.fail = w; },
     SayToParty: (t) => S.said.push(t), note: () => { },
     freeTeamForOrder: async () => true,
+    App: { on: () => { }, emit: () => { } },   // RIFT-2026-12-12: the Rift listeners (swarm.riftwait ...) now sit inside this block
   };
   env.leaderMission = async (kind, arg) => { S.tries++; S.t += 5000; if (opts.result && S.tries >= opts.result) env.setResult({ boss: arg, outcome: 'dead', at: S.t }); };
   const f = new Function(...Object.keys(env), block + '\nreturn { loop: missionOrderLoop, setResult: (r) => { missionResult = r; }, R: MISSION_RETRY };');

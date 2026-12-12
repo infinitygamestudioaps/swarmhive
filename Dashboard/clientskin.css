@@ -1,0 +1,34 @@
+/* CLIENTSKIN-2026-12-12 (pages.md DESIGN2026 D6, owner 2026-12-12: "make it with lineage 2 style graphics" + "it looks like you removed all the
+   data ... It's really important data"): the Lineage II client's own window parts on EVERY page, on top of the D5 skin; it only adds game art,
+   it never hides, moves or shortens a page's data. Loaded last (index.html), so it is one layer that can be switched off by removing the link.
+   1. every window (.win) carries the client's ornate silver title frame (Frame_DF_Hor_Large_*) across its top edge
+   2. the page lies on the dimmed world map (the client's own map art), so the windows read as windows over the game
+   3. class / role icons sit in the client's item-slot box (ItemWindow_DF_SlotBox, one 32 px cell) */
+
+/* 2. ground: the world map, dark enough that every token contrast of D5 still holds (the windows are opaque) */
+body {
+  background:
+    linear-gradient(rgba(7, 9, 8, .74), rgba(7, 9, 8, .86)),
+    url('/maptiles/22_22.jpg') center top / 1024px repeat;
+  background-attachment: fixed;
+}
+@media (max-width: 760px) { body { background-attachment: scroll; background-size: auto, 640px; } }   /* iOS paints fixed grounds badly */
+
+/* 1. the title frame: tile between the two carved ends, the filigree centre on top; drawn over the window's top border, never over content */
+.win { margin-top: 4px; padding-top: 30px; }
+.win::before, .win::after { content: ''; position: absolute; top: -14px; height: 34px; pointer-events: none; z-index: 1; }
+.win::before { left: 6px; right: 6px; background: url('/icons/L2UI_CT1/Frame_DF_Hor_Large_Tile.png') left top / auto 34px repeat-x; }
+.win::after {
+  left: -14px; right: -14px;
+  background:
+    url('/icons/L2UI_CT1/Frame_DF_Hor_Large_Left.png') left top / 36px 34px no-repeat,
+    url('/icons/L2UI_CT1/Frame_DF_Hor_Large_Right.png') right top / 36px 34px no-repeat,
+    url('/icons/L2UI_CT1/Frame_DF_Hor_Large_Center.png') center top / 144px 34px no-repeat;
+}
+/* a window inside a window (rare) keeps the plain edge: one frame per screen block */
+.win .win::before, .win .win::after { display: none; } .win .win { padding-top: 12px; }
+
+/* 3. slot boxes: the member row / character head class icon */
+.mem2 .ic { width: 32px; height: 32px; padding: 4px; box-sizing: border-box; background: url('/icons/L2UI_CT1/ItemWindow_DF_SlotBox.png') 0 0 / 192px 384px; border: 0; }
+.mem2 .ic .gi.role { width: 24px; height: 24px; display: block; }
+img.ic { box-sizing: border-box; padding: 2px; background: url('/icons/L2UI_CT1/ItemWindow_DF_SlotBox.png') 0 0 / calc(100% * 6) calc(100% * 12); border: 0; }

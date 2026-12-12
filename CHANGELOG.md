@@ -2,6 +2,21 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.14 (2026-12-12)
+
+- v1.14.14: live Zaken and Rift pages, the Dimensional Rift, a new Lineage II look and lava safety (thanks to Vykaax, Grigory and LuckyStrikz)
+- New: Dimensional Rift runs (asked by Grigory) and farming Dimensional Fragments in catacombs / necropolises
+- New: live Zaken and Rift pages under Hunting - follow a run, answer its questions and fix it by tapping a candle, a room or a member
+- Zaken Day 60 / Day 83: candle search from the cavern map, the tank lights the 4th blue candle, members ported away walk back
+- Combat: four rules you can now switch per party (Vykaax's notes on v1.14.12)
+- Combat: mages no longer melee between spells in Fight with L2Swarm (reported by Grigory)
+- Look: the dashboard now uses the Lineage II client's own window frames, world map and item slots - every number stays
+- Safety: out of the Forge of the Gods lava at once (Scroll of Escape, healer heals first, no resurrect in the lava)
+- Safety: lava and no-air damage no longer counts as a fight, so .town and the team never wait for it
+- Safety: a character switched to In game with no game client running is now shown on the party card with an Out of game button
+- Tools: send your logs to us in one click from the PC page (asked by LuckyStrikz)
+- Party settings: Also use the room next to my picks showed the wrong state
+
 ## v1.14.13 (2026-12-11)
 
 - v1.14.13: the Zaken boss guides for everyone (asked by LuckyStrikz)

@@ -1,0 +1,1651 @@
+{
+ "_readme": "RIFT-2026-12-12: Dimensional Rift data (docs/plan/tools/rift_data.js from the L2J H5 datapack). Tier bands / costs = L2J defaults: VERIFY live. A room is recognised by its monster ids (unique per room). Timers are NOT here: L2Toggle changes them (Grigory: 30 min a room), the bot watches the teleport instead.",
+ "generated": "2026-12-12T08:58:58.958Z",
+ "fragment": 7079,
+ "minParty": 2,
+ "tiers": [
+  {
+   "n": 1,
+   "name": "Recruit",
+   "min": 20,
+   "max": 30,
+   "cost": 18,
+   "post": 31488,
+   "postAt": {
+    "x": -114224,
+    "y": -181504,
+    "z": -6752
+   }
+  },
+  {
+   "n": 2,
+   "name": "Soldier",
+   "min": 31,
+   "max": 41,
+   "cost": 21,
+   "post": 31489,
+   "postAt": {
+    "x": -114216,
+    "y": -178698,
+    "z": -6752
+   }
+  },
+  {
+   "n": 3,
+   "name": "Officer",
+   "min": 42,
+   "max": 51,
+   "cost": 24,
+   "post": 31490,
+   "postAt": {
+    "x": -114798,
+    "y": -178084,
+    "z": -6752
+   }
+  },
+  {
+   "n": 4,
+   "name": "Captain",
+   "min": 52,
+   "max": 61,
+   "cost": 27,
+   "post": 31491,
+   "postAt": {
+    "x": -115362,
+    "y": -178692,
+    "z": -6752
+   }
+  },
+  {
+   "n": 5,
+   "name": "Commander",
+   "min": 62,
+   "max": 71,
+   "cost": 30,
+   "post": 31492,
+   "postAt": {
+    "x": -115364,
+    "y": -181517,
+    "z": -6752
+   }
+  },
+  {
+   "n": 6,
+   "name": "Hero",
+   "min": 72,
+   "max": 99,
+   "cost": 33,
+   "post": 31493,
+   "postAt": {
+    "x": -114793,
+    "y": -182125,
+    "z": -6752
+   }
+  }
+ ],
+ "waiting": {
+  "x": -114793,
+  "y": -180103,
+  "z": -6752,
+  "xMin": -115608,
+  "xMax": -113976,
+  "yMin": -182380,
+  "yMax": -177851,
+  "zMin": -6949,
+  "zMax": -6449
+ },
+ "gateKeepers": [
+  {
+   "id": 31495,
+   "x": -53067,
+   "y": -250565,
+   "z": -7907,
+   "dungeon": null,
+   "zigDist": 1000000000
+  },
+  {
+   "id": 31502,
+   "x": -52142,
+   "y": 78814,
+   "z": -4736,
+   "dungeon": "Necropolis of Devotion",
+   "zigDist": 704
+  },
+  {
+   "id": 31494,
+   "x": -41251,
+   "y": 209886,
+   "z": -5085,
+   "dungeon": "Necropolis of Sacrifice",
+   "zigDist": 628
+  },
+  {
+   "id": 31499,
+   "x": -20429,
+   "y": -251079,
+   "z": -8160,
+   "dungeon": null,
+   "zigDist": 1000000000
+  },
+  {
+   "id": 31506,
+   "x": -19309,
+   "y": 13210,
+   "z": -4927,
+   "dungeon": "Catacomb of Dark Omens",
+   "zigDist": 649
+  },
+  {
+   "id": 31500,
+   "x": -21635,
+   "y": 77075,
+   "z": -5168,
+   "dungeon": "Patriot's Necropolis",
+   "zigDist": 661
+  },
+  {
+   "id": 31507,
+   "x": 12715,
+   "y": -248777,
+   "z": -9607,
+   "dungeon": null,
+   "zigDist": 1000000000
+  },
+  {
+   "id": 31496,
+   "x": 44953,
+   "y": 123778,
+   "z": -5408,
+   "dungeon": "Pilgrim's Necropolis",
+   "zigDist": 645
+  },
+  {
+   "id": 31497,
+   "x": 46327,
+   "y": 170013,
+   "z": -4979,
+   "dungeon": "Catacomb of the Branded",
+   "zigDist": 595
+  },
+  {
+   "id": 31505,
+   "x": 83187,
+   "y": 208917,
+   "z": -5465,
+   "dungeon": "Saint's Necropolis",
+   "zigDist": 582
+  },
+  {
+   "id": 31503,
+   "x": 118387,
+   "y": 132477,
+   "z": -4824,
+   "dungeon": "Necropolis of Martyrdom",
+   "zigDist": 608
+  },
+  {
+   "id": 31498,
+   "x": 111379,
+   "y": 173725,
+   "z": -5432,
+   "dungeon": "Necropolis of Worship",
+   "zigDist": 606
+  },
+  {
+   "id": 31501,
+   "x": 140532,
+   "y": 79384,
+   "z": -5424,
+   "dungeon": "Catacomb of the Witch",
+   "zigDist": 581
+  },
+  {
+   "id": 31504,
+   "x": 172427,
+   "y": -17871,
+   "z": -4927,
+   "dungeon": "Disciple's Necropolis",
+   "zigDist": 561
+  }
+ ],
+ "rooms": {
+  "1": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21659,
+      "name": "Otherworldly Invader Soldier",
+      "lvl": 30,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21661,
+      "name": "Otherworldly Invader Archer",
+      "lvl": 33,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21660,
+      "name": "Otherworldly Invader Soldier",
+      "lvl": 35,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21664,
+      "name": "Otherworldly Invader Priest",
+      "lvl": 30,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21663,
+      "name": "Otherworldly Invader Shaman",
+      "lvl": 33,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21662,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 35,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21666,
+      "name": "Otherworldly Invader Martyrs",
+      "lvl": 30,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21667,
+      "name": "Otherworldly Invader Warrior",
+      "lvl": 33,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21665,
+      "name": "Otherworldly Invader Magus",
+      "lvl": 35,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21668,
+      "name": "Otherworldly Invader Soldier",
+      "lvl": 30,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21669,
+      "name": "Otherworldly Invader Discipline",
+      "lvl": 33,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21670,
+      "name": "Otherworldly Invader Berserker",
+      "lvl": 35,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18287,
+      "name": "Otherworldly Invader Food",
+      "lvl": 33,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21672,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 35,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21673,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 35,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAD 1.26% from Otherworldly Invader Food",
+     "EWD 0.15% from Otherworldly Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21675,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 30,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21676,
+      "name": "Otherworldly Invader Warrior",
+      "lvl": 33,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21674,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 35,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21677,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 30,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21678,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 33,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18288,
+      "name": "Otherworldly Invader Food",
+      "lvl": 35,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAD 1.4% from Otherworldly Invader Food",
+     "EWD 0.17% from Otherworldly Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21679,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 30,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21681,
+      "name": "Otherworldly Invader Magus",
+      "lvl": 33,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21680,
+      "name": "Otherworldly Invader Elite Soldier",
+      "lvl": 35,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25333,
+      "name": "Anakazel",
+      "lvl": 28,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": [
+     "Blessed EWC 9.74% from Anakazel"
+    ]
+   }
+  },
+  "2": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21682,
+      "name": "Dimension Invader Soldier",
+      "lvl": 40,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21684,
+      "name": "Dimension Invader Archer",
+      "lvl": 43,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21683,
+      "name": "Dimension Invader Soldier",
+      "lvl": 45,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21687,
+      "name": "Dimension Invader Priest",
+      "lvl": 40,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21686,
+      "name": "Dimension Invader Shaman",
+      "lvl": 43,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21685,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 45,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21689,
+      "name": "Dimension Invader Martyrs",
+      "lvl": 40,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21690,
+      "name": "Dimension Invader Warrior",
+      "lvl": 43,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21688,
+      "name": "Dimension Invader Magus",
+      "lvl": 45,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21691,
+      "name": "Dimension Invader Soldier",
+      "lvl": 40,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21692,
+      "name": "Dimension Invader Discipline",
+      "lvl": 43,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21693,
+      "name": "Dimension Invader Berserker",
+      "lvl": 45,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18289,
+      "name": "Dimension Invader Food",
+      "lvl": 43,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21695,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 45,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21696,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 45,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAC 0.82% from Dimension Invader Food",
+     "EWC 0.11% from Dimension Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21698,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 40,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21699,
+      "name": "Dimension Invader Warrior",
+      "lvl": 43,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21697,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 45,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21700,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 40,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21701,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 43,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18290,
+      "name": "Dimension Invader Food",
+      "lvl": 45,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAC 0.88% from Dimension Invader Food",
+     "EWC 0.12% from Dimension Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21702,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 40,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21704,
+      "name": "Dimension Invader Magus",
+      "lvl": 43,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21703,
+      "name": "Dimension Invader Elite Soldier",
+      "lvl": 45,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25334,
+      "name": "Anakazel",
+      "lvl": 38,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": [
+     "EAC 32.65% from Anakazel"
+    ]
+   }
+  },
+  "3": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21705,
+      "name": "Purgatory Invader Soldier",
+      "lvl": 50,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21707,
+      "name": "Purgatory Invader Archer",
+      "lvl": 53,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21706,
+      "name": "Purgatory Invader Soldier",
+      "lvl": 55,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21710,
+      "name": "Purgatory Invader Priest",
+      "lvl": 50,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21709,
+      "name": "Purgatory Invader Shaman",
+      "lvl": 53,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21708,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 55,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21712,
+      "name": "Purgatory Invader Martyrs",
+      "lvl": 50,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21713,
+      "name": "Purgatory Invader Warrior",
+      "lvl": 53,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21711,
+      "name": "Purgatory Invader Magus",
+      "lvl": 55,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21714,
+      "name": "Purgatory Invader Soldier",
+      "lvl": 50,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21715,
+      "name": "Purgatory Invader Disciples",
+      "lvl": 53,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21716,
+      "name": "Purgatory Invader Berserker",
+      "lvl": 55,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18291,
+      "name": "Purgatory Invader Food",
+      "lvl": 53,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21719,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 55,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21718,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 55,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAB 0.22% from Purgatory Invader Food",
+     "EWB 0.03% from Purgatory Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21721,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 50,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21722,
+      "name": "Purgatory Invader Warrior",
+      "lvl": 53,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21720,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 55,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21723,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 50,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21724,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 53,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18292,
+      "name": "Purgatory Invader Food",
+      "lvl": 55,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAB 0.23% from Purgatory Invader Food",
+     "EWB 0.04% from Purgatory Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21725,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 50,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21727,
+      "name": "Purgatory Invader Magus",
+      "lvl": 53,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21726,
+      "name": "Purgatory Invader Elite Soldier",
+      "lvl": 55,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25335,
+      "name": "Anakazel",
+      "lvl": 48,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": [
+     "EWC 37.65% from Anakazel"
+    ]
+   }
+  },
+  "4": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21728,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 60,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21730,
+      "name": "Forbidden Path Invader Archer",
+      "lvl": 63,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21729,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21733,
+      "name": "Forbidden Path Invader Priest",
+      "lvl": 60,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21732,
+      "name": "Forbidden Path Invader Shaman",
+      "lvl": 63,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21731,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21735,
+      "name": "Forbidden Path Invader Martyrs",
+      "lvl": 60,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21736,
+      "name": "Forbidden Path Invader Warrior",
+      "lvl": 63,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21734,
+      "name": "Forbidden Path Invader Magus",
+      "lvl": 65,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21737,
+      "name": "Forbidden Path Invader Soldier",
+      "lvl": 60,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21738,
+      "name": "Forbidden Path Invader Disciple",
+      "lvl": 63,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21739,
+      "name": "Forbidden Path Invader Berserker",
+      "lvl": 65,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18293,
+      "name": "Forbidden Path Invader Food",
+      "lvl": 63,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21741,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21742,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAA 0.1% from Forbidden Path Invader Food",
+     "EWA 0.01% from Forbidden Path Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21744,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 60,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21745,
+      "name": "Forbidden Path Invader Warrior",
+      "lvl": 63,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21743,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21746,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 60,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21747,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 63,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18294,
+      "name": "Forbidden Path Invader Food",
+      "lvl": 65,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAA 0.11% from Forbidden Path Invader Food",
+     "EWA 0.01% from Forbidden Path Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21748,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 60,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21750,
+      "name": "Forbidden Path Invader Magus",
+      "lvl": 63,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21749,
+      "name": "Forbidden Path Invader Elite Soldier",
+      "lvl": 65,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25336,
+      "name": "Anakazel",
+      "lvl": 58,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": [
+     "Blessed EWB 0.72% from Anakazel"
+    ]
+   }
+  },
+  "5": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21751,
+      "name": "Dark Omen Invader Soldier",
+      "lvl": 70,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21753,
+      "name": "Dark Omen Invader Archer",
+      "lvl": 73,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21752,
+      "name": "Dark Omen Invader Soldier",
+      "lvl": 75,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21756,
+      "name": "Dark Omen Invader Priest",
+      "lvl": 70,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21755,
+      "name": "Dark Omen Invader Shaman",
+      "lvl": 73,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21754,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 75,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21758,
+      "name": "Dark Omen Invader Martyrs",
+      "lvl": 70,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21759,
+      "name": "Dark Omen Invader Warrior",
+      "lvl": 73,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21757,
+      "name": "Dark Omen Invader Magus",
+      "lvl": 75,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21760,
+      "name": "Dark Omen Invader Soldier",
+      "lvl": 70,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21761,
+      "name": "Dark Omen Invader Disciple",
+      "lvl": 73,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21762,
+      "name": "Dark Omen Invader Berserker",
+      "lvl": 75,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18295,
+      "name": "Dark Omen Invader Food",
+      "lvl": 73,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21764,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 75,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21765,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 75,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAA 0.14% from Dark Omen Invader Food",
+     "EWA 0.02% from Dark Omen Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21767,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 70,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21768,
+      "name": "Dark Omen Invader Warrior",
+      "lvl": 73,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21766,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 75,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21769,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 70,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21770,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 73,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18296,
+      "name": "Dark Omen Invader Food",
+      "lvl": 75,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAS 0.07% from Dark Omen Invader Food",
+     "EWS 0.01% from Dark Omen Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21771,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 70,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21773,
+      "name": "Dark Omen Invader Magus",
+      "lvl": 73,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21772,
+      "name": "Dark Omen Invader Elite Soldier",
+      "lvl": 75,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25337,
+      "name": "Anakazel",
+      "lvl": 68,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": []
+   }
+  },
+  "6": {
+   "1": {
+    "mobs": [
+     {
+      "id": 21774,
+      "name": "Messenger Invader Soldier",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21776,
+      "name": "Messenger Invader Archer",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 80
+     },
+     {
+      "id": 21775,
+      "name": "Messenger Invader Soldier",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "2": {
+    "mobs": [
+     {
+      "id": 21779,
+      "name": "Messenger Invader Priest",
+      "lvl": 78,
+      "count": 3,
+      "respawn": 90
+     },
+     {
+      "id": 21778,
+      "name": "Messenger Invader Shaman",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 90
+     },
+     {
+      "id": 21777,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 3,
+      "respawn": 90
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "3": {
+    "mobs": [
+     {
+      "id": 21781,
+      "name": "Messenger Invader Martyrs",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21782,
+      "name": "Messenger Invader Warrior",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 86
+     },
+     {
+      "id": 21780,
+      "name": "Messenger Invader Magus",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 86
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "4": {
+    "mobs": [
+     {
+      "id": 21783,
+      "name": "Messenger Invader Soldier",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21784,
+      "name": "Messenger Invader Disciple",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 101
+     },
+     {
+      "id": 21785,
+      "name": "Messenger Invader Berserker",
+      "lvl": 78,
+      "count": 2,
+      "respawn": 101
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "5": {
+    "mobs": [
+     {
+      "id": 18297,
+      "name": "Messenger Invader Food",
+      "lvl": 78,
+      "count": 6,
+      "respawn": 82
+     },
+     {
+      "id": 21787,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 3,
+      "respawn": 82
+     },
+     {
+      "id": 21788,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 3,
+      "respawn": 82
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAS 0.09% from Messenger Invader Food",
+     "EWS 0.01% from Messenger Invader Food"
+    ]
+   },
+   "6": {
+    "mobs": [
+     {
+      "id": 21790,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21791,
+      "name": "Messenger Invader Warrior",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 52
+     },
+     {
+      "id": 21789,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 52
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "7": {
+    "mobs": [
+     {
+      "id": 21792,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 21793,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 100
+     },
+     {
+      "id": 18298,
+      "name": "Messenger Invader Food",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 100
+     }
+    ],
+    "boss": false,
+    "worth": [
+     "EAS 0.09% from Messenger Invader Food",
+     "EWS 0.01% from Messenger Invader Food"
+    ]
+   },
+   "8": {
+    "mobs": [
+     {
+      "id": 21794,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21796,
+      "name": "Messenger Invader Magus",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 137
+     },
+     {
+      "id": 21795,
+      "name": "Messenger Invader Elite Soldier",
+      "lvl": 78,
+      "count": 4,
+      "respawn": 137
+     }
+    ],
+    "boss": false,
+    "worth": []
+   },
+   "9": {
+    "mobs": [
+     {
+      "id": 25338,
+      "name": "Anakazel",
+      "lvl": 78,
+      "count": 1,
+      "respawn": 600
+     }
+    ],
+    "boss": true,
+    "worth": []
+   }
+  }
+ },
+ "bossIds": [
+  25333,
+  25334,
+  25335,
+  25336,
+  25337,
+  25338
+ ]
+}

@@ -349,7 +349,8 @@
         "by": "claude (L2Toggle guides 478-486 + L2J H5 datapack); owner-only epic section",
         "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
       },
-      "public": true
+      "public": true,
+      "portBack": 1000
     },
     "29176": {
       "id": 29176,
@@ -618,103 +619,13 @@
             "src": "DATAPACK CavernOfThePirateCaptainWorldDay60.xml <removeBuffs type=\"ALL\"/>"
           },
           {
-            "do": "probe",
+            "do": "candles",
             "npcId": 32705,
-            "floors": [
-              {
-                "name": "floor 1",
-                "probe": [
-                  54325,
-                  219095,
-                  -3498
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -3498
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -3498
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -3498
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -3498
-                ]
-              },
-              {
-                "name": "floor 2",
-                "probe": [
-                  54325,
-                  219095,
-                  -3226
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -3226
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -3226
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -3226
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -3226
-                ]
-              },
-              {
-                "name": "floor 3",
-                "probe": [
-                  54325,
-                  219095,
-                  -2954
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -2954
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -2954
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -2954
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -2954
-                ]
-              }
-            ],
+            "data": "zaken_cavern.json",
             "quietMs": 6000,
-            "say": "one candle per floor at the middle room: blue -> light the other 3, red -> next floor",
-            "src": "GUIDE candles (middle room only on L2Toggle); DATAPACK CANDLE_LOC 4/6/7/9 (+12 per floor), BURN_BLUE / BURN_RED / SHOW_ZAKEN after 4 blue candles; INFERRED: the probe candle is the west one (54325,219095) — the guide marks its candle on a map image only"
+            "redRange": 3000,
+            "say": "the candle hunt: the candle that rules out the most rooms first (middle room first), red = kill the monsters, the tank lights the 4th blue",
+            "src": "OWNER GUIDE 2026-12-12 \"Zaken farming guide (Day 60, Night 60, Day 83)\" sections 3 + 6; DATAPACK CavernOfThePirateCaptain.java ROOM_DATA / CANDLE_LOC -> Scripts/data/zaken_cavern.json (docs/plan/tools/zaken_cavern.js); replaces the middle-room-only probe (ZAKENSEARCH)"
           }
         ]
       },
@@ -885,7 +796,8 @@
         "asked": "LuckyStrikz #34, owner \"Build these\"",
         "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
       },
-      "public": true
+      "public": true,
+      "portBack": 1000
     },
     "29181": {
       "id": 29181,
@@ -1033,103 +945,13 @@
             "src": "DATAPACK html 32713.htm + 32713-3.htm -> CavernOfThePirateCaptain enter83 (party leader; 9-27 members, level >= 78, all within 1000)"
           },
           {
-            "do": "probe",
+            "do": "candles",
             "npcId": 32705,
-            "floors": [
-              {
-                "name": "floor 1",
-                "probe": [
-                  54325,
-                  219095,
-                  -3498
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -3498
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -3498
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -3498
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -3498
-                ]
-              },
-              {
-                "name": "floor 2",
-                "probe": [
-                  54325,
-                  219095,
-                  -3226
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -3226
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -3226
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -3226
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -3226
-                ]
-              },
-              {
-                "name": "floor 3",
-                "probe": [
-                  54325,
-                  219095,
-                  -2954
-                ],
-                "light": [
-                  [
-                    55257,
-                    220028,
-                    -2954
-                  ],
-                  [
-                    55257,
-                    218172,
-                    -2954
-                  ],
-                  [
-                    56195,
-                    219095,
-                    -2954
-                  ]
-                ],
-                "room": [
-                  55265,
-                  219095,
-                  -2954
-                ]
-              }
-            ],
+            "data": "zaken_cavern.json",
             "quietMs": 6000,
-            "say": "one candle per floor at the middle room: blue -> light the other 3, red -> next floor",
-            "src": "GUIDE candles (middle room only on L2Toggle); DATAPACK CANDLE_LOC 4/6/7/9 (+12 per floor), BURN_BLUE / BURN_RED / SHOW_ZAKEN after 4 blue candles; INFERRED: the probe candle is the west one (54325,219095) — the guide marks its candle on a map image only"
+            "redRange": 3000,
+            "say": "the candle hunt: the candle that rules out the most rooms first (middle room first), red = kill the monsters, the tank lights the 4th blue",
+            "src": "OWNER GUIDE 2026-12-12 \"Zaken farming guide (Day 60, Night 60, Day 83)\" sections 3 + 6; DATAPACK CavernOfThePirateCaptain.java ROOM_DATA / CANDLE_LOC -> Scripts/data/zaken_cavern.json (docs/plan/tools/zaken_cavern.js); replaces the middle-room-only probe (ZAKENSEARCH)"
           }
         ]
       },
@@ -1297,7 +1119,13 @@
         "by": "claude (L2Toggle guides 478-486 + L2J H5 datapack); owner-only epic section",
         "marks": "GUIDE = forum post, DATAPACK = L2J H5 datapack / npcs_h5 / spawns_h5, SERVER = server_features_kain.md (topic 3605), INFERRED = our reading (verify live)"
       },
-      "public": true
+      "public": true,
+      "portBack": 1000,
+      "killRange": {
+        "range": 1500,
+        "hpBelow": 25,
+        "src": "DATAPACK onKill: Vorpal rolls only for players within 1500 of Zaken when he dies (<=5 min 50% ring, <=10 min 30% earring, <=15 min 25% ring after the first entry)"
+      }
     }
   }
 }

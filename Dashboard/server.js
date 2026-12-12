@@ -1013,6 +1013,15 @@ async function mcpCall(tool, args) {
 }
 // CMSTATUS-2026-10-30 (owner: "why is it not saying that we are waiting for l2 to open"): what each "In game" switch is doing NOW, with the same
 // waits as docs/plan/tools/client_mode.ps1 (login run busy / L2Swarm < 3 min old / one try per 5 min / hook loop brake / one hooked client at a time)
+// HANDSOFFSTALE-2026-12-12 (safety.md S11): "In game" switches whose client has not been in game for > 10 min (Dashboard/cmstale.js)
+const CM_DOWN = {};
+function cmStale() {
+  try {
+    const modes = readJson(path.join(__dirname, '..', 'Settings', 'client_mode.json'), {}) || {};
+    if (!Object.keys(modes).some(k => modes[k] === 'ingame')) { Object.keys(CM_DOWN).forEach(k => delete CM_DOWN[k]); return []; }
+    return require('./cmstale').cmStaleRows(modes, clientModeStatus(modes), CM_DOWN, Date.now());
+  } catch (e) { return []; }
+}
 function clientModeStatus(modes) {
   const L = path.join(__dirname, '..', 'Logs'), out = {}, now = Date.now();
   const st = readJson(path.join(L, 'client_mode_state.json'), {}) || {};
@@ -1050,7 +1059,9 @@ function clientModeStatus(modes) {
       const stuck = !up && last.match(/^(\S+ (\d\d:\d\d)):\d\d hook \S+ client pid \d+ still not in game after 4 min/);
       if (stuck && now - Date.parse(stuck[1].replace(' ', 'T')) < 30 * 60000) why += ` · the last client hung on "You are currently logging in" and was closed at ${stuck[2]}`;
     } else { state = up ? 'closing' : 'oog'; why = up ? `closing its l2.exe (pid ${s.pid}) and logging in out of game` : 'out of game'; }
-    out[name] = { want, state, why, last };
+    const sd = want === 'ingame' && state !== 'ingame' && state !== 'starting' && CM_DOWN[name] ? now - CM_DOWN[name] : 0;   // HANDSOFFSTALE
+    if (sd >= 10 * 60000) why = `switched to In game, but no game client runs (${Math.floor(sd / 60000)} min) - the bot keeps hands off; press "Out of game" to let the bot play it · ${why}`;
+    out[name] = { want, state, why, last, stale: sd >= 10 * 60000 };
   }
   return out;
 }
@@ -2644,6 +2655,9 @@ http.createServer(async (req, res) => {
         url.pathname === '/levelEta.js' ||
         url.pathname === '/partyhealth.js' ||   // TRUSTSTATUS-2026-12-10 (pages.md D1): one health state per party (public, no secrets)
         url.pathname === '/navgroups.js' ||   // NAVGROUPS-2026-12-10 (pages.md D4): the 6 tab groups (public, no secrets)
+        url.pathname === '/instpage.js' || url.pathname === '/instpage.css' || url.pathname === '/clientskin.css' ||   // CLIENTSKIN-2026-12-12 (pages.md DESIGN2026 D6): the client window parts on every page (public, no secrets)
+          // INSTLIVE-2026-12-12 (pages.md #/zaken, #/rift): the live Zaken / Rift pages (public, no secrets; the API checks the key)
+        url.pathname === '/logexport.js' ||   // LOGEXPORT-2026-12-12 (pages.md #/pc): the PC page box Send logs to the SwarmHive team (public script, no secrets; the API checks the key)
         url.pathname === '/pagehelp.js' ||    // PAGEHELP-2026-12-10 (pages.md D4): the "? About this page" button (public, no secrets)
         url.pathname === '/phonebar.js' || url.pathname === '/phonebar.css' ||   // PHONEBAR-2026-12-10 (pages.md D2): phone bottom bar + All pages sheet (public, no secrets)
         url.pathname === '/mapfloors.js' || url.pathname === '/clansquads.js' ||
@@ -2795,6 +2809,8 @@ http.createServer(async (req, res) => {
     if (await require('./addaccount_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, ROOT, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, allowed, json, send, mcpCall })) return;
     // ACCREMOVE-2026-12-10 (WORKPLAN P4.4): Remove from Hive / Add back on the Accounts page (Dashboard/accountremove_api.js)
     { const ar = optRequire('./accountremove_api'); if (ar && await ar.handle(req, res, url, { ROOT, LOGS, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, allowed, json, send, mcpCall, reloadCfg: () => SC.reload() })) return; }
+    { const il = optRequire('./instlive_api'); if (il && await il.handle(req, res, url, { ROOT, LOGS, allowed, json, send })) return; }   // INSTLIVE-2026-12-12: GET /api/instlive?kind=zaken|rift
+    { const lx = optRequire('./logexport_api'); if (lx && await lx.handle(req, res, url, { ROOT, LOGS, allowed, json, send, body })) return; }   // LOGEXPORT-2026-12-12 (LuckyStrikz): GET/POST /api/logexport, /api/logexport/file
     { const ph = optRequire('./pagehelp_api'); if (ph && await ph.handle(req, res, url, { ROOT, json })) return; }   // PAGEHELP-2026-12-10 (pages.md D4): "? About this page" text from pages.md
     if (optRequire('./academy_api') && await optRequire('./academy_api').handle(req, res, url, ACADEMY_CTX())) return;   // ACADEMY-2026-10-21: GET/POST /api/academy
     // SOUL STAGE PLAN 2026-10-12 (Dashboard/soulplan_api.js, READ-ONLY): /soullogic.js|soulplan.js|css (public) + GET /api/soulstageplan (key checked inside)
@@ -3158,6 +3174,7 @@ http.createServer(async (req, res) => {
         memAlert: require('./onlinegap').memAlert(path.join(LOGS, 'memwatch_alert.json'), Date.now()),   // MEMPAGEFILE-2026-11-10: pagefile / low-memory restart (banner)
         hiveGap: (() => { try { return OGAP.peek(); } catch (e) { return null; } })(),   // ONLINEGAP-2026-11-10: logged in but not reporting (banner)
         deathStops: (() => { try { return require('./deathstop_api').rows(LOGS, Date.now()); } catch (e) { return []; } })(),   // DEATHSTOP 2026-11-22 (banner with Resolve)
+        cmStale: cmStale(),                                            // HANDSOFFSTALE-2026-12-12: "In game" with no client for > 10 min (party card)
         cursed: cursedStatus(),                                        // cursed weapon holders (2026-10-13): [{ holder, weapon, login }]
         run: require('./runstate_api').summary({ DATA, LOGS, ROOT, readJson, partyOf, teamMap, reloadCfg: () => SC.reload(), mainLeader: MAIN_LEADER }, chars),   // RUNSTATE 2026-10-13: the manual Start / Stop per party (Parties tab)
         plans: (() => { try { return require('./partyplan_api').summary({ DIR: __dirname, DATA, LOGS, ROOT, readJson }, chars); } catch (e) { return {}; } })(),   // PARTY PLAN 2026-10-13: 'step 3/9: ...' on the party card
@@ -3454,6 +3471,17 @@ http.createServer(async (req, res) => {
       // SOLOESC-2026-10-28 (Hero: "can we have escaping as an option?"): a solo character escapes from a fight that goes badly (default ON = the owner's 2026-10-08 rule)
       if (get('soloEscape') === false) t.soloEscape = false;
       if (get('nextRoom') === false) t.nextRoom = false;   // NEXTROOMSW-2026-12-10 (owner, WORKPLAN P2.2): "Also use the room next to my picks" (default ON)
+      // TACTSW-2026-12-12 (owner YES to Vykaax): Provoke (default OFF), the AoE rule, the Cruma runner meeting, the solo pack rule (default ON)
+      if (get('provoke') === true) t.provoke = true;
+      if (get('aoeSafe') === false) t.aoeSafe = false;
+      if (get('runnerMeet') === false) t.runnerMeet = false;
+      if (get('soloNoPacks') === false) t.soloNoPacks = false;
+      // RIFT-2026-12-12 (owner's Dimensional Rift guide, Grigory 12-12): tier auto|Recruit..Hero, wanted rooms "5,7", out-and-in again for a wanted room, entries per order
+      { const tr = String(get('riftTier') || 'auto'); if (/^(Recruit|Soldier|Officer|Captain|Commander|Hero)$/.test(tr)) t.riftTier = tr; }
+      { const rr = String(get('riftRooms') || '').split(/[^0-9]+/).map(Number).filter(n => n >= 1 && n <= 9); if (rr.length) t.riftRooms = [...new Set(rr)].join(','); }
+      if (get('riftReenter') === true) t.riftReenter = true;
+      if (get('riftFragQuest') === false) t.riftFragQuest = false;   // RIFTFRAG-2026-12-12: default ON = not stored
+      { const rn = Math.round(Number(get('riftRuns'))); if (rn > 1) t.riftRuns = Math.min(20, rn); }
       if (get('drainKit') === false) t.drainKit = false;     // DRAINWAY-2026-10-30: default ON = not stored
       if (get('drainDuel') === false) t.drainDuel = false;
       ['maxAdds', 'expRange', 'hpAvgMin', 'noDeathMin', 'cooldownMin', 'helpHp'].forEach(k => { if (cur[k] !== undefined) t[k] = cur[k]; });   // expert fields: file only

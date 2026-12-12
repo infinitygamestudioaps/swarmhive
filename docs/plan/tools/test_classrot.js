@@ -37,6 +37,7 @@ function engine(classId, skills, weapon, extra) {
     castNow: async (info) => { X.casts.push(info.name); return { started: true }; }, Target: X.target, Distance: () => X.dist || 50, skillPlan: { key: '' }, PartyList: { forEach: () => { } },
     hiveSkillsOn: () => true, skFilterAttacks: (a) => a, myBuffEntry: () => null, state: { role: "" },
     aoeImTank: () => false, aoeFreeMobs: () => 0,   // AOENOPULL (combat.md R17): every monster here fights us; the gate itself = test_aoenopull.js
+    partyTactics: () => ({}), provokeOn: () => true, aoeSafeOn: () => true, aoeAlwaysOk: () => false,   // TACTSW-2026-12-12: the party switches = test_tactsw.js
   };
   const names = Object.keys(env);
   const fn = new Function(...names, block + '\nreturn { CR, crData, crApplyPlan, crLive, crBlocked, crMarkCast, crTargetHas, crWhenOk, crEmergencyStep, crBuffStep, crPublic, crWeaponCodes, setPlan: (p) => { skillPlan = p; } };');

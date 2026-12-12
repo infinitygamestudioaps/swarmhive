@@ -13,10 +13,10 @@ How a command travels (server.js `commandPlan`):
 - **@login / @logout**: MCP open_account (the character's config) / close_account.
 - Passwords are never read or set (any / command naming a password is refused); `/config save` never takes a file name (it would re-point the account).
 
-Counts: 221 catalog entries — 179 swarm (119 distinct !words = every !command swarm.js handles except the internal !ready),
+Counts: 225 catalog entries — 183 swarm (121 distinct !words = every !command swarm.js handles except the internal !ready),
 34 L2Swarm chat-box (32 distinct /words), 8 dashboard actions.
 Hidden (not offered in the command center, still typed by hand): return, clancreate, b_runmacro, farm, camp, go, raidold, career, escort, queststop_old, gear, shop, kamaold.
-Safety: 38 safe, 160 confirm, 20 destructive.
+Safety: 38 safe, 164 confirm, 20 destructive.
 
 ## Move / Travel
 
@@ -204,6 +204,10 @@ Safety: 38 safe, 160 confirm, 20 destructive.
 | `!mission raid {boss}` | <boss>: boss | party leader acts, party follows | party | needs confirm | palette · party sheet | Raid a boss: Travel, clear the area, countdown, pull. Never escapes: fights to the end. |
 | `!scout {boss}[ {name}]` | <boss>: boss, [name]: char | each character for itself ([name] = only that one) | party | needs confirm | palette · party sheet | Scout: is the boss up?: ONE character travels alone to a safe look-out (epics: the guide route, Core = Cruma floors + the Cubic; else teleport near + walk), looks for the boss, writes Logs/raid_status.json (alive / not there; the boss page badge + the raid hunt use it) and Logs/scout_<name>.json, reports in party chat and goes back with .townname — never fights. No name = the leader picks the most expendable free member; never the leader of a busy party. |
 | `!mission kamaloka[ {lvl}]` | [lvl]: kamaloka | party leader acts, party follows | party | needs confirm | palette · party sheet | Kamaloka: Run a Kamaloka (empty = the one that fits). |
+| `!mission rift[ {tier}]` | [tier]: text | party leader acts, party follows | party | needs confirm | palette · party sheet | Dimensional Rift: The party goes into the Dimensional Rift (catacomb / necropolis Gate Keeper -> waiting room -> Rift Post). Every member needs the tier's Dimensional Fragments. Tier, wanted rooms and re-entry: party settings -> Fighting -> Dimensional Rift. |
+| `!riftfrag[ {dungeon}]` | [dungeon]: dungeon | party leader acts, party follows | party | needs confirm | palette · party sheet | Farm Dimensional Fragments: The team levels in a catacomb / necropolis (the one you pick, or the highest one the lowest member fits) and everyone takes quest 634 at its Dimensional Gate Keeper, so the monsters drop Dimensional Fragments. It stops by itself when every member carries the fragments for the party's Rift settings (tier cost x entries) and goes to Giran. Seven Signs: Dawn needed (competition week: it signs up first). |
+| `!inst {fix}` | <fix>: text | party leader acts, party follows | party | needs confirm | palette · party sheet | Fix the running Zaken / Rift run: The owner steps in while a Zaken or Rift run goes (pages #/zaken, #/rift): mark <candle> red\|blue\|clear · room <1-15>\|clear (Zaken is here) · skip · tanklight · without <name> · jump · exit · stay · pause · resume · answer <need> <choice>. Only the running run reads it. |
+| `!riftfrag off` | — | party leader acts, party follows | party | needs confirm | palette · party sheet | Stop farming fragments: Ends the fragment farm (back to the normal hunting spots). |
 | `!mission stop` | — | party leader acts, party follows | party, all parties, clan | needs confirm | palette · party sheet | Stop mission: Abort the running mission trip. |
 | `!raidhunt[ {min} {max}]` | [min]: number, [max]: number | party leader acts, party follows | party | needs confirm | palette · party sheet | Raid hunter: Take the bosses that fit, lowest first, until a wipe/timeout. Optional level range. |
 | `!raidhunt stop` | — | party leader acts, party follows | party, all parties, clan | needs confirm | palette · party sheet | Stop raid hunter: During a fight: after the current boss. |
