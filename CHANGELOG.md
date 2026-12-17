@@ -2,6 +2,11 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.16 (2026-12-17)
+
+- v1.14.16: Crafter1's crafting window no longer pops open every 10 minutes
+- The crafter reads its recipe book once per login, then only after learning a recipe, a Create Item level change, the !craft book order or every 6 hours
+
 ## v1.14.15 (2026-12-17)
 
 - v1.14.15: Forge of the Gods pool safety, safer raids and healers, the Dimensional Rift entry, faster logins and orders that never get lost (thanks to LuckyStrikz, Grigory and Vykaax)

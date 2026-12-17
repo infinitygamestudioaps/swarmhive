@@ -20,7 +20,7 @@ let fails = 0; const check = (c, n, info) => { console.log((c ? 'ok   ' : 'FAIL 
   check(P.craftRecipeBuyPlan({ kinds: ['soulshot'], createLvl: 9, known: null, offers, adena: 334e6 }).buy.length === 0, 'recipe book not read = nothing bought');
   check(P.craftRecipeBuyPlan({ kinds: ['soulshot'], createLvl: 9, known: [], offers, adena: 100000 }).buy.every(b => b.price * 1.25 <= 100000), 'never buys more than the adena allows');
   const fn = src.slice(src.indexOf('async function craftBuyRecipes('), src.indexOf('// --- hand-in orders that wait for the same town'));
-  check(/ijInGiran\(\)/.test(fn) && /IsInCombat/.test(fn) && /ijBuyAt\(/.test(fn) && /rcpLearn\(/.test(fn) && /craftReadBook\(true\)/.test(fn), 'only in Giran, never in a fight; buys in front of Plani (ijBuyAt) and verifies the learn in the recipe book');
+  check(/ijInGiran\(\)/.test(fn) && /IsInCombat/.test(fn) && /ijBuyAt\(/.test(fn) && /rcpLearn\(/.test(fn) && /craftReadBook\(plan\.learn\.length > 0\)/.test(fn), 'only in Giran, never in a fight; buys in front of Plani (ijBuyAt) and verifies the learn in the recipe book');
   check(src.includes("a === 'recipes'") && /!craft recipes/.test(src), '!craft recipes order exists (owner order only, nothing automatic)'); }
 
 // live 2026-11-04 09:31-09:41: the bank's other jobs pulled him away between the buys - the order holds control (P4) for the visit

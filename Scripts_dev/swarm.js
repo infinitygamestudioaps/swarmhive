@@ -31904,11 +31904,15 @@ async function craftCapWhile(fn, ms, until) {
   try { fn(); const t0 = now(); while (now() - t0 < ms) { await sleep(200); const r = until(CRAFTX.cap); if (r) return r; } return until(CRAFTX.cap, true) || null; }
   finally { CRAFTX.cap = null; try { Options.EnableJSOnIncomingPacket = opt; } catch (e) { } }
 }
-/** read my dwarven recipe book (0xB5 -> 0xDC); cached 10 min */
+/** BOOKONCE-2026-12-17: the book only changes when a recipe is learned or the Create Item level changes. A read makes the game client OPEN the
+ *  recipe-book window (owner: "I keep seeing Crafter1's crafting menu open"; 2,095 reads in crafter.log), so a cached book is fresh for 6 h
+ *  as long as the Create Item level is the one it was read at. Learns / !craft book force a read. */
+function craftBookFresh(book, lvl, nowMs) { return !!(book && Array.isArray(book.ids) && nowMs - book.at < 21600000 && (book.lvl === undefined || book.lvl === lvl)); }
+/** read my dwarven recipe book (0xB5 -> 0xDC); cached 6 h (BOOKONCE) */
 async function craftReadBook(force) {
-  if (!force && CRAFTX.book && now() - CRAFTX.book.at < 600000) return CRAFTX.book;
+  if (!force && craftBookFresh(CRAFTX.book, stashSkillLvl(172), now())) return CRAFTX.book;
   const r = await craftCapWhile(() => Send.SendHex(craftBookHex(true)), 5000, (cap) => { for (const c of cap) { const b = craftParseBook(c.b); if (b && b.dwarven) return b; } return null; });
-  if (r) { CRAFTX.book = { at: now(), ids: r.ids, maxMp: r.maxMp }; craftLog(`recipe book: ${r.ids.length} dwarven recipes (${CRAFT_RECIPES.filter(x => r.ids.includes(x.list)).map(x => x.key).join(', ') || 'no shot recipes'})`); }
+  if (r) { CRAFTX.book = { at: now(), ids: r.ids, maxMp: r.maxMp, lvl: stashSkillLvl(172) }; craftLog(`recipe book: ${r.ids.length} dwarven recipes (${CRAFT_RECIPES.filter(x => r.ids.includes(x.list)).map(x => x.key).join(', ') || 'no shot recipes'})`); }
   else craftLog('recipe book: no answer from the server (0xDC) in 5 s');
   return CRAFTX.book;
 }
@@ -32462,7 +32466,7 @@ async function rcpLearn(scroll) {
   if (!ent) return `${name}: not a recipe I know of`;
   if (itemCount(scroll) <= 0) return `${name} is not in my bag`;
   const busy = cryBusyWhy(); if (busy) return `not now: ${busy}`;
-  const book = ent[2] === 'd' ? await craftReadBook(true) : null;
+  const book = ent[2] === 'd' ? await craftReadBook(false) : null;   // BOOKONCE: the cache, no window pop-up
   const j = rcpJudge(scroll, ent, { createLvl: stashSkillLvl(172), commonLvl: stashSkillLvl(1320), known: book ? book.ids : null });
   if (!j.ok) return `${name}: ${j.why}`;
   const before = itemCount(scroll), t0 = now();
@@ -32480,7 +32484,7 @@ async function rcpLearn(scroll) {
 async function craftBuyRecipes(kinds) {
   if (!ijInGiran()) return 'recipes: not in Giran - nothing bought';
   if (IsInCombat || Me.IsDead) return 'recipes: not now (fight / dead)';
-  const book = await craftReadBook(true);
+  const book = await craftReadBook(false);   // BOOKONCE: the cache, no window pop-up
   let offers = []; try { offers = (JSON.parse(File.ReadAllText(`${__SCRIPTS__}\\data\\giran_market.json`).replace(/^﻿/, '')).offers || []); } catch (e) { logError('recipes market', e); }
   const plan = craftRecipeBuyPlan({ kinds, createLvl: stashSkillLvl(172), known: book ? book.ids : null, bag: craftBag(), offers, adena: itemCount(57), keep: CONFIG.gear.reserveAdena || 0 });
   intent('craftrecipes', `shot recipes: buy ${plan.buy.map(b => craftName(b.key)).join(', ') || 'none'} (${craftFmt(plan.cost)} adena)${plan.learn.length ? `, learn ${plan.learn.length} from the bag` : ''}${plan.skip.length ? ` | skipped: ${plan.skip.map(s => `${s.key} ${s.why}`).join('; ')}` : ''}`);
@@ -32496,7 +32500,7 @@ async function craftBuyRecipes(kinds) {
     }
   } finally { if (plan.buy.length) releaseControl('craftrecipes'); }
   for (const sc of plan.learn) { res.push(await rcpLearn(sc)); await sleep(800); }
-  const b2 = await craftReadBook(true), have = b2 ? CRAFT_RECIPES.filter(r => b2.ids.includes(r.list) && kinds.includes(r.key.split(':')[0])).map(r => r.key) : [];
+  const b2 = await craftReadBook(plan.learn.length > 0), have = b2 ? CRAFT_RECIPES.filter(r => b2.ids.includes(r.list) && kinds.includes(r.key.split(':')[0])).map(r => r.key) : [];
   const msg = `recipes: known now ${have.join(', ') || 'none'}${res.length ? ' | ' + res.join(' | ') : ''}${plan.skip.length ? ' | skipped: ' + plan.skip.map(s => `${s.key} (${s.why})`).join(', ') : ''}`;
   intentDone('craftrecipes', have.length > 0, msg.slice(0, 400)); craftLog(msg);
   try { await giranGo('start'); } catch (e) { }
