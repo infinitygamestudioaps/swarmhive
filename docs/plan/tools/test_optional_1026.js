@@ -223,14 +223,14 @@ function f3() {
     ok(/s\.run = \{ on: !!r\.on, held: !!r\.held, handsOff: r\.src === 'handsoff' \}/.test(src) && /src: r\.src, handsOff: r\.src === 'handsoff' \}/.test(src), 'F3 LABEL: stateSnap + swarm_state.run carry handsOff'); }
   // ---- HOFFRACE: an ignored party order = "skipped (hands off)", not "done (dispatched)"
   { const od = fnSrc('function oqDispatch(o) {');
-    ok(/hoIgn = \(\) => \(typeof HOFF !== 'undefined' && HOFF\.ignored\) \|\| 0/.test(od) && /ig0 = hoIgn\(\)/.test(od) && /else if \(hoIgn\(\) !== ig0\) oqSet\(o\.id, 'done', \{ skipped: 'handsoff', how: 'skipped \(hands off\)'/.test(od) && od.indexOf("skipped: 'handsoff'") < od.indexOf("'dispatched (it reports"), 'F3 ORDER: the queue marks an ignored party order skipped (hands off)');
+    ok(/hoIgn = \(\) => \(typeof HOFF !== 'undefined' && HOFF\.ignored\) \|\| 0/.test(od) && /ig0 = hoIgn\(\)/.test(od) && /else if \(hoIgn\(\) !== ig0\) oqSet\(o\.id, 'done', \{ skipped: 'handsoff', how: 'skipped \(hands off\)'/.test(od) && od.indexOf("skipped: 'handsoff'") < od.indexOf("'started - this order type"), 'F3 ORDER: the queue marks an ignored party order skipped (hands off)');
     ok(/handsOffMe\(\)\) \{ if \(now\(\) - \(HOFF\.saidSay \|\| 0\) > 300000\)[^\n]*HOFF\.ignored = \(HOFF\.ignored \|\| 0\) \+ 1; return; \}/.test(src), 'F3 ORDER: handleSay counts the order it ignores');
     const runOd = (ignore) => { const set = []; const H = { at: 0, on: true };
       const f = new Function('HOFF', 'now', 'oqIsNew', 'oqIsStop', 'oq', 'oqSave', 'userOrderEnd', 'logError', 'orderState', 'handleSay', 'setTimeout', 'oqKey', 'oqSet', 'Me', od + '\nreturn oqDispatch;');
       f(H, () => 5, () => false, () => false, { st: { orders: {} }, ran: [], runId: 'r' }, () => true, () => { }, () => { }, { seq: 1 }, () => { if (ignore) H.ignored = (H.ignored || 0) + 1; }, (fn) => fn(), (c) => c,
         (id, s, x) => set.push({ s, how: x && x.how, skipped: x && x.skipped }), { Name: 'Healer14' })({ id: 'o1', cmd: '!level', from: 'Spoiler14', at: 1 }); return set[set.length - 1]; };
     const sk = runOd(true), dn = runOd(false);
-    ok(sk.s === 'done' && sk.skipped === 'handsoff' && sk.how === 'skipped (hands off)' && dn.how === 'dispatched (it reports in party chat / its notes)' && !dn.skipped, 'F3 ORDER (run): an order handleSay ignored for hands off ends "skipped (hands off)"; a normal one "dispatched"');
+    ok(sk.s === 'done' && sk.skipped === 'handsoff' && sk.how === 'skipped (hands off)' && /^started - this order type does not report its end yet/.test(dn.how) && !dn.skipped, 'F3 ORDER (run): an order handleSay ignored for hands off ends "skipped (hands off)"; a normal one is honestly "started" (ORDERKEEP: dispatched is not done)');
     const OQ = require(path.join(ROOT, 'Dashboard', 'orderqueue.js')), win = { seen: true, fresh: true, ready: true };
     const m1 = OQ.merge('Healer14', { at: 1, state: 'queued' }, { state: 'done', skipped: 'handsoff', why: 'skipped (hands off): x', how: 'skipped (hands off)', at: 2 }, win, 3);
     const m0 = OQ.merge('Healer14', { at: 1, state: 'queued' }, { state: 'done', how: 'dispatched (it reports in party chat / its notes)', at: 2 }, win, 3);

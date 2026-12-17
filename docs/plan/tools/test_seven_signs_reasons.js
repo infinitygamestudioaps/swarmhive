@@ -54,8 +54,9 @@ const S = [
   ['optin', 'closed', [m('Rowan'), m('Hazel')], COMP, {}, enrolledNone, /^Not open for Rowan, Hazel: not signed up with the Lords of Dawn, and the Seven Signs sign-up is switched off for them — sign up on the 7 Signs tab/],
   ['unknown', 'check', [m('Aa')], {}, {}, enrolledAll, /^Unknown: no character has read the Priest of Dawn's page this cycle yet/],
   ['optin-check', 'closed', [m('Aa')], {}, {}, enrolledNone, /^Seven Signs sign-up is switched off for this party \(opt-in on the 7 Signs tab\)/],
-  ['notsigned', 'closed', [m('Aa'), m('Bb')], VALD('dawn'), {}, enrolledAll, new RegExp('^Closed this week: it is the Seven Signs validation period and Aa, Bb were not signed up in the last competition — opens again ' + nextLocal.replace(/[()]/g, '\\$&') + ' \\(next competition\\)\\.$')],
-  ['loser', 'closed', [m('Aa', signedV)], VALD('dusk'), {}, enrolledAll, /^Closed this week: it is the Seven Signs validation period and Dusk won, so only Dusk members may enter — Aa is not — opens again .+ \(local time\) \(next competition\)\.$/],
+  // SSSEAL-2026-12-16 A (owner: a "not signed up" / "loser" refusal needs a priest read within the last hour): these two read the priest 30 min ago
+  ['notsigned', 'closed', [m('Aa'), m('Bb')], Object.assign(VALD('dawn'), { checkedAt: NOW - 30 * 60e3 }), {}, enrolledAll, new RegExp('^Closed this week: it is the Seven Signs validation period and Aa, Bb were not signed up in the last competition — opens again ' + nextLocal.replace(/[()]/g, '\\$&') + ' \\(next competition\\)\\.$')],
+  ['loser', 'closed', [m('Aa', signedV)], Object.assign(VALD('dusk'), { checkedAt: NOW - 30 * 60e3 }), {}, enrolledAll, /^Closed this week: it is the Seven Signs validation period and Dusk won, so only Dusk members may enter — Aa is not — opens again .+ \(local time\) \(next competition\)\.$/],
   ['base', 'closed', [m('Aa', {}, true)], COMP, {}, enrolledAll, /^Not open for Aa: no 1st class transfer yet, so it cannot join the Seven Signs — change class first\.$/],
   ['denied', 'closed', [m('Aa', { cycle: '2026-10-12', status: 'signed', denied: { cycle: '2026-10-12', period: 'competition', kind: 'catacomb', dungeon: 'Catacomb of the Branded', why: 'may not pass' } })], COMP, {}, enrolledAll, /^Closed for Aa until .+ \(local time\): the Ziggurat refused it this period\.$/],
   ['fee', 'closed', [m('Aa', { cycle: '2026-10-12', status: 'fee' })], COMP, {}, enrolledAll, /^Not open for Aa this week: the Priest of Dawn asked for a fee or an item \(not paid\)/],
@@ -63,6 +64,11 @@ const S = [
   ['break', 'check', [m('Aa')], null, {}, enrolledAll, /^Short Seven Signs break \(15 minutes at the Monday change\)/],
   // SSWEEK-2026-11-17 (LuckyStrikz): a page read right after the Monday change that still showed last week's period (suspect) -> read again, not closed
   ['recheck', 'check', [m('Aa')], Object.assign(VALD('dawn'), { suspect: true, checkedAt: T('2026-10-15T09:00:00Z') }), {}, enrolledAll, /^Checking again: the Priest of Dawn still showed last week's period/],
+  // SSSEAL-2026-12-16: the parity guard (read 2.6 days ago), the silent Ziggurat, the seal owners, a Dusk party not probed yet
+  ['parity', 'check', [m('Aa'), m('Bb')], VALD('dawn'), {}, enrolledAll, /^Checking first: the Priest of Dawn was last read more than an hour ago — the leader reads him again before the party is kept out/],
+  ['silent', 'closed', [m('Aa', signedV)], Object.assign(VALD('dawn'), { closedKinds: { catacomb: { cycle: '2026-10-05', period: 'validation', why: 'Catacombs closed: Dawn does not hold the Seal of Gnosis (the Ziggurat does not answer)' } } }), {}, enrolledAll, /^Closed this week: Catacombs closed: Dawn does not hold the Seal of Gnosis \(the Ziggurat does not answer\) — opens again .+ \(next competition\)\.$/],
+  ['seal', 'closed', [m('Aa', signedV)], Object.assign(VALD('dawn'), { seals: { cycle: '2026-10-05', avarice: 'dawn', gnosis: 'dusk', strife: 'dusk' } }), {}, enrolledAll, /^Closed this week: Dawn won but does not hold the Seal of Gnosis \(Dusk holds it\): no catacombs this week — opens again .+\.$/],
+  ['duskprobe', 'closed', [m('Aa', { cycle: '2026-10-12', status: 'duskprobe' })], COMP, {}, enrolledAll, /^Not open for Aa: the party is set to Dusk, and the Dusk sign-up needs the probe first \(!ssprobe dusk <name>/],
 ];
 const run = (L, sc, o) => {
   let cur = sc[3] ? L.ssgNow(sc[3], NOW, H, EVERY) : { period: 'results', winner: '', cycle: '2026-10-12', stale: false, nextChange: L.ssgNextChange(NOW, H) };   // 'break' = the 15-min results break
@@ -127,8 +133,8 @@ for (const sc of S) {
 {
   const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ssr-')), D = path.join(TMP, 'data'), L = path.join(TMP, 'logs'); fs.mkdirSync(D); fs.mkdirSync(L);
   const w = (p, o) => fs.writeFileSync(p, JSON.stringify(o));
-  const tNow = Date.now(), H0 = SSL.ssgNow({ period: 'validation', winner: 'dawn', checkedAt: tNow - 3600e3 }, tNow, H, EVERY);
-  w(path.join(L, 'sevensigns_state.json'), { period: 'validation', winner: 'dawn', checkedAt: tNow - 3600e3 });
+  const tNow = Date.now(), H0 = SSL.ssgNow({ period: 'validation', winner: 'dawn', checkedAt: tNow - 1800e3 }, tNow, H, EVERY);   // SSSEAL-2026-12-16 A: read 30 min ago (an older read = "checking first")
+  w(path.join(L, 'sevensigns_state.json'), { period: 'validation', winner: 'dawn', checkedAt: tNow - 1800e3 });
   w(path.join(D, 'seven_signs.json'), { parties: ['Alpha'], chars: [], contributeStones: true });
   const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } };
   const ctx = { ROOT, DIR: path.join(ROOT, 'Dashboard'), DATA: D, LOGS: L, readJson, readStates: () => [{ name: 'Alpha', party: 'Alpha' }, { name: 'Beta', party: 'Alpha' }],

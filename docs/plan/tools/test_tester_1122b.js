@@ -21,7 +21,7 @@ t('XFERBRAIN: a refused promise = the normal window; "timed out" waits for the b
 // ---- N02 WHKIND
 { const set = []; const run = (kind, done, why) => { set.length = 0; const f = new Function('STASH', 'stashDest', 'fullSysKind', 'whFullSet', 'num', fn('fullSys') + '\nreturn fullSys;')({ busy: true, kind }, () => 'private', () => 'wh', (...a) => set.push(a), Number); f(130, 'full'); return set[0][0]; };
   t('WHKIND: a clan deposit answered "full" is the CLAN warehouse (the setting says private)', run('clan') === 'clan' && run('private') === 'private');
-  t('WHKIND: every deposit tells its kind and clears the flag when something went in', /STASH\.kind = kind;/.test(fn('stashDepositAt')) && /res\.done\.length && res\.why !== 'warehouse full'\) whFullSet\(kind, false/.test(fn('stashDepositAt')));
+  t('WHKIND: every deposit tells its kind and clears the flag when something went in', /STASH\.kind = kind;/.test(fn('stashDepositAtInner')) && /res\.done\.length && res\.why !== 'warehouse full'\) whFullSet\(kind, false/.test(fn('stashDepositAtInner')));
   t('WHKIND: the page drops records older than 24 h', /w\.private\[n\]\.full && Date\.now\(\) - \(Date\.parse\(w\.private\[n\]\.at/.test(rd('Dashboard', 'server.js'))); }
 // ---- N04 DAWNWALK
 { const T = 1e12, run = (rec) => new Function('File', 'ssFile', 'now', fn('ssRead') + '\nreturn ssRead;')({ ReadAllText: () => JSON.stringify(rec) }, () => '', () => T)('x');
@@ -43,7 +43,7 @@ t('XFERBRAIN: a refused promise = the normal window; "timed out" waits for the b
   const nw = { kind: 'fallback-auto', detail: 'could not get there (REFUSED: Soul Isle Harbor -> The Town of Gludio lands 122.0k from Kamael (Lv12-14) — more than the 24.5k walk limit)' };
   t('PLANREACH: a plan step whose place can never be reached goes to the automatic spot', C({}, { mode: 'manual', by: 'plan' }, nw, 1) === null);
   t('PLANREACH: your own choice, "stay" and every other failure still wait', typeof C({}, { mode: 'manual' }, nw, 1) === 'string' && typeof C({}, { mode: 'manual', by: 'plan', stay: true }, nw, 1) === 'string' && typeof C({}, { mode: 'manual', by: 'plan' }, { kind: 'fallback-auto', detail: 'could not get there (stuck)' }, 1) === 'string');
-  t('PLANREACH: tried again after 12 h, not every 5 min', /waitMs = never \? 12 \* 3600000 : 300000/.test(fn('manualSpotOnTravel'))); }
+  t('PLANREACH: tried again after 12 h, not every 5 min', /waitMs = never \? 12 \* 3600000 : reachFailWait\(fn0\.n\)/.test(fn('manualSpotOnTravel'))); }
 // ---- N06 PLANREOPEN
 { const R = new Function(cut('// PARTYPLAN-PURE-BEGIN', '// PARTYPLAN-PURE-END') + '\nreturn planReopen;')();
   const S = [{ id: 'a1', kind: 'level', to: 30 }, { id: 'q1', kind: 'quest' }, { id: 'b1', kind: 'level', to: 38 }, { id: 'c1', kind: 'level', to: 40 }], D = { a1: { result: 'level 30 reached' }, q1: { result: 'done' }, b1: { result: 'level 38 reached' } };
@@ -122,7 +122,7 @@ t('TOWNEXIT2: the town exit walk runs without the route id and gives it back', /
   fs.rmSync(D, { recursive: true, force: true });
   const IX = rd('Dashboard', 'index.html'), SV = rd('Dashboard', 'server.js'), DJ = rd('Dashboard', 'deathstop.js');
   t('DEATHSTOP: banner on every page, with a Resolve button, fed by /api/state', /id="deathStopBar"/.test(IX) && /DeathStop\.paint\(STATE\.deathStops\)/.test(IX) && /src="\/deathstop\.js"/.test(IX) && /deathStops: /.test(SV) && /require\('\.\/deathstop_api'\)\.handle/.test(SV) && /data-dsresolve/.test(DJ) && !/\balert\(|\bconfirm\(/.test(DJ));
-  t('DEATHSTOP: the leader writes the record, reads Resolve and says why the wait ended', /deathStopWrite\(DEATHSTOP\.hold, D\[k\], ''\)/.test(SRC) && /deathStopAck\(DEATHSTOP\.hold\)/.test(SRC) && /'you resolved it'/.test(SRC) && /deathStopBoot\(sig\);/.test(SRC)); }
+  t('DEATHSTOP: the leader writes the record, reads Resolve and says why the wait ended', /deathStopWrite\(DEATHSTOP\.hold, (?:deathTimes \|\| )?D\[k\], ''\)/.test(SRC) /* WIPESTOP-2026-12-16: moved into deathStopStart */ && /deathStopAck\(DEATHSTOP\.hold\)/.test(SRC) && /'you resolved it'/.test(SRC) && /deathStopBoot\(sig\);/.test(SRC)); }
 // RAIDNEVER (owner 2026-11-22: "just dont attack ANY raidboss or minions while hunting ... All raid monsters and minions has a special title"; the server overwrites the title)
 { const P = new Function(cut('// RAIDNEVER-PURE-BEGIN', '// RAIDNEVER-PURE-END') + '\nreturn { raidNpcId, raidNeverNow };')(), N = JSON.parse(rd('Scripts', 'data', 'npcs_h5.json').replace(/^﻿/, ''));
   const want = Object.keys(N).filter(k => /\braid\b|^(Lord|Follower) of Destruction$/i.test(String(N[k].t || ''))), got = Object.keys(N).filter(k => P.raidNpcId(k));

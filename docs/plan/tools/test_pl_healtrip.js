@@ -56,7 +56,7 @@ for (const p of (pl.pairs || [])) if (p.spot && /\(([a-z0-9-]+)\)\s*$/i.test(p.s
   ok(/const own = plOwnerSpot\(m\)/.test(lev) && /autoLvl\.forceSpot && autoLvl\.forceSpot\.pl\) \{ autoLvl\.forceSpot = null/.test(lev), 'the leveler drops the pair\'s forced spot when the owner chose a newer one');
   ok(/if \(!own && sp && /.test(lev), 'the pair\'s spot is only forced when the owner made no newer choice');
   ok(/plPublishSpot\(m, own\)/.test(lev), 'the leveler publishes where it really hunts');
-  ok(/const lsp = plLevelerSpot\(m\.pair\.leveler\)/.test(trav) && /const ps = lsp \?/.test(trav), 'the healer travels to the leveler\'s published spot first');
+  ok(/const lsp = plLevelerSpot\(m\.pair\.leveler\)/.test(trav) && /plTripTargetPick\(lsp, m\.pair\.spot/.test(trav), 'the healer travels to the leveler\'s published spot first');
   // Seven Signs: a catacomb room spot goes through travelToSpot, whose Seven Signs gate signs the traveller up for Dawn first
   const tts = between('async function travelToSpot(spot)', '\n}\n');
   ok(/ssSpotKindOf\(spot\)/.test(tts) && /ssGateTrip\(spot\.name, ssKind\)/.test(tts), 'every trip (also the healer\'s) to a catacomb passes the Seven Signs gate (Dawn sign-up first)');

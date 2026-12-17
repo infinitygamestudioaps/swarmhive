@@ -78,16 +78,17 @@ function decide(D, wh, st, who, nowMs) {
 // sells it until the warehouse is under cleanPct % of the limit - independent of the default-marks switch (24/7). Junk = the sell list / marks,
 // no-grade equipment, D-grade equipment no gear plan needs; never enchanted, soul crystals, keep marks, crystallize marks (crystallized instead),
 // quest / event / clan items (other Etc items only when they are on the sell list). Lowest shop value first.
-/** pure: is a clean-up due? -> { due, limit, target, kinds, why }. full = wh_full clan entry, wh = warehouse look, st = state, pct = target % */
+// CWHROWS-2026-12-17 (owner "Count rows": the clan warehouse was FULL at 400 ROWS - every stack / piece the list shows - while the old check counted KINDS, learned limit 314): rows are counted.
+const CWH_ROW_LIMIT = 400;   // default clan warehouse limit in rows (the private warehouse keeps its own limit)
+/** pure: is a clean-up due? -> { due, limit, target, rows, kinds, why }. full = wh_full clan entry, wh = warehouse look, st = state, pct = target % */
 function cleanupDue(full, wh, st, pct, nowMs) {
-  const kinds = wh && Array.isArray(wh.items) ? new Set(wh.items.map(i => Number(i.id))).size : 0, S = obj(st);
+  const rows = wh && Array.isArray(wh.items) ? wh.items.length : 0, S = obj(st);
   const fullNow = !!(full && full.full === true && (Date.parse(full.at || '') || 0) >= (Number(S.cleanAt) || 0) - 60000);
-  let limit = Math.max(Number(S.cwhLimit) || 0, fullNow ? kinds : 0);
-  if (!limit) return { due: false, limit: 0, target: 0, kinds, why: 'the clan warehouse limit is not known yet (it was never full)' };
+  const limit = Math.max(Number(S.cwhRowLimit) || 0, fullNow ? rows : 0) || CWH_ROW_LIMIT;   // learned / server row limit, else 400
   const target = Math.floor(limit * Math.min(95, Math.max(50, Number(pct) || 85)) / 100);
-  if (!fullNow && kinds < Math.ceil(limit * 0.95)) return { due: false, limit, target, kinds, why: `clan warehouse ${kinds} of ~${limit} kinds - no clean-up needed` };
-  if (nowMs - (Number(S.cleanAt) || 0) < 3 * 60000) return { due: false, limit, target, kinds, why: 'a clean-up order was sent less than 3 min ago' };
-  return { due: true, limit, target, kinds, why: `clan warehouse ${fullNow ? 'FULL' : 'nearly full'} (${kinds} of ~${limit} kinds) - clean up to ${target}` };
+  if (!fullNow && rows < Math.ceil(limit * 0.95)) return { due: false, limit, target, rows, kinds: rows, why: `clan warehouse ${rows} of ~${limit} rows - no clean-up needed` };
+  if (nowMs - (Number(S.cleanAt) || 0) < 3 * 60000) return { due: false, limit, target, rows, kinds: rows, why: 'a clean-up order was sent less than 3 min ago' };
+  return { due: true, limit, target, rows, kinds: rows, why: `clan warehouse ${fullNow ? 'FULL' : 'nearly full'} (${rows} of ~${limit} rows) - clean up to ${target}` };
 }
 const CWH_NEVER = /Soul Crystal|L2Day|Letter|Coupon|Shadow |Apprentice|Newbie|Blood Mark|Alliance Manifesto|Seal of Aspiration|Coin of Luck|Ancient Adena|Seal Stone|Clan |Lineage|Event|Tutorial|Quest/i;
 /** pure: which kinds the bank takes out and sells -> [{ id, count, name, why }] (at most max kinds). o = { info(id) -> { type, grade, price },
@@ -111,6 +112,13 @@ function cleanupPick(wh, o) {
   });
   out.sort((a, b) => a.rank - b.rank || a.price - b.price || a.name.localeCompare(b.name));
   return out.slice(0, Math.max(1, Number(o.max) || 40)).map(x => ({ id: x.id, count: x.count, name: x.name, why: x.why }));
+}
+// CLEANHINT-2026-12-17 (tester #28 "collector doesn't sell, warehouse full, junk marked"; live 2026-12-17: clan warehouse FULL, 290 kinds, the clean-up found nothing it may sell and only said "nothing counts as junk"): say WHAT fills it and what the owner can do.
+/** pure: what is in a full clan warehouse that the clean-up may not sell -> text. info(id) -> { type, grade } */
+function cleanupNothingHint(wh, info) {
+  const seen = {}; let etc = 0, gear = 0, kinds = 0;
+  ((wh && wh.items) || []).forEach(i => { const id = Number(i.id); if (!id || seen[id]) return; seen[id] = 1; kinds++; const t = (info && info(id) || {}).type; if (t === 'Weapon' || t === 'Armor') gear++; else etc++; });
+  return `${etc} of ${kinds} kinds are materials / scrolls / recipes / other items and ${gear} are gear of C-grade or better: these are never sold unasked. Mark what may go (Storage page: sell or crystallize), or make room by hand.`;
 }
 /** is the clan leader / collector free? s = his swarm_state, coll = stash_rules collector */
 function collectorFree(s, coll, nowMs) {
@@ -191,10 +199,10 @@ async function tick(ctx, force) {
     if (D.cleanup && wh && who && who.ok) {
       const fullJ = (readJ(path.join(ctx.LOGS, 'wh_full.json'), {}) || {}).clan || null;
       const cd = cleanupDue(fullJ, wh, S, D.cleanPct, Date.now());
-      if (cd.limit) S.cwhLimit = Math.max(Number(S.cwhLimit) || 0, cd.limit);
+      if (cd.limit) S.cwhRowLimit = Math.max(Number(S.cwhRowLimit) || 0, cd.limit);   // CWHROWS
       S.clean = { at: new Date().toISOString(), why: cd.why };
       if (cd.due) {
-        const pick = cleanupPick(wh, Object.assign(cleanupInputs(ctx, D), { max: Math.min(40, Math.max(1, cd.kinds - cd.target)) }));
+        const pick = cleanupPick(wh, Object.assign(cleanupInputs(ctx, D), { max: Math.min(40, Math.max(1, cd.rows - cd.target)) }));
         if (pick.length && ctx.commandRun) {
           const F = process.env.SWARM_WHSELL_FILE || path.join(ctx.LOGS, 'whsell_order.json');
           writeJ(F, { items: pick.map(i => ({ id: i.id, count: 'all' })), sell: true, at: new Date().toISOString(), by: 'whauto-cleanup' });
@@ -206,6 +214,7 @@ async function tick(ctx, force) {
           return { act: 'clean', items: pick, why: cd.why, ok: !(sent && sent.error) };
         }
         S.clean.why = cd.why + (pick.length ? ' - no command runner' : ' - nothing in it counts as junk (sell list / no-grade / unneeded D-grade)');
+        if (!pick.length) { const hint = cleanupNothingHint(wh, cleanupInputs(ctx, D).info); S.clean.hint = hint; if (Date.now() - (Number(S.hintAt) || 0) > 6 * 3600000) { S.hintAt = Date.now(); log(ctx, 'CLEAN-UP: nothing to sell - ' + hint); } }   // CLEANHINT-2026-12-17
       }
     }
     const st = force ? Object.assign({}, S, { lastAt: 0 }) : S;
@@ -238,7 +247,7 @@ async function handle(req, res, url, ctx) {
   if (!ctx.allowed(req, url)) { ctx.send(res, 401, 'text/plain; charset=utf-8', 'Access denied'); return true; }
   if (req.method === 'GET') {
     const D = norm(readJ(fileOf(ctx), {})), S = readJ(stateOf(ctx), {}) || {};
-    ctx.json(res, 200, { data: D, status: { clean: S.clean || null, cwhLimit: Number(S.cwhLimit) || 0, check: S.check || null, last: S.last || null, lastAt: S.lastAt || 0 }, crafters: crafterNames(ctx), clanLeader: clanLeaderOf(ctx) });
+    ctx.json(res, 200, { data: D, status: { clean: S.clean || null, cwhLimit: Number(S.cwhRowLimit) || 0, check: S.check || null, last: S.last || null, lastAt: S.lastAt || 0 }, crafters: crafterNames(ctx), clanLeader: clanLeaderOf(ctx) });
     return true;
   }
   if (req.method !== 'POST') { ctx.json(res, 405, { error: 'GET or POST' }); return true; }
@@ -252,4 +261,4 @@ async function handle(req, res, url, ctx) {
   try { fs.appendFileSync(path.join(ctx.LOGS, 'dashboard_commands.log'), `${new Date().toISOString()}\twhauto\t${JSON.stringify(b).slice(0, 300)}\r\n`); } catch (e) { }
   ctx.json(res, 200, { ok: true, data: norm(a.data) }); return true;
 }
-module.exports = { handle, tick, norm, applyChange, decide, collectorFree, handsOffBlock, workerPick, cleanupDue, cleanupPick, GIRAN };
+module.exports = { handle, tick, norm, applyChange, decide, collectorFree, handsOffBlock, workerPick, cleanupDue, cleanupPick, cleanupNothingHint, GIRAN };

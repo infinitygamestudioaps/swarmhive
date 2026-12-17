@@ -222,7 +222,7 @@
         <label>every <input type="number" min="10" max="1440" step="5" data-wa="everyMin" value="${h(String(d.everyMin || 30))}" aria-label="minutes between orders"> min</label>
         <button type="button" data-waact="run">Run now</button></div>
       ${st.check ? `<div class="muted">Now: ${h(st.check.why)}</div>` : ''}<div class="muted">${h(last)}</div>
-      <div class="muted" data-cwhclean><b>Automatic clean-up</b> ${d.cleanup === false ? 'OFF' : 'ON'}: when the clan warehouse is full the bank takes out and sells junk (sell list, no-grade gear, D-grade gear no gear plan needs) until it is under ${h(String(d.cleanPct || 85))} %${st.cwhLimit ? ` of ~${h(String(st.cwhLimit))} kinds` : ''}.${st.clean ? ' Now: ' + h(st.clean.why) : ''}</div></div>`;   // CWHCLEAN-2026-11-03
+      <div class="muted" data-cwhclean><b>Automatic clean-up</b> ${d.cleanup === false ? 'OFF' : 'ON'}: when the clan warehouse is full the bank takes out and sells junk (sell list, no-grade gear, D-grade gear no gear plan needs) until it is under ${h(String(d.cleanPct || 85))} %${st.cwhLimit ? ` of ~${h(String(st.cwhLimit))} kinds` : ''}.${st.clean ? ' Now: ' + h(st.clean.why) + (st.clean.hint ? ' ' + h(st.clean.hint) : '') : ''}</div></div>`;   // CWHCLEAN-2026-11-03
   }
   async function waPost(b) {
     let r = null; try { r = await api('/api/whauto', { method: 'POST', body: JSON.stringify(b) }); } catch (e) { r = { error: e.message }; }
@@ -282,7 +282,7 @@
     const look = `<button type="button" data-cwhact="look" title="${h(CL)} walks to the warehouse keeper and reads the clan warehouse (!clanwh)">🔍 Look in the clan warehouse now</button>`;
     if (!W) { el.innerHTML = `<div class="muted">The clan warehouse list is not known yet. It appears once ${h(CL)} opens the clan warehouse (he looks after every deposit).</div><div style="margin-top:6px">${look}</div>`; return; }
     if (el.querySelector('[data-cwhlist]')) { renderCwhList(); return; }   // keep the filter box (and the phone keyboard) as it is
-    el.innerHTML = `<div class="fnd-hint">As ${h(W.seenBy || CL)} last saw it: ${h(String(W.seenAt || '').slice(0, 16).replace('T', ' '))} UTC · ${W.items.length} kinds. Only the clan leader (${h(CL)}) can take items out (L2Toggle). ${look}</div>
+    el.innerHTML = `<div class="fnd-hint">As ${h(W.seenBy || CL)} last saw it: ${h(String(W.seenAt || '').slice(0, 16).replace('T', ' '))} UTC · ${W.items.length} rows. Only the clan leader (${h(CL)}) can take items out (L2Toggle). ${look}</div>
       <div class="stg-cwhtools"><input type="search" data-cwhq="" value="${h(SP.cwhQ || '')}" placeholder="Search a name…" aria-label="search the clan warehouse">
         <button type="button" class="trd-chip fnd-chip ${SP.cwhCommon ? 'on' : ''}" data-cwhact="common" aria-pressed="${!!SP.cwhCommon}">Only Common items</button>
         <button type="button" data-cwhact="all">Tick all shown</button><button type="button" data-cwhact="none">Untick all</button>

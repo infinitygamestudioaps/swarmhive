@@ -41,8 +41,8 @@ t('step 3 = "I\'ll do it!" (also with an HTML apostrophe)', F.fragLinkPick(L('"I
 t('two matching links = no click (never a guess)', F.fragLinkPick(L('Quest', 'Quest'), 0) === null);
 
 t('enterDungeon asks the team on the inner landing', /note\(`dungeon: inside \$\{d\.name\}`, true\); dungeonLog\('inside'\);\n  try \{ await fragTeamAccept\(d\);/.test(SRC));
-t('the team step only runs with the setting on (default ON) and a known Gate Keeper', /function fragQuestOn\(leader\) \{[^\n]*t\.riftFragQuest !== false/.test(SRC) && /if \(!fragQuestOn\(\) \|\| !d \|\| !d\.name\) return;/.test(SRC) && /gateKeepers \|\| \[\]\)\.some\(g => g\.dungeon === d\.name\)/.test(SRC));
-t('the Gate Keeper is found by its client name too (live 12-12: "Gatekeeper Ziggurat")', /riftNpcNear\(\/Dimensional Gate Keeper\|Gatekeeper Ziggurat\/i, 2500\)/.test(SRC));
+t('the team step only runs with the setting on (default ON) and a known Gate Keeper', /function fragQuestOn\(leader\) \{[^\n]*t\.riftFragQuest !== false/.test(SRC) && /if \(!fragQuestOn\(\) \|\| !d \|\| !d\.name( \|\| RIFTS\.run)?\) return;/.test(SRC) && /gateKeepers \|\| \[\]\)\.some\(g => g\.dungeon === d\.name\)/.test(SRC));
+t('the Gate Keeper is found by its client name too (live 12-12: "Gatekeeper Ziggurat")', /riftNpcNear\(\/Dimensional Gate Keeper\/i, 2500\) \|\| riftNpcNear\(\/Gatekeeper Ziggurat\/i, 2500\)/.test(SRC));
 t('the live Ziggurat page (Teleport | Enter the Dimensional Rift | Quest) gives the Quest link', F.fragLinkPick(L('Teleport', 'Enter the Dimensional Rift', 'Quest'), 0).text === 'Quest');
 t('members answer swarm.fragaccept only from their leader', /App\.on\('swarm\.fragaccept'[^\n]*\n\s*try \{ if \(e\.source\.characterName !== CONFIG\.leader \|\| isLeader\(\)\) return;/.test(SRC));
 t('the order !riftfrag exists (leader) with off / stop', /if \(cmd === '!riftfrag'\) \{/.test(SRC) && /\^\(off\|stop\)\$/.test(SRC));

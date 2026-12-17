@@ -2,6 +2,49 @@
 
 Every published version of the swarm package. Update with `update.cmd` (see README.md). The full story of how it was built: docs/HISTORY.md.
 
+## v1.14.15 (2026-12-17)
+
+- v1.14.15: Forge of the Gods pool safety, safer raids and healers, the Dimensional Rift entry, faster logins and orders that never get lost (thanks to LuckyStrikz, Grigory and Vykaax)
+- Safety: the party no longer walks off the Forge of the Gods ramp into the pool, and no walk or click goes near the open edge of the pool or the lava bowl (LuckyStrikz's logs)
+- Safety: stuck in the pool or the lava without a Scroll of Escape, the character swims or walks out
+- Safety: dead in the lava, the to-the-village request is retried and you get one alert after 2 minutes
+- Safety: red warning on the party card for a member in Forge of the Gods with fewer than 2 Scrolls of Escape
+- Raids: nobody is left on another floor, and a body on another floor is fetched
+- Raids: healers heal anyone under 90 % (lowest first, the tank first), the biggest heal under 50 %, and a heal that does not land makes the healer move for line of sight
+- Raids: bosses are treated as buffed - a wipe bans that boss until you unban it, and bosses the party has killed before come first
+- Safety: a chosen spot far above the party's level asks you first, and a wipe stops the party and bans the spot for 24 hours
+- Safety: a lone leveler waits for his healer
+- Parties: members can stay out of the in-game party and still belong to your party, fighters protect the healers first, buffer-only members from outside the party
+- Parties: healer settings with clear defaults, and a new party can be made from the Members sheet
+- Parties: a character of another party is no longer pulled into yours by L2Swarm's auto-invite
+- Seven Signs: sign-ups survive the validation week, the seal vote is split 50/50, a closed dungeon kind says why, Dusk per party (first step), seal stones are handed in again
+- Travel: a missing gatekeeper menu no longer sends the party in circles, followers only copy real teleports, a new spot or Stop is taken within seconds
+- Travel: parties stay at their spot after an L2Swarm update, Zaken from Giran Harbor no longer goes back to Giran, Devil's Isle rooms on another floor are no longer reached early
+- Engine: the brain host uses about 0.7 GB less memory, and logging in all characters is much faster (5 seconds between logins, no waiting for each one)
+- Engine: a login run survives an L2Swarm restart, the dashboard starts by itself after a PC restart, and the Parties page is much lighter
+- Academy: no longer stands idle waiting for an order nobody gives
+- Runner and crafter: several runners (one per party), no wait at the Cruma gatekeeper, loads stored when the receiver is on Hands off, event letters passed on, the clan deposit link at Taurin fixed
+- Crafter: can buy Spirit Ore and Soul Ore itself (default OFF), and the Spirit Ore warning is truthful
+- Hunting: Provoke fires with the switch on, a broke leader is funded by the members, failing rescue trips stop, an unreachable spot means the next spot, two parties no longer share a border
+- Kamaloka: the team goes in together, Labyrinths are cleared room by room, and multi-room halls are no longer skipped
+- New: a puller outside the party (default OFF)
+- Dimensional Rift: the run clicks its way in through the contract page (paying the entry price), only counts as entered after a real teleport, and goes back to what it did afterwards (asked by Grigory)
+- Dimensional Rift: the run keeps writing what it does (every 30 seconds, every room change) and opens room pages only when the room is clear and everyone is healthy
+- New: kill the Rift boss (default OFF) and the daily Chamber of Delusion (link texts not yet confirmed on the server)
+- Orders: an order is only done when it really ended, a script update no longer eats it, an order sent during an update waits, and nobody ignores an order silently
+- Orders: a busy character no longer drops your order - crystallize, warehouse, sell, craft, market and shop orders wait and run once right after
+- Developers: the L2Swarm 3.14.6 scripting API is documented by task
+- Safety: nobody enters a dungeon unless the whole team (healer included) stands at the entrance, and a dungeon far above the party's level asks you first
+- Safety: escape reads a Scroll of Escape at once below 60 % HP or after 10 seconds of stunning while still hit, also outdoors
+- Safety: a fighter and its healer on hilly ground no longer think they were split up
+- the healer runs back to its leader instead of away
+- Dimensional Rift: after the boss room the run ends itself and goes back to town (the server does not send you out)
+- New: a puller waits while the party rests or is buffed, and until its own buffs are on
+- Orders: hand-overs and the clan warehouse look also wait while the character is busy
+- Collector: items you mark for the collector are taken (also scrolls and arrows), marking no longer turns on loot-all, refused Life Stones are not offered every 10 minutes, and the Storage page says what fills the clan warehouse
+- Storage: the clan warehouse full check counts rows (400) instead of item kinds
+- Timed hunts now also wait for the daily Chamber of Delusion
+
 ## v1.14.14 (2026-12-12)
 
 - v1.14.14: live Zaken and Rift pages, the Dimensional Rift, a new Lineage II look and lava safety (thanks to Vykaax, Grigory and LuckyStrikz)

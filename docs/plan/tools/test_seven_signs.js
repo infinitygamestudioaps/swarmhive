@@ -192,8 +192,11 @@ const mem = (name, rec, base) => ({ name, rec: rec || {}, base: !!base });
   env.pspot = { options: { dungeons: [{ name: 'Necropolis of Sacrifice', levelRange: [20, 30] }, { name: 'Cruma Tower', levelRange: [40, 51] }], zones: [], datapack: [] } };
   const state = { period: 'validation', winner: 'dusk', cycle: '2026-09-28', checkedAt: T('2026-10-08T18:14:02Z') };
   U.setSS({ state, chars: [{ name: 'Tank3', party: 'Tank3', cycle: '', status: '', why: '' }, { name: 'Nuker11', party: 'Tank3', cycle: '', status: '', why: '' }] });
-  const g = U.ssGateParty('Tank3', 'Necropolis of Sacrifice', T('2026-10-08T19:50:00Z')), x = U.ssGateText(g);
+  // SSSEAL-2026-12-16 A (owner): a "not signed up" refusal needs a priest read within the last hour -> 18:50 (36 min after the read) = closed,
+  // 19:50 (96 min after it) = "read the priest again" first
+  const g = U.ssGateParty('Tank3', 'Necropolis of Sacrifice', T('2026-10-08T18:50:00Z')), x = U.ssGateText(g);
   check(g.state === 'closed' && x.cls === 'bad' && /^closed: Seven Signs validation — only Dusk winners until Mon 12 Oct \d\d:00 \(local\)$/.test(x.t), `picker: "${x.t}"`);
+  { const gp = U.ssGateParty('Tank3', 'Necropolis of Sacrifice', T('2026-10-08T19:50:00Z')); check(gp.state === 'check' && gp.code === 'parity', `picker, priest read 96 min ago: read him again before the refusal (SSSEAL parity guard): ${gp.state}/${gp.code}`); }
   // 7 SIGNS OPT-IN (2026-10-12): not enrolled -> closed + the hint; the party enrolled (seven_signs.json via /api/clan optin) -> sign-up first
   U.setSS({ state: { period: 'competition', checkedAt: T('2026-10-12T18:20:00Z') }, chars: [{ name: 'Tank3', party: 'Tank3', cycle: '', status: '' }] });
   { const gn = U.ssGateParty('Tank3', 'Catacomb of the Branded', T('2026-10-12T19:00:00Z')); check(gn.state === 'signup', `picker, party not enrolled: picking it = consent to the Dawn sign-up (SSGATE2 2026-10-13): "${U.ssGateText(gn).t}"`); }

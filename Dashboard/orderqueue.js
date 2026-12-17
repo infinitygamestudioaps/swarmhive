@@ -29,7 +29,7 @@ const OQD = { ttlMs: 600000, safeTtlMs: 120000, stopTtlMs: 300000, freshMs: 4500
 // = ORDER_CMDS in Scripts_dev/swarm.js (docs/plan/tools/test_order_queue.js checks they are the same)
 const ORDER_RE = /^!(stop|start|park|safespot|town|level|autolevel|supply|restock|collect|mission|raidhunt|goto|gk|soe|regroup|return|gearup|assist|dungeon|jointraid|siege|routetest|escort|career|farm|go|raid|hunthere|formation|dawn)$/;
 const TERMINAL = new Set(['done', 'skipped', 'failed', 'superseded', 'expired', 'cancelled']);   // skipped = HOFFRACE-2026-10-27 (hands off)
-const TAKEN = new Set(['acknowledged', 'running', 'done', 'skipped', 'failed', 'superseded', 'expired', 'cancelled']);
+const TAKEN = new Set(['acknowledged', 'running', 'held', 'done', 'skipped', 'failed', 'superseded', 'expired', 'cancelled']);
 const lc = (s) => String(s == null ? '' : s).trim().toLowerCase();
 const clean = (t) => String(t || '').trim().replace(/^#(?=!)/, '');
 const firstWord = (t) => clean(t).split(/\s+/)[0].toLowerCase();
@@ -196,7 +196,7 @@ function create(o) {
         noteState(n, e, m);
         if (m.state === 'expired' && m.by === 'dashboard' && (!e.state || e.state === 'queued')) { Object.assign(e, { state: 'expired', why: m.why, stateAt: now }); dirty = true; return; }
         if (m.pending) { open++; if (nudgeDue(e, m, w, now)) { e.nudges = (Number(e.nudges) || 0) + 1; e.lastNudge = now; dirty = true; } }
-        if (m.state === 'acknowledged' || m.state === 'running') open++;
+        if (m.state === 'acknowledged' || m.state === 'running' || m.state === 'held') open++;
       });
       if (dirty) { const mo = (e) => merge(n, e, bo[e.id], w, now); prune(q, mo, now); q.rev = (Number(q.rev) || 0) + 1; q.at = new Date(now).toISOString(); try { writeAtomic(qFile(n), q); } catch (e) { } }
       if (!open) S.pending.delete(n);
@@ -225,7 +225,7 @@ function create(o) {
       const names = (x.recipients || []).filter(n => !filter || !filter.names || filter.names.has(n));
       if (!names.length) continue;
       const rs = status(x.id, names, now);
-      const agg = rs.some(r => r.pending) ? 'pending' : rs.some(r => r.state === 'running' || r.state === 'acknowledged') ? 'running' : rs.some(r => r.state === 'failed') ? 'failed' : rs.every(r => r.state === 'superseded') ? 'superseded' : rs.every(r => r.state === 'expired') ? 'expired' : rs.every(r => r.state === 'cancelled') ? 'cancelled' : rs.every(r => r.state === 'skipped') ? 'skipped' : 'done';
+      const agg = rs.some(r => r.pending) ? 'pending' : rs.some(r => r.state === 'running' || r.state === 'acknowledged') ? 'running' : rs.some(r => r.state === 'held') ? 'held' : rs.some(r => r.state === 'failed') ? 'failed' : rs.every(r => r.state === 'superseded') ? 'superseded' : rs.every(r => r.state === 'expired') ? 'expired' : rs.every(r => r.state === 'cancelled') ? 'cancelled' : rs.every(r => r.state === 'skipped') ? 'skipped' : 'done';
       out.push({ id: x.id, cmd: x.cmd, at: x.at, label: x.label, targets: x.targets, safety: x.safety, ttlMs: x.ttlMs, until: x.at + (x.ttlMs || OQD.ttlMs), state: agg, recipients: rs });
       if (out.length >= (limit || 50)) break;
     }

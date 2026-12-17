@@ -67,7 +67,7 @@ const rd = () => JSON.parse(fs.readFileSync(path.join(DATA, 'crafter.json'), 'ut
   t('uidialog: uiForm fields take search (a filter box over the options)', /data-uidsearch/.test(UD) && /f\.search/.test(UD));
   // ---- the bots read the same file
   const SW = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8');
-  t('swarm.js crafterSet() reads Scripts/data/crafter.json bank / runner (the file the pickers write)', /function crafterSet\(\)[\s\S]{0,400}Scripts\\\\data\\\\crafter\.json[\s\S]{0,300}bank: nm\(j\.bank\)/.test(SW));
+  t('swarm.js crafterSet() reads Scripts/data/crafter.json bank / runner (the file the pickers write)', /function crafterSet\(\)[\s\S]{0,400}Scripts\\\\data\\\\crafter\.json[\s\S]{0,1500}bank: nm\(j\.bank\)/.test(SW));
   // ---- the public package
   // PKGCHECK-2026-12-11: release_build.js is the owner's tool (never shipped); inside the package the same rule is checked on what was
   // really shipped: the two .example.json files (nobody set, runner OFF) and no crafter_ledger.json in MANIFEST.sha256

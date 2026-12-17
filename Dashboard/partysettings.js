@@ -67,7 +67,7 @@
     { key: 'spotLevelCheck', char: false, group: 'combat', label: 'Ask me before hunting a chosen spot above our level', help: 'Off (default): a hunting spot you choose (party card, plan step, order) is always used, even when its monsters are above the safe level; the party only warns in party chat and on the party card. On: such a spot waits for your OK (the Override button on the party card) and the party hunts its automatic spot meanwhile.' }];
   const CB_SHORT = { skills: 'skills', heals: 'heals', potions: 'potions', swarmFight: 'L2Swarm fights' };
   const GMODES = ['collector', 'auto', 'list', 'none'];   // FUNDCOLLECTOR-2026-10-25: the collector is the default giver
-  const TACT_DEF = { mode: 'off', pairSize: 2, maxPairs: 3, leash: 900, zoneScale: 1, minDealers: 4, levelMargin: 2, fallbackHp: 40, includeBuffers: false, aoeMin: 3, raidAoe: 'primary', assist: true, destroyerDrain: false, spotEmptySec: 0, soloEscape: true, drainKit: true, drainDuel: true, nextRoom: true, provoke: false, aoeSafe: true, runnerMeet: true, soloNoPacks: true, riftTier: 'auto', riftRooms: '', riftReenter: false, riftRuns: 1, riftFragQuest: true };   // TACTSW-2026-12-12, RIFT-2026-12-12: + the four party switches (nextRoom was missing too)   // DRAINWAY-2026-10-30: + drainKit / drainDuel; soloEscape was missing here, so the page dropped it before saving
+  const TACT_DEF = { mode: 'off', pairSize: 2, maxPairs: 3, leash: 900, zoneScale: 1, minDealers: 4, levelMargin: 2, fallbackHp: 40, includeBuffers: false, aoeMin: 3, raidAoe: 'primary', assist: true, destroyerDrain: false, spotEmptySec: 0, soloEscape: true, drainKit: true, drainDuel: true, nextRoom: true, provoke: false, aoeSafe: true, runnerMeet: true, soloNoPacks: true, riftTier: 'auto', riftRooms: '', riftReenter: false, riftBoss: false, riftRuns: 1, riftFragQuest: true };   // TACTSW-2026-12-12, RIFT-2026-12-12: + the four party switches (nextRoom was missing too)   // DRAINWAY-2026-10-30: + drainKit / drainDuel; soloEscape was missing here, so the page dropped it before saving
   const DESTS = [['auto', 'Clan if a member, else its own'], ['clan', 'Clan warehouse'], ['private', 'Its own warehouse']];
   const MODES = [['rules', 'Smart: materials, old gear, letters…'], ['all', 'Everything except what it uses'], ['off', 'Nothing']];
   const TRIGS = [['bag', 'When the bag holds more than … kinds'], ['weight', 'When it carries more than … % weight'], ['supply', 'Only during supply runs'], ['town', 'Whenever it is idle in its town']];
@@ -176,7 +176,7 @@
     }
     if (ok(D.tactics)) { const all = obj(D.tactics.tactics); W.tactics = Object.assign({}, TACT_DEF, obj(all._defaults), obj(all[L])); Object.keys(W.tactics).forEach(k => { if (!(k in TACT_DEF)) delete W.tactics[k]; }); }
     if (ok(D.routes) && (D.routes.parties || []).includes(L)) { const own = obj(obj(D.routes.own)[L]), o = {}; (D.routes.rules || []).forEach(r => { o[r.key] = r.type === 'number' ? (typeof own[r.key] === 'number' ? own[r.key] : null) : typeof own[r.key] === 'boolean' ? own[r.key] : null; }); W.routes = o; }   // MOVETOGETHER step 2: number rules (null = the default)
-    if (ok(D.daily)) W.daily = { kamaloka: !!obj(obj(D.daily.enabled)[L]).kamaloka };
+    if (ok(D.daily)) W.daily = { kamaloka: !!obj(obj(D.daily.enabled)[L]).kamaloka, delusionSquare: !!obj(obj(D.daily.enabled)[L]).delusionSquare, delusionTower: !!obj(obj(D.daily.enabled)[L]).delusionTower };   // DELUSION-2026-12-16
     if (ok(D.ss)) W.ss = { enrolled: SLICE.ss(D.ss, L) };
     if (ok(D.clan) && D.clan.clan) W.clan = { invite: SLICE.clan(D.clan, L) };
     return W;
@@ -511,6 +511,11 @@
       const known = (PS.D.daily.leaders || []).includes(PS.leader);
       parts.push(item(sw('daily.kamaloka', PS.W.daily.kamaloka, 'Daily Kamaloka', 'On — once a day, a Kamaloka the whole party fits', OFF, { disabled: !known }),
         known ? 'The leader takes the party into a fitting Kamaloka once a day, then goes back to what it did.' : 'This party is not known to the Kamaloka daily yet.'));
+      // DELUSION-2026-12-16 (owner 'build ALL', LuckyStrikz): the two big Chambers of Delusion, one completion a day each; default OFF
+      parts.push(item(sw('daily.delusionSquare', PS.W.daily.delusionSquare, 'Daily Chamber of Delusion: Great Seal', 'On — once a day (level 80+, a party of 2 or more)', OFF, { disabled: !known }),
+        'The leader takes the party to a Pathfinder Worker, into the hall and the Great Seal, fights room by room until the boss is dead, then goes back to what it did. Waits ("due, link texts not confirmed") until the Pathfinder pages are confirmed on the server: order "Chamber of Delusion: look at the Pathfinder pages".'));
+      parts.push(item(sw('daily.delusionTower', PS.W.daily.delusionTower, 'Daily Chamber of Delusion: Tower of Seal', 'On — once a day (level 80+, a party of 2 or more)', OFF, { disabled: !known }),
+        'Same as the Great Seal, in the Tower of Seal (a separate daily lock).'));
     } else parts.push(unavailable('daily'));
     if (PS.W.ss) {
       const pi = (PS.D.ss.parties || []).find(p => p.leader === PS.leader), solo = pi ? (pi.members || []).filter(m => m.via === 'char').map(m => m.name) : [];
@@ -523,7 +528,7 @@
       else parts.push(item(sw('ss.enrolled', PS.W.ss.enrolled, 'Seven Signs: sign up with Dawn by themselves', 'On — every member signs up with the Priest of Dawn (free)', OFF),
         'Needed for catacombs and necropolises. ' + (solo.length ? `Signed up on their own: ${solo.map(E).join(', ')}.` : '')));
     } else parts.push(unavailable('ss'));
-    const on = [PS.W.daily && PS.W.daily.kamaloka && 'Kamaloka', PS.W.ss && (PS.W.ss.enrolled || ssEveryone()) && 'Seven Signs'].filter(Boolean);
+    const on = [PS.W.daily && PS.W.daily.kamaloka && 'Kamaloka', PS.W.daily && PS.W.daily.delusionSquare && 'Great Seal', PS.W.daily && PS.W.daily.delusionTower && 'Tower of Seal', PS.W.ss && (PS.W.ss.enrolled || ssEveryone()) && 'Seven Signs'].filter(Boolean);
     const body = parts.join('') + `<div class="ps-acts">${link('#/kamaloka', 'Kamaloka page')}${link('#/sevensigns', '7 Signs page')}</div>` +
       adv(note('Files: Logs/daily_enabled.json (' + E(PS.leader) + '.kamaloka), Scripts/data/seven_signs.json (parties).'));
     return section('daily', '📅', 'Daily', on.length ? on.join(' + ') : 'Off', body, { dirty: dirtySecs().some(s => s === 'daily' || s === 'ss') });
@@ -587,6 +592,10 @@
         ${sel('tactics.riftRuns', Number(t.riftRuns) || 1, [[1, '1 entry'], [2, '2 entries'], [3, '3 entries'], [5, '5 entries'], [10, '10 entries']], 'Entries per order (fragments allowing)')}
         <label class="ps-chk"><input type="checkbox" data-pschk="tactics.riftReenter"${t.riftReenter === true ? ' checked' : ''}> Wrong room: out and in again</label>
         <div class="ps-what">Rooms 1-9 of the tier (9 = Anakazel). Soldier rooms 5 + 7 hold the Invader Food monsters (EAC / EWC drops). A wrong room is first left with the one free jump to another room${t.riftReenter === true ? '; if that is wrong too, the party leaves and enters again (costs every member the fragments again)' : '; then the party fights where it lands'}. Every member needs the Dimensional Fragments of the tier.</div>`;
+      // RIFTBOSS-2026-12-16 (owner 'build ALL', Grigory: kill the boss too): in the boss room the party fights Anakazel instead of jumping on / leaving
+      body += `<label class="ps-chk"><input type="checkbox" data-pschk="tactics.riftBoss"${t.riftBoss === true ? ' checked' : ''}> Fight the boss (Anakazel) when the rift jumps us into the boss room</label>
+        <div class="ps-what">${t.riftBoss === true ? 'On — in room 9 the party fights Anakazel until it is dead and then leaves; it never jumps away or leaves for a not-wanted room there.' : 'Off (default) — the boss room is treated like any other room (a wanted-rooms list can send the party away from it).'}</div>`;
+      if (t.riftBoss === true) sum += ' · Rift boss kill';
       // RIFTFRAG-2026-12-12 (owner: fragments come from questing inside catacombs / necropolises): quest 634 on every catacomb entry
       body += `<label class="ps-chk"><input type="checkbox" data-pschk="tactics.riftFragQuest"${t.riftFragQuest !== false ? ' checked' : ''}> Take the Dimensional Fragment quest in catacombs</label>
         <div class="ps-what">${t.riftFragQuest !== false ? 'On (default) — when the party enters a catacomb / necropolis, everyone accepts quest 634 at its Dimensional Gate Keeper; every monster there can then drop Dimensional Fragments (the Rift needs them). Order "Farm Dimensional Fragments" hunts until everyone has enough.' : 'Off — nobody takes quest 634: catacomb monsters drop no Dimensional Fragments.'}</div>`;
@@ -1120,6 +1129,8 @@
     if (W.tactics && J(W.tactics) !== J(W0.tactics)) out.push(`Hunting groups: ${W.tactics.mode}${W.tactics.mode !== 'off' ? ` (groups of ${W.tactics.pairSize}, at most ${W.tactics.maxPairs})` : ''}`);
     if (W.routes && J(W.routes) !== J(W0.routes)) (PS.D.routes.rules || []).forEach(r => { if (W.routes[r.key] !== W0.routes[r.key]) out.push(`Route rule "${r.label}": ${W.routes[r.key] === null ? 'back to the default' : r.type === 'number' ? W.routes[r.key] + (r.unit === 's' ? ' s' : r.unit ? ' ' + r.unit : '') : onoff(W.routes[r.key])}`); });
     if (W.daily && W.daily.kamaloka !== W0.daily.kamaloka) out.push(`Daily Kamaloka: ${onoff(W.daily.kamaloka)}`);
+    if (W.daily && W.daily.delusionSquare !== W0.daily.delusionSquare) out.push(`Daily Chamber of Delusion, Great Seal: ${onoff(W.daily.delusionSquare)}`);
+    if (W.daily && W.daily.delusionTower !== W0.daily.delusionTower) out.push(`Daily Chamber of Delusion, Tower of Seal: ${onoff(W.daily.delusionTower)}`);
     if (W.ss && W.ss.enrolled !== W0.ss.enrolled) out.push(`Seven Signs sign-up: ${onoff(W.ss.enrolled)}`);
     if (W.clan && W.clan.invite !== W0.clan.invite) out.push(`Invite party ${PS.leader} into the clan: ${onoff(W.clan.invite)}`);
     return out;
@@ -1242,8 +1253,13 @@
       return errs.length ? { ok: false, error: errs.join('; ') } : { ok: true };
     },
     async daily() {
-      const d = await call(SRC.daily, { method: 'POST', body: JSON.stringify({ leader: PS.leader, kind: 'kamaloka', on: !!PS.W.daily.kamaloka }) });
-      return d && !d.error && d.enabled ? { ok: true } : { ok: false, error: (d && d.error) || 'no answer' };
+      let d = null;
+      for (const kind of ['kamaloka', 'delusionSquare', 'delusionTower']) {   // DELUSION-2026-12-16: only a changed switch is posted (kamaloka always, as before)
+        if (kind !== 'kamaloka' && !!PS.W.daily[kind] === !!PS.W0.daily[kind]) continue;
+        d = await call(SRC.daily, { method: 'POST', body: JSON.stringify({ leader: PS.leader, kind, on: !!PS.W.daily[kind] }) });
+        if (!d || d.error || !d.enabled) return { ok: false, error: (d && d.error) || 'no answer' };
+      }
+      return { ok: true };
     },
     async ss(fresh) {
       const cfg = clone(obj(fresh.cfg)), L = PS.leader; cfg.parties = (cfg.parties || []).filter(x => lc(x) !== lc(L)); if (PS.W.ss.enrolled) cfg.parties.push(L);

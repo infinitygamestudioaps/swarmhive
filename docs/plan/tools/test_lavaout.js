@@ -14,7 +14,7 @@ const blockOf = (name) => { const a = SRC.indexOf('// ' + name + '-PURE-BEGIN'),
 const DZ = blockOf('DEADLYZ'), LO = blockOf('LAVAOUT'), RES = blockOf('RES'), DL = blockOf('DEATHLOG');
 t('the DEADLYZ, LAVAOUT, RES and DEATHLOG pure blocks exist', !!(DZ && LO && RES && DL));
 t('the LAVAOUT block has no host calls', !/\b(Me|Send|File|App|Inventory|BuffsList|snapMobs|now|UseItem)\b\s*[.(]/.test(LO.replace(/\/\/.*$/gm, '')));
-const F = new Function(DZ + LO + '\nreturn { deadlyPoint, LAVAOUT, lavaOutDecide, lavaDebuff, lavaEnvText };')();
+const F = new Function(DZ + LO + '\nreturn { deadlyPoint, LAVAOUT, lavaOutDecide, lavaDebuff, lavaEnvText, lavaRespawnStep, LAVADEAD, lavaExitPath };')();
 const R = new Function(DZ + RES + '\nreturn { resDecide };')();
 const D = new Function(DZ + LO + DL + '\nreturn { deathLine, deathParseSys, deathRingNew };')();
 
@@ -24,7 +24,17 @@ t('the 2026-12-12 spot (171976,-113480,-6080) is in the FoG lava zone', !!lava &
 t('outside the zone: nothing', F.lavaOutDecide({ me: { x: 175000, y: -112000, z: -5600 }, zone: null, scroll: 736 }).act === 'none');
 t('dead in the zone: respawn in the village', F.lavaOutDecide({ me: { dead: true }, zone: lava }).act === 'respawn');
 t('alive with a scroll: read it at once', F.lavaOutDecide({ me: { hp: 90 }, zone: lava, scroll: 736, lastTry: Infinity }).act === 'scroll');
-t('alive without a scroll: .townname / walk out', F.lavaOutDecide({ me: { hp: 90 }, zone: lava, scroll: 0, lastTry: Infinity }).act === 'town');
+// LAVAWALKOUT 2026-12-16 (owner: "there is a way out of the pool ... you just have to swim out"): no scroll = walk the exit ramp (geodata)
+t('alive without a scroll in the FoG lava: walk out up the ramp', F.lavaOutDecide({ me: { hp: 90, x: 171976, y: -113480, z: -6080 }, zone: lava, scroll: 0, lastTry: Infinity }).act === 'walkout');
+const pool = F.deadlyPoint(172760, -116200, -4600);
+t('Warlordx 2026-12-13 (172760,-116200,-4600) is in the FoG bridge pool', !!pool && pool.name === '25_14_water1');
+t('alive without a scroll in the pool: walk out', F.lavaOutDecide({ me: { hp: 90, x: 172760, y: -116200, z: -4600 }, zone: pool, scroll: 0, lastTry: Infinity }).act === 'walkout');
+const wp = F.lavaExitPath('25_14_water1', { x: 172760, y: -116200, z: -4600 });
+t('pool exit: starts at the pool floor and ends on dry ramp above the zone band', wp.length >= 8 && Math.hypot(wp[0].x - 172760, wp[0].y + 116200) < 300 && !F.deadlyPoint(wp[wp.length - 1].x, wp[wp.length - 1].y, wp[wp.length - 1].z), wp);
+const wl = F.lavaExitPath('25_14_water2', { x: 172728, y: -112680, z: -5968 });
+t('lava exit: ends on dry stairs above -5256', wl.length >= 4 && !F.deadlyPoint(wl[wl.length - 1].x, wl[wl.length - 1].y, wl[wl.length - 1].z) && wl[wl.length - 1].z > -5256, wl);
+t('every exit leg is <= 1400 long (straight server moves)', ['25_14_water1', '25_14_water2'].every(k => F.LAVAOUT.exits[k].every((q, i, a) => !i || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) <= 1400)));
+t('a zone with no exit list: .townname as before', F.lavaOutDecide({ me: { hp: 90 }, zone: { name: 'other', what: 'x' }, scroll: 0, lastTry: Infinity }).act === 'town');
 t('a scroll read 2 s ago is not read again yet', F.lavaOutDecide({ me: { hp: 90 }, zone: lava, scroll: 736, lastTry: 2000 }).act === 'none');
 const burning = [{ name: 'Destroyer7', x: 172000, y: -113400, z: -6080, inZone: true, hp: 30 }];
 t('the healer heals a burning teammate next to it first', F.lavaOutDecide({ me: { healer: true, hp: 90, x: 171976, y: -113480 }, zone: lava, scroll: 736, mates: burning, since: 5000, lastTry: Infinity }).act === 'heal');
@@ -32,6 +42,18 @@ t('... but reads its own scroll after 25 s', F.lavaOutDecide({ me: { healer: tru
 t('... or when its own HP is below 50 %', F.lavaOutDecide({ me: { healer: true, hp: 40, x: 171976, y: -113480 }, zone: lava, scroll: 736, mates: burning, since: 5000, lastTry: Infinity }).act === 'scroll');
 t('... and at once when no teammate burns next to it', F.lavaOutDecide({ me: { healer: true, hp: 90, x: 171976, y: -113480 }, zone: lava, scroll: 736, mates: [{ name: 'X', x: 150000, y: -50000, inZone: false }], since: 0, lastTry: Infinity }).act === 'scroll');
 t('Blessed Scroll of Escape (short cast) is tried first', F.LAVAOUT.scrolls[0] === 1538 && F.LAVAOUT.scrolls.includes(736) && F.LAVAOUT.scrolls.includes(10650));
+
+// LAVADEAD 2026-12-16 (owner: "Retry + raw packet + alert"; Warlordx lay dead 18.5 h in the FoG pool, the village request never took him out)
+const RS = F.lavaRespawnStep;
+t('LAVADEAD: dead 1 s = nothing sent yet', RS({ deadMs: 1000, tries: 0, sinceTry: Infinity }).send === 'none');
+t('LAVADEAD: dead 3 s = the village request (API) once', RS({ deadMs: 3000, tries: 0, sinceTry: Infinity }).send === 'api');
+t('LAVADEAD: never twice within 10 s', RS({ deadMs: 9000, tries: 1, sinceTry: 5000 }).send === 'none');
+t('LAVADEAD: tries 1-3 use the API call', [0, 1, 2].every(n => RS({ deadMs: 60000, tries: n, sinceTry: 11000 }).send === 'api'));
+t('LAVADEAD: after 3 API tries the raw packet 0x7D comes in by turns', RS({ deadMs: 60000, tries: 3, sinceTry: 11000 }).send === 'raw' && RS({ deadMs: 70000, tries: 4, sinceTry: 11000 }).send === 'api' && RS({ deadMs: 80000, tries: 5, sinceTry: 11000 }).send === 'raw');
+t('LAVADEAD: no alert before 2 min', !RS({ deadMs: 119000, tries: 9, sinceTry: 11000 }).alert);
+t('LAVADEAD: still dead after 2 min = alert', RS({ deadMs: 120000, tries: 10, sinceTry: 11000 }).alert === true);
+t('LAVADEAD: the alert comes once', RS({ deadMs: 600000, tries: 50, sinceTry: 11000, alerted: true }).alert === false);
+t('LAVADEAD: 18.5 h replay keeps sending (never gives up silently)', RS({ deadMs: 66600000, tries: 6000, sinceTry: 10000, alerted: true }).send !== 'none');
 
 // replay 2026-12-12 10:18: positions of the 6 in the lava
 const party = [['Destroyer3', 171976, -113480, -6016], ['Bishop2', 172120, -113480, -6048, true], ['Destroyer4', 171976, -113480, -6080], ['Destroyer5', 171976, -113480, -6080], ['Destroyer7', 171976, -113480, -5984], ['Destroyer8', 171976, -113480, -6080]];
@@ -57,11 +79,15 @@ const p297 = D.deathParseSys(297, '#297 You have taken 118 damage because you we
 t('#297 (unable to breathe) counts as damage taken', p297 && p297.kind === 'hit' && p297.amt === 118, p297);
 
 // host wiring
-const host = SRC.slice(SRC.indexOf('// LAVAOUT-HOST-2026-12-12'), SRC.indexOf('// LAVAOUT-HOST-2026-12-12') + 4500);
+const host = SRC.slice(SRC.indexOf('// LAVAOUT-HOST-2026-12-12'), SRC.indexOf('// LAVAOUT-HOST-2026-12-12') + 7000);
 t('the host tick exists and runs every 1.5 s', host.length > 100 && /\}, 1500\);/.test(host));
 t('it takes control at P0 (SURVIVE) and releases it', /takeControl\('lava escape', PRIO\.SURVIVE\)/.test(host) && /releaseControl\('lava escape'\)/.test(host));
 t('it turns the bot off during the cast and back on after', /DisableBot\(\)/.test(host) && /EnableBot\(\)/.test(host));
 t('it reads the scroll with UseItem and respawns the dead with RequestRestartPoint(0)', /UseItem\(scroll\)/.test(host) && /RequestRestartPoint\(0\)/.test(host));
+t('LAVADEAD host: raw RequestRestartPoint(0) packet via SendHex, a thrown error is noted, the alert goes to warnings.log + party chat',
+  /Send\.SendHex\('7D00000000'\)/.test(host) && /lavaRespawnStep\(/.test(host) && /LAVADEAD\\t/.test(host) && /the village request \(\$\{st\.send\}\) threw/.test(host));
+t('LAVAWALKOUT host: walks the exit waypoints with straight legs, .townname after a failed walk', /lavaExitPath\(zone\.name/.test(host) && /walkDirect\(p\.x, p\.y, p\.z, 90, 15000/.test(host));
+t('LAVADEAD host: the counters reset once I am alive or out of the zone', /if \(!me\.dead\) \{ LAVAST\.deadAt = 0; LAVAST\.rTries = 0/.test(host));
 t('deathWrite passes the burn to the death line', /deathLine\(\{[^\n]*env \}\)/.test(SRC) && /lavaEnvText\(deadlyPoint\(/.test(SRC));
 
 console.log(`\n${ok} ok, ${bad} failed`);

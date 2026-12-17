@@ -34,5 +34,20 @@ t('ROUTESTALE: the leader hunting at its spot (Fight with L2Swarm signal) ends a
 t('ROUTESTALE: only a RUNNING walk takes a member back from Fight with L2Swarm', /memberRoute\.id && memberRoute\.busy\)\) return false; \} catch \(e\) \{ \}   \/\/ ROUTESTALE/.test(SW));
 t('ROUTESTALE: a running walk is never ended', /function routeStaleEnd\(why\) \{ try \{ if \(!memberRoute\.id \|\| memberRoute\.busy\) return false;/.test(SW));
 t('ORDERFLOOD: attack first pauses after engage (no tight loop)', SW.includes('await engage(af); await sleep(200); continue;'));
+// PROTECTHEALER-2026-12-16 (owner: "Inspector is not actively killing monsters that are attacking the healer"; Hive PROTECTHEALER R5.9)
+const PR = { on: true, names: ['Healer1'], dist: 1500 }, pb = { me: 'Inspector1', team: ['Healer1'], healers: ['Healer1'], now: N, protect: PR };
+const p1 = P.attackFirstPick({ ...pb, cur: 5, hits: [{ id: 5, on: 'Inspector1', at: N - 500, d: 80 }, { id: 7, on: 'Healer1', at: N - 800, d: 900 }] });
+t('PROTECTHEALER: a monster on the healer beats finishing my own target (even when mine hits me)', p1 && p1.id === 7 && /healer Healer1/.test(p1.why));
+t('PROTECTHEALER: the party switch off = finish my target as before', P.attackFirstPick({ ...pb, protect: { on: false }, cur: 5, hits: [{ id: 5, on: 'Inspector1', at: N - 500, d: 80 }, { id: 7, on: 'Healer1', at: N - 800, d: 900 }] }) === null);
+t('PROTECTHEALER: my target IS the one on the healer: keep it', P.attackFirstPick({ ...pb, cur: 7, hits: [{ id: 6, on: 'Inspector1', at: N - 100, d: 50 }, { id: 7, on: 'Healer1', at: N - 800, d: 900 }] }) === null);
+const p2 = P.attackFirstPick({ ...pb, cur: 0, hits: [{ id: 6, on: 'Inspector1', at: N - 100, d: 50 }, { id: 7, on: 'Healer1', at: N - 800, d: 900 }, { id: 8, on: 'Healer1', at: N - 800, d: 400 }] });
+t('PROTECTHEALER: ranking healer first, nearest first', p2 && p2.id === 8);
+t('PROTECTHEALER: a hit on the healer counts for 12 s (Hive threats), not only 5 s', (P.attackFirstPick({ ...pb, cur: 5, hits: [{ id: 7, on: 'Healer1', at: N - 10000, d: 600 }] }) || {}).id === 7);
+t('PROTECTHEALER: a hit older than 12 s is gone', P.attackFirstPick({ ...pb, cur: 5, hits: [{ id: 7, on: 'Healer1', at: N - 13000, d: 600 }] }) === null);
+t('PROTECTHEALER: beyond the protect distance (1500) it is left alone', P.attackFirstPick({ ...pb, cur: 5, hits: [{ id: 7, on: 'Healer1', at: N - 100, d: 1700 }] }) === null);
+t('PROTECTHEALER: an out-of-party healer NOT in team still counts once protected by name', (P.attackFirstPick({ ...pb, team: [], cur: 0, hits: [{ id: 7, on: 'Healer1', at: N - 100, d: 300 }] }) || {}).id === 7);
+const p3 = P.attackFirstPick({ ...pb, protect: { on: true, names: ['Bob'] }, team: ['Healer1', 'Bob'], cur: 5, hits: [{ id: 5, on: 'Inspector1', at: N - 100, d: 50 }, { id: 9, on: 'Bob', at: N - 100, d: 300 }] });
+t('PROTECTHEALER: who = [names] protects those (named, not a healer)', p3 && p3.id === 9 && /protected/.test(p3.why));
+t('PROTECTHEALER host: attackFirstNow uses teamNamesAll + protectResolve(party_auto parties.<leader>.protect)', /const team = \(\(\) => \{ try \{ return teamNamesAll\(\); \}/.test(SW) && /protect = protectResolve\(\{ cfg: \(\(pautoData\(\)\.parties \|\| \{\}\)\[CONFIG\.leader\] \|\| \{\}\)\.protect/.test(SW) && SW.includes('attackFirstPick({ cur: curId, me: Me.Name, team, healers, hits, now: now(), protect })'));
 console.log(`${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

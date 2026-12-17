@@ -58,7 +58,7 @@ else console.log('   (gk_live/Clarissa.json not here - skipped)');
 console.log('3) wiring (Scripts_dev/swarm.js)');
 const trip = slice('async function navAtlasTrip(target, o) {', '// ZAKENGK-2026-12-03 (tester Vykaax');
 ok(/pk = npcTpPick\(r, navAtlasMe\(\), NPCTP_SHORTCUTS\); if \(pk\.use === 'shortcut'\) \{ orig = r; r = npcTpRoute\(orig, pk\.sc\);/.test(trip), 'navAtlasTrip: the shortcut replaces the long route when it applies');
-ok(/const q = await navAtlasRun\(r, o\);[\s\S]{0,200}return q;[\s\S]{0,500}return await navAtlasRun\(orig, o\);/.test(trip), 'navAtlasTrip: a shortcut that did not get us there -> the long route from where we stand (not when stopped / dead)');
+ok(/const q = await navAtlasRun\(r, o\);[\s\S]{0,200}return q;[\s\S]{0,1500}return await navAtlasRun\(orig, o\);/.test(trip), 'navAtlasTrip: a shortcut that did not get us there -> the long route from where we stand (not when stopped / dead)');
 ok(/if \(!r\) \{ try \{ const sc0 = npcTpFor\(/.test(trip) && /r = navAtlasRoute\(sc0\.targets\[0\]\)/.test(trip), 'navAtlasTrip: the Pathfinder Worker (no atlas route of its own: the epic guide) uses the boss route + the shortcut');
 ok(/if \(s\.how === 'npctp'\) return await navAtlasNpcTp\(s, abort, o\);/.test(SRC), "navAtlasExec: the 'npctp' step");
 const tpf = slice('async function navAtlasNpcTp(s, abort, o) {', '// a door step:');

@@ -143,7 +143,7 @@ function harness(code, opt) {
     skillPlan: { key: '', attacks: [], selfBuffs: [], toggles: [], lock: null },   // the support-heal gate (CASTPRIO) reads the caster's plan; a healer has no magic attacks
     logError: (w, e) => { console.error('  host error', w, e); }, setInterval: (f) => { intervals.push(f); return 0; },
     hiveHealsOn: () => opt.heals !== false, hiveSkillsOn: () => true,
-    bfTurnQuiet: () => false, canSee: () => true, plHealTarget: () => null };   // POWERLEVEL-2026-11-03: no out-of-party leveler in these cases (the stub was missing: ReferenceError)   // WALLSIGHT-2026-10-24: teammates in sight (the wall rule: test_walls.js)   // BUFFFIX2-2026-10-21: the heal guards ask whether a quiet buff turn holds the healer (none in these cases)   // HIVESW-2026-10-15: Hive heals (the default; opt.heals false = the player's profile heals)
+    bfTurnQuiet: () => false, canSee: () => true, plHealTarget: () => null, oopHealAdd: () => { } };   /* OOPMEMBER-2026-12-16: no out-of-party members in these cases */   // POWERLEVEL-2026-11-03: no out-of-party leveler in these cases (the stub was missing: ReferenceError)   // WALLSIGHT-2026-10-24: teammates in sight (the wall rule: test_walls.js)   // BUFFFIX2-2026-10-21: the heal guards ask whether a quiet buff turn holds the healer (none in these cases)   // HIVESW-2026-10-15: Hive heals (the default; opt.heals false = the player's profile heals)
   const names = Object.keys(env);
   const exportsList = opt.old ? 'healTick, castOnMate' : 'healTick, castOnMate, hsReport, HSH';
   const fn = new Function(...names, code + `\nreturn { ${exportsList}, setHealer: (v) => { healerMode = v; }, getHealer: () => healerMode };`);
@@ -282,7 +282,7 @@ const flush = () => new Promise(r => setTimeout(r, 0));
   }
   // the raid rules are still in healTick
   { const T = blk(src, 'async function healTick()', '\nsetInterval(');
-    check(/tank\.hp < 60/.test(T) && /rhTankFirst/.test(T) &&/HEAL\.spamBelow/.test(T) && /drainEmergencyBelow/.test(T) && /drainHold/.test(T), 'raid rules still in healTick: tank first < 60 %, spam < 80 %, no heals / group heals over a draining Destroyer'); }
+    check(/tank\.hp < (?:60|RFLOOR\.tankBelow)/.test(T) && /rhTankFirst/.test(T) &&/HEAL\.spamBelow/.test(T) && /drainEmergencyBelow/.test(T) && /drainHold/.test(T), 'raid rules still in healTick: tank first < 60 %, spam < 80 %, no heals / group heals over a draining Destroyer'); }
   console.log(`\n${n - fails}/${n} checks passed`);
   process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

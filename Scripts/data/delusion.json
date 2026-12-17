@@ -1,0 +1,37 @@
+{
+ "_readme": "DELUSION-2026-12-16 (WORKPLAN P7.21, owner 2026-12-16 'build ALL', LuckyStrikz proposal #13): the Chamber of Delusion dailies Great Seal (Square) + Tower of Seal. EVERY fact here is from the L2J High Five datapack (Scripts/data/dp/instances/Chamber*.java + xml, dp/ai_teleports/DelusionTeleport, npc_dialogs/32484 + 32662 + 32663, spawns_h5.json). The link texts are the datapack's: NOT yet seen on L2Toggle. live.confirmed stays false until a '!delusionprobe <name>' (read-only) has shown the same texts on the live pages (Logs/delusionprobe.json); the owner then sets it to true. While it is false the daily only reports 'due, click texts not confirmed' and nothing is clicked.",
+ "minLevel": 80,
+ "minParty": 2,
+ "resetNote": "the daily lock of Square (instance 131) and Tower (132) resets 06:30 server time (Chamber.java RESET_HOUR/RESET_MIN); a lock hit = system message 'C1 may not re-enter yet' (#2100, like Kamaloka)",
+ "durationMin": 60,
+ "roomChangeMin": [8, 10],
+ "hall": { "x": -114597, "y": -152501, "z": -6750, "r": 1800, "note": "the hall (DelusionTeleport HALL_LOCATIONS: -114597,-152501 and -114589,-154162) - the Guardians stand in it; the return from a chamber is the exit point -114592,-152509" },
+ "pathfinders": [
+  { "town": "Gludio", "x": -13948, "y": 123819, "z": -3112 },
+  { "town": "Dion", "x": 18228, "y": 146030, "z": -3088 },
+  { "town": "Rune", "x": 42665, "y": -47924, "z": -792 },
+  { "town": "Schuttgart", "x": 85894, "y": -142108, "z": -1336 },
+  { "town": "Oren", "x": 80960, "y": 56455, "z": -1552 },
+  { "town": "Heine", "x": 108384, "y": 221614, "z": -3592 }
+ ],
+ "links": {
+  "_note": "Pathfinder Worker (32484): page 1 'Ask about the Chamber of Delusion.' -> page 2 'Challenge the Chamber of Delusion.' (Quest DelusionTeleport: teleports ONLY the clicker, so every member clicks it)",
+  "pathfinderSteps": [["Ask about the Chamber of Delusion."], ["Challenge the Chamber of Delusion."]],
+  "wake": ["Wake up from the Chamber of Delusion."]
+ },
+ "chambers": {
+  "square": {
+   "name": "Chamber of Delusion (Great Seal)", "short": "Great Seal", "instanceId": 131,
+   "guardian": { "id": 32662, "name": "Guardian of Great Seal", "x": -114608, "y": -155280, "z": -6720 },
+   "enter": ["Enter the Great Seal."], "boss": { "id": 25694, "names": ["Aenkinel", "Einkinel"] },
+   "dailyLock": true, "note": "big chamber: one completion per day per character (a defeat also locks it 1 day, Guardian page); 9 rooms, room 9 = the raid room; at the end 20 min are added when the raid room is reached"
+  },
+  "tower": {
+   "name": "Chamber of Delusion (Tower of Seal)", "short": "Tower of Seal", "instanceId": 132,
+   "guardian": { "id": 32663, "name": "Guardian of Tower of Seal", "x": -114048, "y": -154688, "z": -6720 },
+   "enter": ["Enter the Tower Seal."], "boss": { "id": 25695, "names": ["Aenkinel", "Einkinel"] },
+   "dailyLock": true, "note": "big chamber like the Great Seal (instance 132)"
+  }
+ },
+ "live": { "confirmed": false, "seen": "nothing yet: run !delusionprobe <name> in a town with a Pathfinder Worker (read-only), compare Logs/delusionprobe.json with links above, then set confirmed true" }
+}

@@ -23,6 +23,7 @@ $minCommitMB = 3000; $emergencyCommitMB = 1500   # user 2026-10-07 19:55: "never
 # swarm.config.json "memwatch": { "minCommitMB", "minCommitPct", "emergencyCommitMB", "hardCommitMB", "ramPlentyMB" } overrides.
 $minCommitPct = 5; $hardCommitMB = 500; $ramPlentyMB = 2000
 try { . "$PSScriptRoot\memwatch_decide.ps1" } catch { }
+try { . "$PSScriptRoot\loginrun_decide.ps1" } catch { }   # LOGINRUN-2026-12-16: LoginRunDecide / LoginRunStartDecide (engine.md R15)
 try { . "$PSScriptRoot\login_order.ps1" } catch { }   # LOGINPARTY-2026-11-25: LoginOrderByParty
 try {
     $minCommitMB       = [double](SwarmCfgValue $SwarmCfg 'memwatch.minCommitMB' $minCommitMB)
@@ -91,6 +92,26 @@ function Take-StartLock {
 }
 function Release-StartLock { try { if ([int](Get-Content $lockFile -ErrorAction Stop | Select-Object -First 1) -eq $PID) { Remove-Item $lockFile -Force } } catch { } }
 function My-L2Alive { $p = Proc; return [bool]($p -and (-not $script:myL2 -or $p.Id -eq $script:myL2)) }
+# LOGINRUN-2026-12-16 (engine.md R15): L2Swarm relaunched itself 3 s after the 15:56 start (pid 12092 -> 8936) and the login run stopped, 89 characters
+# stayed logged out for 2 h. A changed pid with a NEW L2Swarm running = wait for its MCP port and go on with the new pid; no L2Swarm for 30 s = a real crash = stop.
+function Follow-L2 {
+    if (My-L2Alive) { return $true }
+    if (-not (Get-Command LoginRunDecide -ErrorAction SilentlyContinue)) { return $false }
+    $t0 = Get-Date
+    while ($true) {
+        $p = Proc; $alive = @(); if ($p) { $alive = @($p.Id) }
+        $d = LoginRunDecide $script:myL2 $alive (McpPortBusy) ([int]((Get-Date) - $t0).TotalSeconds)
+        if ($d -eq 'continue') { return $true }
+        if ($d -eq 'stop') { return $false }
+        if ($d -eq 'follow') {
+            $old = $script:myL2; $script:myL2 = $p.Id; $script:l2Followed = $true
+            Log $ctlLog "start: L2Swarm relaunched itself (pid $old -> $($script:myL2)) - this login run follows the new process"
+            for ($i = 0; $i -lt 30; $i++) { try { [void](Mcp 'get_accounts_status' @{}); break } catch { Start-Sleep 2 } }
+            return $true
+        }
+        Start-Sleep 2
+    }
+}
 function GamePortOpen {
     try { $c = New-Object Net.Sockets.TcpClient; $t = $c.ConnectAsync($SwarmGameIp, $SwarmGamePort); $ok = $t.Wait(5000) -and $c.Connected; $c.Close(); return $ok } catch { return $false }
 }
@@ -263,9 +284,10 @@ function Start-L2 {
     if (-not (Take-StartLock)) { Log $ctlLog 'start: another login run holds the start lock - skipped'; return }
     try {
     Remove-Item "$root\Logs\l2swarm_stopped.flag" -ErrorAction SilentlyContinue   # a start clears the 'stopped on purpose' flag
-    if (Proc) { Log $ctlLog 'start: already running'; return }
+    # LOGINRUN-2026-12-16: "already running" with 0 accounts open still starts the login run (decision: LoginRunStartDecide)
+    $already = [bool](Proc)
     # never let the old mage team auto-login (L2Swarm has overwritten AutoStart before)
-    if (-not (AutoStartOk)) { Log $ctlLog 'start ABORTED: AutoStart list in settings.xml looks wrong'; return }
+    if ((-not $already) -and (-not (AutoStartOk))) { Log $ctlLog 'start ABORTED: AutoStart list in settings.xml looks wrong'; return }
     # Staggered login (user 2026-10-04): L2Swarm's own AutoStart logs all 12 in within ~3 s and the login server's flood protection
     # then refuses every account for ~5 min. So: AutoStart entries are switched off (enabled="false", list kept), and after the start
     # this script opens the configs one by one through MCP, $loginGapSec apart, in the AutoStart order (Tank1 first).
@@ -293,6 +315,17 @@ function Start-L2 {
         $hold = @(Get-Content $holdFile | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $configs = @($configs | Where-Object { $hold -notcontains (Split-Path $_ -Leaf) })
         Log $ctlLog ("start: holding back " + ($hold -join ', '))
+    }
+    if ($already) {
+        $openNow = 0; $mcpUp = $false
+        try { $openNow = @(@(McpJson 'get_accounts_status' @{}) | Where-Object { $_.config_path }).Count; $mcpUp = $true } catch { }
+        $sd = 'skip'; if (Get-Command LoginRunStartDecide -ErrorAction SilentlyContinue) { $sd = LoginRunStartDecide $true $mcpUp $openNow @($configs).Count }
+        if ($sd -eq 'login-run') {
+            $script:myL2 = (Proc).Id
+            Log $ctlLog "start: already running (pid $($script:myL2)) with 0 accounts open - starting the login run for $(@($configs).Count) accounts ($loginGapSec s apart)"
+            Open-Configs $configs
+        } else { Log $ctlLog "start: already running ($sd, $openNow accounts open)" }
+        return
     }
     $off = [regex]::Replace($xml, '(AutoStartEntry configPath="[^"]+") enabled="true"', '$1 enabled="false"')
     if ($off -ne $xml) { Copy-Item $sx "$root\Settings\backup\settings_before_stagger.xml" -Force; Set-Content $sx $off -NoNewline -Encoding UTF8 }
@@ -334,25 +367,36 @@ function Open-Configs($configs) {
     # DUPOPEN-2026-10-30: never open a config twice - not twice in this list, and not when L2Swarm already has an account with that config file
     # open (the brake's reopen ran Open-Configs for accounts whose first copy was back in game)
     $openLeaves = @(); try { $openLeaves = @(@(McpJson 'get_accounts_status' @{}) | Where-Object { $_.config_path } | ForEach-Object { (Split-Path $_.config_path -Leaf).ToLower() }) } catch { }
+    $lastSend = $null
     foreach ($c in $configs) {
-        if (-not (My-L2Alive)) { Log $ctlLog "start: L2Swarm pid $($script:myL2) is gone (crash/restart) - this login run stops"; return }
+        # LOGINFAST: wait only for the 5 s gap after the last SEND (and for a free slot when 4 replies are still out), never for a reply
+        while ($true) {
+            Reap-Opens
+            $dec = LoginFastDecide $script:loginClock.Elapsed.TotalSeconds $lastSend $loginGapSec $script:pend.Count
+            if ($dec -eq 'send') { break }
+            Start-Sleep -Milliseconds 250
+        }
+        if (-not (Follow-L2)) { Log $ctlLog "start: L2Swarm pid $($script:myL2) is gone (crash/restart) and no new L2Swarm came up - this login run stops"; return }
+        if ($script:l2Followed) { $script:l2Followed = $false; $openLeaves = @(); try { $openLeaves = @(@(McpJson 'get_accounts_status' @{}) | Where-Object { $_.config_path } | ForEach-Object { (Split-Path $_.config_path -Leaf).ToLower() }) } catch { } }
         $leaf = (Split-Path $c -Leaf).ToLower()
         if ($openLeaves -contains $leaf) { Log $ctlLog "start: $(Split-Path $c -Leaf) is already open in L2Swarm - not opened twice"; continue }
         $openLeaves += $leaf
-        try { [void](Mcp 'open_account' @{ config_path = $c }); Log $ctlLog "start: opened $(Split-Path $c -Leaf)" } catch { Log $ctlLog "start: open $c failed: $_" }
+        try { Send-OpenAsync $c; $lastSend = $script:loginClock.Elapsed.TotalSeconds; Log $ctlLog "start: open $(Split-Path $c -Leaf) sent (not waiting for the reply)" } catch { Log $ctlLog "start: open $c failed to send: $_" }
         if ($first) { $first = $false; Start-Sleep 3; & $closeEmpty }
-        Start-Sleep $loginGapSec
         # 2026-10-05: L2Swarm crashed 4 times (ObjectDisposedException in ThreadManager, bug #20), always 10-20 s after the 10th login (Mylogin10)
         # while the 11th was being opened. Give the party-1 scripts time to settle before party 2 logs in, and space party 2 out more.
         # (the extra 40 s after Saint1/Mylogin10/Mylogin11 against L2Swarm bug #20 is gone: it crashed at a login again on 2026-10-07 anyway)
     }
+    # LOGINFAST: collect the last replies (each one is logged; a reply still missing after 120 s is logged as a timeout)
+    while ($script:pend.Count -gt 0) { Reap-Opens; if ($script:pend.Count -gt 0) { Start-Sleep -Milliseconds 500 } }
     & $closeEmpty
     Log $ctlLog 'start: all accounts opened'
     # 2026-10-06 00:30: after a server-side disconnect + restart the first 3 logins (Tank1, Bishop1, Destroyer1) silently failed and stayed
     # offline for 20 min. Check that every account is really in game and log in the missing ones again (3 rounds, 2 min apart).
     for ($round = 1; $round -le 3; $round++) {
         Start-Sleep 60
-        if (-not (My-L2Alive)) { Log $ctlLog "start: L2Swarm pid $($script:myL2) is gone - login check stops"; return }
+        if (-not (Follow-L2)) { Log $ctlLog "start: L2Swarm pid $($script:myL2) is gone and no new L2Swarm came up - login check stops"; return }
+        $script:l2Followed = $false
         $missing = @(); $notOpen = @()
         try {
             $raw = Mcp 'get_accounts_status' @{}
@@ -403,6 +447,39 @@ function Mcp($tool, $toolArgs) {
     $h = @{}; $sid = $r.Headers['Mcp-Session-Id']; if ($sid) { $h['Mcp-Session-Id'] = $sid }
     $b = @{ jsonrpc = '2.0'; id = 2; method = 'tools/call'; params = @{ name = $tool; arguments = $toolArgs } } | ConvertTo-Json -Depth 8
     (Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri $u -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b))).Content
+}
+# LOGINFAST-2026-12-16 (engine.md R18, owner "Don't wait + 5 s gap"): open_account is SENT in a background runspace; the login loop never waits for
+# the reply. Replies are collected by Reap-Opens (failure logged when it arrives, a timeout after 120 s); the check rounds verify who is in game.
+$script:pend = New-Object System.Collections.ArrayList
+$script:loginClock = [Diagnostics.Stopwatch]::StartNew()
+$script:openReplySec = 120
+function Send-OpenAsync($cfg) {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript({
+        param($u, $cfgPath, $replySec)
+        $ErrorActionPreference = 'Stop'
+        $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri $u -Method Post -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"l2swarm_ctl","version":"1"}}}'
+        $h = @{}; $sid = $r.Headers['Mcp-Session-Id']; if ($sid) { $h['Mcp-Session-Id'] = $sid }
+        $b = @{ jsonrpc = '2.0'; id = 2; method = 'tools/call'; params = @{ name = 'open_account'; arguments = @{ config_path = $cfgPath } } } | ConvertTo-Json -Depth 8
+        (Invoke-WebRequest -UseBasicParsing -TimeoutSec $replySec -Uri $u -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($b))).Content
+    }).AddArgument($SwarmMcpUrl).AddArgument($cfg).AddArgument($script:openReplySec)
+    $h = $ps.BeginInvoke()
+    [void]$script:pend.Add(@{ ps = $ps; h = $h; cfg = $cfg; t0 = $script:loginClock.Elapsed.TotalSeconds })
+}
+function Reap-Opens {
+    foreach ($p in @($script:pend)) {
+        $age = $script:loginClock.Elapsed.TotalSeconds - $p.t0
+        $leaf = Split-Path $p.cfg -Leaf
+        if ($p.h.IsCompleted) {
+            try { [void]$p.ps.EndInvoke($p.h); Log $ctlLog "start: opened $leaf (reply after $([int]$age) s)" } catch { Log $ctlLog "start: open $leaf failed: $_" }
+            try { $p.ps.Dispose() } catch { }
+            $script:pend.Remove($p)
+        } elseif ($age -gt $script:openReplySec) {
+            Log $ctlLog "start: open $leaf timed out - no reply after $script:openReplySec s (the login check rounds verify it)"
+            try { [void]$p.ps.BeginStop($null, $null) } catch { }
+            $script:pend.Remove($p)
+        }
+    }
 }
 
 # 2026-10-05 17:09: a MemWatch emergency restart and a manual Restart ran at the same time -> two login loops opened every account twice.

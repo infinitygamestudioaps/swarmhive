@@ -62,15 +62,15 @@ const rr = P.riftRulesOf({ X: { tier: 'Soldier', rooms: ['5', '7', 'x', '42'], r
 t('settings: rooms 1-9 only, reenter only when true, runs 1-20', rr.rooms.join() === '5,7' && rr.reenter === false && rr.runs === 20 && rr.tier === 'Soldier');
 t('settings: defaults', JSON.stringify(P.riftRulesOf({}, 'Y').rooms) === '[]' && P.riftRulesOf({}, 'Y').tier === 'auto' && P.riftRulesOf({}, 'Y').runs === 1);
 // wiring
-t('leaderMission runs the rift kind', /\} else if \(kind === 'rift'\) \{[\s\S]{0,400}riftRun\(runId, arg\)/.test(S));
+t('leaderMission runs the rift kind', /\} else if \(kind === 'rift'\) \{[\s\S]{0,900}riftRun\(runId, arg\)/.test(S));
 t('the rift checks fragments of EVERY member before the Rift Post', /const fr = riftFragShort\(mates, tier\.cost\);/.test(S) && /const now2 = riftMates\(\), f2 = riftFragShort\(now2, tier\.cost\);/.test(S));
 t('never with a member missing from the waiting room', /not entered: \$\{miss\.join\(', '\)\} not in the waiting room/.test(S));
 t('members report their fragments (rf)', /rf: itemCount\(7079\)/.test(S) && /rf: num\(d\.rf\) \|\| 0/.test(S));
-t('the room fight holds the spot (stay) and ends on a teleport', /instanceFight\(data\.boss \|\| 'Anakazel', [^\n]*\{ stay: true, end \}\)/.test(S) && /if \(o\.stay\) \{ setTask\('rift: room quiet/.test(S) && /dist\(p, A\) > 2500 && !o\.stay/.test(S));
+t('the room fight holds the spot (stay) and ends on a teleport', /instanceFight\(data\.boss \|\| 'Anakazel', [^\n]*\{ stay: true, end[,} ]/.test(S) && /if \(o\.stay\) \{ setTask\('rift: room quiet/.test(S) && /dist\(p, A\) > 2500 && !o\.stay/.test(S));
 t('every Rift page is saved', /function riftSavePage\(what, html\)/.test(S) && /riftSavePage\(kind, html\)/.test(S));
 const SV = fs.readFileSync(path.join(ROOT, 'Dashboard', 'server.js'), 'utf8'), PG = fs.readFileSync(path.join(ROOT, 'Dashboard', 'partysettings.js'), 'utf8'), CM = fs.readFileSync(path.join(ROOT, 'Dashboard', 'commands.js'), 'utf8');
 t('server stores riftTier / riftRooms / riftReenter / riftRuns', /t\.riftTier = tr/.test(SV) && /t\.riftRooms = /.test(SV) && /t\.riftReenter = true/.test(SV) && /t\.riftRuns = /.test(SV));
-t('party settings show the Rift fields (kept by TACT_DEF)', /riftTier: 'auto', riftRooms: '', riftReenter: false, riftRuns: 1/.test(PG) && PG.includes("sel('tactics.riftTier'") && PG.includes("inp('tactics.riftRooms'"));
+t('party settings show the Rift fields (kept by TACT_DEF)', /riftTier: 'auto', riftRooms: '', riftReenter: false, riftBoss: false, riftRuns: 1/.test(PG) && PG.includes("sel('tactics.riftTier'") && PG.includes("inp('tactics.riftRooms'"));
 t('riftRooms / riftTier stay text (not turned into numbers)', PG.includes("/^tactics\\.(?!riftRooms$)/") && PG.includes("p !== 'tactics.riftTier'"));
 t('capture mode: no fragment check, opens the Rift Post, saves the page, never enters', /const capture = \/\^capture\$\/i/.test(S) && /if \(!fr\.ok && !capture\)/.test(S) && /if \(capture\) \{[\s\S]{0,900}riftSavePage\('enter', html\)[\s\S]{0,500}\n  \}\n  let runs = 0/.test(S) && !/if \(capture\) \{[\s\S]{0,900}riftClick\(/.test(S.slice(S.indexOf('if (capture) {'), S.indexOf('let runs = 0, entries'))));
 t('command catalog: !mission rift', /tpl: '!mission rift\[ \{tier\}\]'/.test(CM));

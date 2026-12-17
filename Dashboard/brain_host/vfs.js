@@ -17,10 +17,15 @@ function createVfs(opts) {
   // CACHE32-2026-10-24 (owner yes; 32 GB PC RAINBOW, 8 workers): cacheMax 16 -> 96 MB per worker, cacheFileMax 2 -> 8 MB. 6 of 8 workers sat at
 // the 16 MB cap and re-read the big data files (quests_h5 5.8 MB, gear_db 5.4, field_areas 4.5, geo_blocked 2.8 were never cached) from the
 // QLC SSD; after a reload the brain host read 44 MB/s and the dashboard took 9-30 s per page. Worst case 8 x 96 MB = 0.8 GB.
-const o = Object.assign({ root: 'C:\\L2Swarm', overlay: null, isolate: [], cacheMax: 96 * 1024 * 1024, cacheFileMax: 8 * 1024 * 1024, log: null, onWrite: null }, opts || {});
+const o = Object.assign({ root: 'C:\\L2Swarm', overlay: null, isolate: [], cacheMax: 96 * 1024 * 1024, cacheFileMax: 8 * 1024 * 1024, log: null, onWrite: null,
+  // BRAINRAM-2026-12-16 (owner "Free cache + 5 workers"): the text of a big dataset (>= dataBigLen chars, under Scripts\data\) is only needed for the
+  // moment its context parses it (the runner's shared parse hands every context the SAME parsed object); the old cache kept ~7 MB quests_h5, 5 MB geo_blocked ...
+  // as text for ever, in each of the workers (vfsMb ~530 MB over 8 workers). Such an entry now lives dataTtlMs after its last read (sweep every sweepMs).
+  dataTtlMs: 60000, dataBigLen: 100000, sweepMs: 15000 }, opts || {});
   const rootN = path.win32.normalize(o.root).replace(/[\\/]+$/, '').toLowerCase();
   const st = { reads: 0, hits: 0, writes: 0, bytesCached: 0, files: 0, errors: 0 };
-  const cache = new Map();                    // realPath(lower) -> { mtimeMs, size, text }
+  const cache = new Map();                    // realPath(lower) -> { mtimeMs, size, text, short (BRAINRAM: expires), at }
+  const isDataBig = (p, s) => s.size >= o.dataBigLen && /^scripts\\data\\/i.test(rel(p) || '');
   const norm = (p) => path.win32.normalize(String(p)).replace(/\//g, '\\');
   const rel = (p) => { const n = norm(p), l = n.toLowerCase(); return l.startsWith(rootN + '\\') ? n.slice(rootN.length + 1) : null; };
   const isolated = (r) => r !== null && o.isolate.some(d => r.toLowerCase() === d.toLowerCase() || r.toLowerCase().startsWith(d.toLowerCase() + '\\'));
@@ -55,17 +60,23 @@ const o = Object.assign({ root: 'C:\\L2Swarm', overlay: null, isolate: [], cache
     const f = locate(p); if (!f) throw enoent(p);
     let s; try { s = fs.statSync(f); } catch (e) { throw enoent(p); }
     const k = f.toLowerCase(), c = cache.get(k);
-    if (c && c.mtimeMs === s.mtimeMs && c.size === s.size) { st.hits++; cache.delete(k); cache.set(k, c); return big(p, k, s, c.text); }   // LRU: most recent last
+    if (c && c.mtimeMs === s.mtimeMs && c.size === s.size) { st.hits++; c.at = Date.now(); cache.delete(k); cache.set(k, c); return big(p, k, s, c.text); }   // LRU: most recent last
     let text = fs.readFileSync(f, 'utf8');
     if (c) { cache.delete(k); st.bytesCached -= c.size; st.files--; }
     if (s.size >= 4096 && s.size <= o.cacheFileMax && s.size <= o.cacheMax) {
       for (const [ok, oc] of cache) { if (st.bytesCached + s.size <= o.cacheMax) break; cache.delete(ok); st.bytesCached -= oc.size; st.files--; st.evicted = (st.evicted || 0) + 1; }
-      cache.set(k, { mtimeMs: s.mtimeMs, size: s.size, text }); st.bytesCached += s.size; st.files++;
+      cache.set(k, { mtimeMs: s.mtimeMs, size: s.size, text, short: isDataBig(p, s), at: Date.now() }); st.bytesCached += s.size; st.files++;
     }
     return big(p, k, s, text);
   }
   /** PERF-2026-10-15: a text >= 100 KB goes past api.onBigRead (the runner's shared parse) with its file version key */
   function big(p, k, s, text) { if (api.onBigRead && text.length >= 100000) { try { api.onBigRead(rel(p), k + '|' + s.mtimeMs + '|' + s.size, text); } catch (e) { } } return text; }
+  /** BRAINRAM: drop the text of the short-lived (big dataset) entries not read for dataTtlMs. Returns the number dropped. */
+  function sweep(now) {
+    now = now || Date.now(); let n = 0;
+    for (const [k, c] of cache) if (c.short && now - c.at >= o.dataTtlMs) { cache.delete(k); st.bytesCached -= c.size; st.files--; st.dropped = (st.dropped || 0) + 1; n++; }
+    return n;
+  }
   const File = {
     ReadAllText: (p) => readText(p),
     ReadAllLines: (p) => readText(p).split(/\r?\n/).filter((l, i, a) => i < a.length - 1 || l !== ''),
@@ -112,7 +123,8 @@ const o = Object.assign({ root: 'C:\\L2Swarm', overlay: null, isolate: [], cache
     GetLastWriteTimeUtc: (p) => { const f = locate(p); return netDate(f ? fs.statSync(f).mtimeMs : Date.UTC(1601, 0, 1)); },
     GetLastWriteTime: (p) => { const f = locate(p); return netDate(f ? fs.statSync(f).mtimeMs : Date.UTC(1601, 0, 1)); },
   };
-  const api = { File, st, cache, locate, readText, rel, onBigRead: null };
+  const api = { File, st, cache, locate, readText, rel, onBigRead: null, sweep, close: () => { if (iv) clearInterval(iv); } };
+  let iv = null; if (o.sweepMs > 0) { iv = setInterval(() => { try { sweep(); } catch (e) { } }, o.sweepMs); if (iv.unref) iv.unref(); }
   return api;
 }
 

@@ -130,7 +130,7 @@ function ingest(ctx) {
     return rows.length;
   } catch (e) { return 0; }
 }
-function settings(ctx) { const j = obj(rj(setFile(ctx), {})); return { runner: NAME_RE.test(j.runner || '') ? j.runner : '', runnerOn: j.runnerOn === true, pays: obj(j.pays), cwhWithdraw: j.cwhWithdraw !== false, rotateOn: j.rotateOn !== false, rotateMin: Math.max(10, Math.min(1440, num(j.rotateMin) || 60)), runnerStealth: j.runnerStealth !== false, crafter: NAME_RE.test(j.crafter || '') ? j.crafter : DEF.crafter, bank: NAME_RE.test(j.bank || '') ? j.bank : DEF.bank, prices: obj(j.prices), townRole: (Array.isArray(j.townRole) ? j.townRole : []).filter(n => NAME_RE.test(String(n || ''))) }; }   // TOWNROLE-UI
+function settings(ctx) { const j = obj(rj(setFile(ctx), {})); return { runnerFor: obj(j.runnerFor), runner: NAME_RE.test(j.runner || '') ? j.runner : '', runnerOn: j.runnerOn === true, pays: obj(j.pays), cwhWithdraw: j.cwhWithdraw !== false, rotateOn: j.rotateOn !== false, rotateMin: Math.max(10, Math.min(1440, num(j.rotateMin) || 60)), runnerStealth: j.runnerStealth !== false, crafter: NAME_RE.test(j.crafter || '') ? j.crafter : DEF.crafter, bank: NAME_RE.test(j.bank || '') ? j.bank : DEF.bank, prices: obj(j.prices), townRole: (Array.isArray(j.townRole) ? j.townRole : []).filter(n => NAME_RE.test(String(n || ''))) }; }   // TOWNROLE-UI
 function ledger(ctx) { const j = rj(ledFile(ctx), null); return Array.isArray(j && j.rows) ? j.rows : []; }
 function ledgerAdd(ctx, row) {
   const F = ledFile(ctx), j = obj(rj(F, {})); const rows = Array.isArray(j.rows) ? j.rows : [];
@@ -195,6 +195,21 @@ async function post(ctx, b) {
     // CRAFTRUN-2026-11-01: the runner (who shuttles between the crafter and the parties), its switch, who pays, whether the crafter takes from the clan warehouse
     if (b.runner !== undefined) { if (b.runner !== '' && !NAME_RE.test(String(b.runner))) return { code: 400, error: 'runner: a character name or empty' }; out.runner = String(b.runner || ''); }
     if (typeof b.runnerOn === 'boolean') out.runnerOn = b.runnerOn;
+    // RUNNERS-2026-12-16 (owner 2026-12-16 (c): several runners, one assigned per party; a party without one uses the main runner): runnerFor = { leader: runner }, '' removes
+    if (b.runnerFor !== undefined) {
+      const rf = Object.assign({}, obj(out.runnerFor)), inp = obj(b.runnerFor);
+      for (const k of Object.keys(inp)) {
+        if (!NAME_RE.test(k)) return { code: 400, error: `runnerFor: "${k}" is not a party leader name` };
+        const v = String(inp[k] == null ? '' : inp[k]);
+        if (!v) { delete rf[k]; continue; }
+        if (!NAME_RE.test(v)) return { code: 400, error: `runnerFor: "${v}" is not a character name` };
+        if (v === k) return { code: 400, error: `runnerFor: ${k} cannot be its own party's runner` };
+        if (out.bank && v === out.bank) return { code: 400, error: `runnerFor: ${v} is the bank (the bank never leaves Giran)` };
+        if (out.crafter && v === out.crafter) return { code: 400, error: `runnerFor: ${v} is the crafter (it crafts in Giran)` };
+        rf[k] = v;
+      }
+      out.runnerFor = rf;
+    }
     if (typeof b.cwhWithdraw === 'boolean') out.cwhWithdraw = b.cwhWithdraw;
     // RUNNERROTATE-2026-11-03: the runner's rotation through the farming parties (empty queue): on/off + at most one visit per party every N min
     if (typeof b.rotateOn === 'boolean') out.rotateOn = b.rotateOn;

@@ -115,7 +115,8 @@ class Pool {
   setupPerf() {
     let j = null; try { if (this.o.configFile) j = JSON.parse(fs.readFileSync(this.o.configFile, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { j = null; }
     const p = Object.assign({}, (j && j.perf) || {}, this.o.perf || {}); this.perf = p;
-    const N = Math.max(0, Math.floor(Number(p.workers) || 0));
+    // BRAINRAM-2026-12-16 (owner "Free cache + 5 workers"): with a brain_host.json (production) "perf".workers missing = DEFAULT_WORKERS (5, was 8); 0 = one worker per party
+    const N = workerCount(p.workers, !!this.o.configFile);
     if (N > 0) {
       this.slotN = N; this.slotMap = new Map();
       const parties = new Map(); (this.o.allow || []).forEach(nm => { const pt = this.partyOf(nm); parties.set(pt, (parties.get(pt) || 0) + 1); });
@@ -540,11 +541,17 @@ class Pool {
         alerts: this.alerts.slice(-20), restarts: Array.from(this.fails.entries()).map(([p, a]) => ({ party: p, last2min: a.filter(x => t - x < 120000).length })),
         mainLag: this.mainLag(), workers: s.workers.map(w => ({ party: w.party, parties: this.slotMap ? this.partiesOf(w.party) : undefined, heapMb: Math.round((w.heapUsed || 0) / 1048576), elu: +(Number(w.elu || 0) * 100).toFixed(1), lag: w.lag || null, hot: w.hot || 0, vfsMb: w.vfsMb, shared: w.shared, contexts: (w.contexts || []).map(c => ({ name: c.name, booted: c.booted, connected: c.connected })) })),
         missingWorkers: Array.from(this.workers.values()).filter(W => !W.dead && !s.workers.some(w => w.party === W.party)).map(W => W.party) };
-      this.memGuard(rssMb, out); this.lagLog(out); this.heapLog(out); out.heapHist = this.heapHist || [];
+      this.memGuard(rssMb, out); this.eluGuard(out, t); this.lagLog(out); this.heapLog(out); out.heapHist = this.heapHist || [];
       if (this.o.statsFile) { const tmp = this.o.statsFile + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(out)); fs.renameSync(tmp, this.o.statsFile); }
       this.lastStats = out;
     } catch (e) { this.log('stats file: ' + e.message); }
     finally { this.statsBusy = false; }
+  }
+  /** BRAINRAM: a worker whose ELU stays above eluWarnPct (45) for eluWarnMs (5 min) -> one WARNING line (then every 30 min while it lasts); the owner then chooses more workers (brain_host.json perf.workers / --workers) */
+  eluGuard(out, t) {
+    const st = this.eluState || (this.eluState = new Map());
+    for (const x of eluOver(st, out.workers, t, this.o.eluWarnPct || 45, this.o.eluWarnMs || 300000, this.o.eluWarnAgainMs || 1800000))
+      this.alert('elu', x.party, '', `worker ${x.party} (${this.slotMap ? this.partiesOf(x.party).join(',') : x.party}) ELU ${x.elu}% > ${this.o.eluWarnPct || 45}% for ${x.mins} min: the brain host is CPU-bound with ${this.slotN || 'one per party'} workers - consider more workers (brain_host.json perf.workers or --workers N)`);
   }
   // ENGINELAT-2026-10-13: event-loop delay of the main thread (it copies every agent byte) and of each party worker (stats file "mainLag" /
   // workers[].lag, ms p50 / p99 / max over the last stats window) + one LAG line in brain_host.log every 5 min (the worst window seen)
@@ -697,7 +704,22 @@ function allowDiff(cur, next) {
   return { added: Array.from(b).filter(n => !a.has(n)), removed: Array.from(a).filter(n => !b.has(n)) };
 }
 
-module.exports = { Pool, partyMap, stallWho, liveFightOf, allowDiff };
+/** BRAINRAM: the worker-thread count from perf.workers. undefined/null/'' -> DEFAULT_WORKERS when a config file is in use (production), else 0 (= one per party: tests / bare pool); explicit 0 = one per party */
+const DEFAULT_WORKERS = 5;
+function workerCount(v, hasConfig) { if (v === undefined || v === null || v === '') return hasConfig ? DEFAULT_WORKERS : 0; const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, 64) : 0; }
+/** BRAINRAM ELU guard: per worker the time its ELU has been above `thr` % without a break. Returns the workers over `ms` (and re-arms them after `again`). state = Map(party -> { since, warnedAt }) */
+function eluOver(state, workers, now, thr, ms, again) {
+  const out = []; const seen = new Set();
+  for (const w of workers || []) {
+    seen.add(w.party); let e = state.get(w.party); if (!e) { e = { since: 0, warnedAt: 0 }; state.set(w.party, e); }
+    if (Number(w.elu) > thr) { if (!e.since) e.since = now; if (now - e.since >= ms && (!e.warnedAt || now - e.warnedAt >= again)) { e.warnedAt = now; out.push({ party: w.party, elu: Number(w.elu), mins: Math.round((now - e.since) / 60000) }); } }
+    else { e.since = 0; }
+  }
+  for (const k of Array.from(state.keys())) if (!seen.has(k)) state.delete(k);
+  return out;
+}
+
+module.exports = { Pool, partyMap, stallWho, liveFightOf, allowDiff, workerCount, eluOver, DEFAULT_WORKERS };
 
 if (require.main === module) {
   const a = process.argv.slice(2), opt = (k, d) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : d; };
@@ -708,6 +730,7 @@ if (require.main === module) {
     watchScriptMs: a.includes('--watch-script') ? (Number(opt('--watch-script', '')) || 5000) : 0,
     configFile: opt('--config', null) ? path.resolve(opt('--config')) : null, rosterFile: opt('--roster', null) ? path.resolve(opt('--roster')) : null, statsFile: opt('--stats-file', null) ? path.resolve(opt('--stats-file')) : null,
     maxRssMb: Number(opt('--max-rss-mb', 0)) || 0, memRestart: a.includes('--mem-restart'),
+    perf: opt('--workers', null) !== null ? { workers: Number(opt('--workers')) } : undefined,   /* BRAINRAM: --workers N overrides brain_host.json perf.workers */
     runner: { sharedParse: !a.includes('--no-shared-parse'),   /* PERF-2026-10-15: on by default (big Scripts\data datasets parsed once per party worker; --no-shared-parse = the old private copies) */ bridge: a.includes('--bridge'), cbTimeoutMs: Number(opt('--cb-timeout', 0)) || 0, allowProcess: a.includes('--allow-process') } });
   pool.start().then(() => { if (process.send) process.send({ k: 'listening', port: pool.o.port }); }).catch(e => { console.error(e.message); process.exit(2); });
   if (process.send) process.on('message', async (m) => {

@@ -19,7 +19,7 @@
     else if (k > 0) winner = 'unknown';                                       // a later validation period: its winner is not known yet
     // SSWEEK-2026-11-17: a page that still showed LAST week's period right after the computed change (s.suspect, ssSaveState) is re-read after 30 min
     const rc = k === 0 && !!s.suspect && t - s.checkedAt > 30 * 60000, st = k > 0 || t - s.checkedAt > everyMs || rc;
-    return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h) };
+    return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h), at: t, checkedAt: s.checkedAt, parityAt: s.parityAt || 0, parityUntil: s.parityUntil || 0, seals: s.seals || null, closedKinds: s.closedKinds || null };   // SSSEAL-2026-12-16: parity guard + seal owners + silent-closed kinds
   }
   function ssgSide(r, cycle) { r = r || {}; return r.cycle && r.cycle === cycle ? (/^(signed|member)$/.test(r.status || '') ? 'dawn' : r.status === 'dusk' ? 'dusk' : '') : ''; }
   function ssgOne(cur, m, kind, o) {
@@ -33,14 +33,25 @@
     if (cur.period === 'competition') {
       if (side) return R('enter', `competition period: ${n} is signed up (${side})`, 0, 'signed');
       if (r.cycle === cur.cycle && r.status === 'fee') return R('closed', `${n}: the Priest of Dawn asked for a fee/item this cycle (not paid: Dawn is free on L2Toggle — see Logs/dawn.log)`, cur.nextChange, 'fee');
+      if (r.cycle === cur.cycle && r.status === 'duskprobe') return R('closed', `${n}: the party is set to Dusk — Dusk sign-up needs the probe first: !ssprobe dusk ${n}`, 0, 'duskprobe');   // SSSEAL-2026-12-16 C
       if (r.cycle === cur.cycle && (r.tries || 0) >= (o.maxTries || 3)) return R('closed', `${n}: the Dawn sign-up failed ${r.tries} times this cycle (${r.status || '?'})`, cur.nextChange, 'tries');
       return R('signup', `competition period: ${n} is not signed up yet`);
     }
     // seal validation: nobody can sign up now
+    // SSSEAL-2026-12-16 D: a kind the silent Ziggurat closed this period (2 attempts without a teleport or a refusal) stays closed for everyone
+    const ck = kind && cur.closedKinds ? cur.closedKinds[kind] : null;
+    if (ck && ck.cycle === cur.cycle && ck.period === cur.period) return R('closed', ck.why || `the Ziggurat of the ${kind}s does not answer this week`, cur.nextChange, 'silent');
     // SSWEEK-2026-11-17 (tester LuckyStrikz: "hive thinks cata/necros are closed but reopened today ... when the new week started it wanted to continue
     // to say they were still closed"): a 'closed' read from an OLD / suspect priest page is never a week-long verdict - read the priest again first
     if (cur.recheck && (!side || ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner))) return R('check', `the priest still showed last week's period right after the Monday change — the Priest of Dawn is read again before ${n} is kept out`, 0, 'recheck');
-    if (!side) return R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+    // SSSEAL-2026-12-16 A (parity guard, owner: "before ANY not signed up or loser refusal, read the priest live if not read in the last hour")
+    // (a priest read made FOR this guard counts until the next Monday change - owner 2026-12-16; parityUntil, written by the gate trip)
+    const old = !!(cur.at && cur.checkedAt && cur.at - cur.checkedAt > (o.parityMs || 3600e3) && !(cur.parityUntil ? cur.at < cur.parityUntil : (cur.parityAt && cur.at - cur.parityAt < (o.parityKeepMs || 6 * 3600e3)))), P =(x) => R('check', `the Priest of Dawn was last read more than an hour ago — he is read again before ${n} is kept out (${x})`, 0, 'parity');
+    if (!side) return old ? P('not signed up in the last competition?') : R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+    if ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner && old) return P(`${side}, ${cur.winner} won?`);
+    // SSSEAL-2026-12-16 D: the winners enter only the dungeons of the seals they hold (necropolis = Avarice, catacomb = Gnosis; the priest's Seal Status)
+    { const sl = cur.seals && cur.seals.cycle === cur.cycle ? cur.seals : null, se = kind === 'necropolis' ? 'avarice' : kind === 'catacomb' ? 'gnosis' : '';
+      if (sl && se && sl[se] && (cur.winner === 'dawn' || cur.winner === 'dusk') && side === cur.winner && sl[se] !== cur.winner) return R('closed', `${cur.winner === 'dawn' ? 'Dawn' : 'Dusk'} won but does not hold the Seal of ${se === 'avarice' ? 'Avarice' : 'Gnosis'} (${sl[se] === 'none' ? 'nobody holds it' : (sl[se] === 'dawn' ? 'Dawn' : 'Dusk') + ' holds it'}): no ${kind}s this week`, cur.nextChange, 'seal'); }
     if (cur.winner === 'dawn' || cur.winner === 'dusk') return side === cur.winner ? R('enter', `seal validation period: ${cur.winner} won and ${n} is ${side}`, 0, 'winner') : R('closed', `seal validation period: only the winners (${cur.winner}) may enter — ${n} is ${side}`, cur.nextChange, 'loser');
     return R('enter', `seal validation period (${cur.winner === 'none' ? 'no decisive winner' : 'winner not read yet'}); ${n} is ${side}`, 0, 'nowinner');
   }
@@ -100,6 +111,9 @@
     if (c === 'denied') return `Closed for ${who(same)} until ${at(g.until || cur.nextChange)}: the Ziggurat refused ${same.length === 1 ? 'it' : 'them'} this period${plus}.`;
     if (c === 'fee') return `Not open for ${who(same)} this week: the Priest of Dawn asked for a fee or an item (not paid) — the next try is after ${nx}${plus}.`;
     if (c === 'tries') return `Not open for ${who(same)} this week: the Dawn sign-up failed 3 times — press Sign up on the 7 Signs tab to try again${plus}.`;
+    if (c === 'parity') return `Checking first: the Priest of Dawn was last read more than an hour ago — the leader reads him again before the party is kept out (the week could be counted wrong).`;   // SSSEAL-2026-12-16
+    if (c === 'silent' || c === 'seal') return `Closed this week: ${String(g.why || '').split(' (+')[0]} — opens again ${nx} (next competition).`;
+    if (c === 'duskprobe') return `Not open for ${who(same)}: the party is set to Dusk, and the Dusk sign-up needs the probe first (!ssprobe dusk <name>, then the link texts go into seven_signs.json)${plus}.`;
     return `Closed: ${g.why || 'the Seven Signs rule'}${g.until ? ' — until ' + at(g.until) : ''}.`;
   }
   function ssoNorm(j) {

@@ -30,7 +30,7 @@ const off = P.soloPullCfg(BASE, { soloNoPacks: false });
 t('switch off = packs allowed, the raid boss distance kept, the base not changed', off.pullOthers >= 99 && off.raidPullDist === 1500 && BASE.pullOthers === 1);
 // wiring in swarm.js
 t('crLive reads the party switches once per pass', /let tsw = null; try \{ tsw = partyTactics\(CONFIG\.leader\); \} catch \(e\) \{ \}   \/\/ TACTSW-2026-12-12\n  cands\.forEach/.test(S));
-t('Provoke (when.noPull) needs the switch', /if \(s\.crOk && w\.noPull && !provokeOn\(tsw\)\) s\.crOk = false;/.test(S));
+t('Provoke (when.noPull) needs the switch', /if \(s\.crOk && w\.noPull && !pvGate\.ok\) \{ s\.crOk = false;/.test(S) && /provokeGate\(\{ noPull: !!w\.noPull, switchOn: provokeOn\(tsw\)/.test(S));
 t('the AoE check honours the switch and the exemptions (Provoke keeps its own no-pull check)', S.includes("(w.noPull || (aoeSafeOn(tsw) && !aoeAlwaysOk(s.name, s.ab)))"));
 t('both solo pulls use the party switch', (S.match(/soloPullCfg\(SOLOSAFE, partyTactics\(CONFIG\.leader\)\)/g) || []).length === 2 && !/\{ raids: sRaids \}, SOLOSAFE\)/.test(S));
 t('a skipped runner does not cover the party (its own supply trip is allowed)', /&& !runnerSkipsHere\(\)\); \} catch \(e\) \{ return false; \} \}/.test(S));

@@ -293,13 +293,15 @@
     if (/^no end report after/.test(w)) return 'treated as finished (no news for an hour)';
     if (/^finished \(nothing runs for it any more\)/.test(w)) return 'finished';
     if ((m = /^done: (.*)$/.exec(w))) return clean(m[1]);
+    if ((m = /^held: waiting for (.*?), runs right after$/.exec(w))) return `held: waiting for ${m[1]} — it runs by itself right after (max 30 min)`;   // BUSYHOLD
+    if (/^held for \d+ min: still waiting/.test(w)) return 'held 30 min but the character stayed busy — not run, send it again if you still want it';
     if (/^cancelled on the dashboard/.test(w)) return 'you cancelled it';
     if (/^received through party chat too/.test(w)) return 'it already ran from party chat';
     if (/^error: /.test(w)) return 'something went wrong in the bot (details in Advanced mode)';
     return clean(w);
   }
-  const STATE_WORD = { queued: 'waiting', delivered: 'waiting', acknowledged: 'started', running: 'working on it', done: 'done', skipped: 'skipped (hands off)', failed: 'not done', superseded: 'replaced', expired: 'too old', cancelled: 'cancelled', unknown: '?' };
-  const STATE_KIND = { queued: 'waiting', delivered: 'waiting', acknowledged: 'working', running: 'working', done: 'ok', skipped: 'off', failed: 'problem', superseded: 'off', expired: 'off', cancelled: 'off', unknown: 'off' };
+  const STATE_WORD = { queued: 'waiting', delivered: 'waiting', acknowledged: 'started', running: 'working on it', held: 'held - waits for the busy one', done: 'done', skipped: 'skipped (hands off)', failed: 'not done', superseded: 'replaced', expired: 'too old', cancelled: 'cancelled', unknown: '?' };
+  const STATE_KIND = { queued: 'waiting', delivered: 'waiting', acknowledged: 'working', running: 'working', held: 'waiting', done: 'ok', skipped: 'off', failed: 'problem', superseded: 'off', expired: 'off', cancelled: 'off', unknown: 'off' };
 
   const Plain = { clean, place, task, event, eventText, result, resultText, note, order, cmd, dist, sys, names, STATE_WORD, STATE_KIND, SYS_OK };
   if (typeof module !== 'undefined' && module.exports) module.exports = Plain;

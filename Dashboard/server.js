@@ -48,6 +48,7 @@ const MAIN_LEADER = SC.mainLeader;
 // Swarm commands that may be sent (first word). Since the command center (2026-10-08) the full list also comes from Dashboard/commands.js
 // (the one command catalog, every !command handled in swarm.js handleSay); see the ALLOWED union right below.
 const CMDS = require('./commands');
+const ORDERKEEP = require('./orderkeep');   // ORDERKEEP-2026-12-16: clan warehouse orders go to the actor, deploy window hold
 const ALLOWED_OLD = ['!status', '!dungeon', '!jointraid', '!clanskill', '!gearup', '!dawn', '!soul', '!clanwh', '!assist', '!clancreate', '!clanlevel', '!clanquest', '!routetest', '!draintest', '!shopscan', '!gearplan', '!upgrade', '!enchant', '!dyes', '!dyeplan', '!park', '!level', '!supply', '!collect', '!classchange', '!cabinet', '!restock', '!buff', '!stop', '!soe',
   '!goto', '!mark', '!places', '!gk', '!town', '!kill', '!kamaloka', '!mission', '!autolevel', '!assist', '!raidhunt', '!farm', '!camp', '!zone', '!raidbuff', '!buffauto', '!dumpskills', '!sell', '!navtest',
   '!siege', '!siegereg'];   // fortress / castle sieges (user 2026-10-08, Dashboard/sieges.js)
@@ -818,7 +819,7 @@ function dailyLeaders() {
   try { Object.values(teamMap()).forEach(l => { if (l && !out.includes(l)) out.push(String(l)); }); } catch (e) { }
   return out;
 }
-const DAILY_KINDS = ['kamaloka', 'pailaka', 'rift'];
+const DAILY_KINDS = ['kamaloka', 'pailaka', 'rift', 'delusionSquare', 'delusionTower'];   // DELUSION-2026-12-16: the two Chamber of Delusion dailies (default OFF)
 function dailyInfo() {
   const progress = {};
   const DAILY_LEADERS = dailyLeaders();
@@ -1819,6 +1820,22 @@ function supDecide(c, x) {
   return { act: 'restartScript', mark: true };
 }
 // SUPBRAIN-PURE end
+// SUPPLAIN-2026-12-16 (WORKPLAN P7.18, requirement engine.md SUPPLAIN; Grigory's supervisor.log: ~200x per character "restart failed: No account ... is not valid
+// JSON"): L2Swarm answers some MCP calls in plain text ("No account matches 'X'") when the account is closed / hooked; JSON.parse threw and the
+// supervisor logged a failed restart every 30 s. The reply is read as text first: JSON = the status, "No account ..." = nothing to restart (said
+// once per 10 min), any other text = said once, never a thrown error.
+// SUPPLAIN-PURE-BEGIN (docs/plan/tools/test_supervisor_plain.js runs this block in node)
+/** the text of get_account_status -> { st } (JSON) | { gone: true, text } ("No account ...") | { odd: true, text } (any other text) */
+function supParseStatus(text) {
+  const t = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
+  if (/^[{[]/.test(t)) { try { const st = JSON.parse(t); if (st && typeof st === 'object') return { st }; } catch (e) { } }
+  if (/^no account\b/i.test(t)) return { gone: true, text: t.slice(0, 160) };
+  return { odd: true, text: t.slice(0, 160) };
+}
+/** say a plain-text answer once per 10 min per character: key -> true when it may be logged now */
+function supSayOnce(memo, key, nowMs) { if (nowMs - (memo[key] || 0) < 600000) return false; memo[key] = nowMs; return true; }
+// SUPPLAIN-PURE-END
+const supPlainMemo = {};
 setInterval(async () => {
   if (fs.existsSync(path.join(LOGS, 'pause_supervisor'))) return;   // user stopped the bots on purpose: never restart their scripts
   const brainCfg = bhCfg(), bh = { running: !!bhProc, ipc: !!(bhProc && bhProc.connected) };
@@ -1842,7 +1859,9 @@ setInterval(async () => {
     if (d.act === 'log') { supLog(d.why); continue; }
     if (d.act === 'restartScript') supervisor.recent.push(Date.now());
     try {
-      const st = JSON.parse(await mcpCall('get_account_status', { account_name: c.name }));
+      const sp = supParseStatus(await mcpCallChar('get_account_status', c.name));   // SUPPLAIN-2026-12-16: a hooked (in-game) character is found by its config path; plain text never throws
+      if (sp.gone || sp.odd) { if (supSayOnce(supPlainMemo, c.name + (sp.gone ? '|gone' : '|odd'), Date.now())) supLog(c.name + ': L2Swarm answered in plain text (' + sp.text + ') - ' + (sp.gone ? 'no such account open, nothing to restart' : 'not a status, leaving it')); continue; }
+      const st = sp.st;
       if (!st.is_logged_in) { supLog(c.name + ': state ' + c.ageSec + ' s old, but not logged in — leaving it'); continue; }
       if (d.act === 'revive') {
         const r = await bhAsk({ k: 'revive', name: c.name, why: 'state ' + c.ageSec + ' s old' });
@@ -2161,6 +2180,15 @@ function commandPlan(b, chars) {
     tg.names.forEach(n => { const c = chars.find(x => x.name === n); if (c && viaClan.has(String(n).toLowerCase())) { if (!tg.parties.includes(partyOf(c))) tg.parties.push(partyOf(c)); } else keep.push(n); });
     tg.names = keep;
   }
+  // ORDERKEEP-2026-12-16 (the resend of !whtake ... clan Tank1 to Dagger1: only the clan WAREHOUSE actor takes out, and that is the bank, not the leader):
+  // a clan warehouse order aimed at the clan leader goes to the actor (crafter.json bank / cwhWithdraw, same rule as swarm.js cwhActorName)
+  let cwhNote = '';
+  if (kind === 'swarm' && ORDERKEEP.isCwhOrder(raw)) {
+    try {
+      const cl = clanOf(chars).leader, actor = ORDERKEEP.cwhActor(readJson(path.join(DATA, 'crafter.json'), {}), cl), r = ORDERKEEP.routeCwhTargets(raw, tg.names, actor, cl);
+      if (r.note) { tg.names = r.names; cwhNote = r.note; tg.label = (tg.label || '').replace(new RegExp(cl, 'g'), actor); }
+    } catch (e) { }
+  }
   if (kind === 'swarm' && spec && spec.id === 'scout') {
     const words = raw.split(/\s+/), last = words.length > 2 ? words[words.length - 1] : '';
     const c = last && chars.find(x => String(x.name).toLowerCase() === last.toLowerCase());
@@ -2209,6 +2237,7 @@ function commandPlan(b, chars) {
     }
   }
   if (!sends.length) return { code: 400, error: 'nobody to send it to' };
+  if (cwhNote) sends.forEach(x => { x.note = cwhNote; });
   return { command: raw, kind, safety, spec: spec ? { id: spec.id, title: spec.title, handler: spec.handler || '' } : null, target: tg.label, sends };
 }
 // LOGINPARTY-2026-11-25 (owner: "Whole parties don't log in together yet ... fix these"; the dashboard's @login opened up to 4 accounts at the
@@ -2538,7 +2567,7 @@ function raidHuntAll() {
   return Object.assign({}, first, { hunts, activeLeaders: on.map(h => h.leader) });   // top level = the newest active hunt (older pages keep working)
 }
 function raidHuntOf(leader) { const a = raidHuntAll(); return (a.hunts || {})[leader] || {}; }
-let STATE_CACHE = { at: 0, body: null, gen: 0 }, POST_GEN = 0;   // DASHPERF 2026-10-13: the shared /api/state answer
+let STATE_CACHE = { at: 0, body: null, bodyD: null, gen: 0 }, POST_GEN = 0;   // DASHPERF 2026-10-13: the shared /api/state answer
 const PMOBS_CACHE = {};                                            // DASHPERF 2026-10-13: /api/partymobs MCP answer per character (2 s)
 http.createServer(async (req, res) => {
   try {
@@ -2704,6 +2733,8 @@ http.createServer(async (req, res) => {
     if (await require('./runstate_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, ROOT, readJson, readStates, partyOf, teamMap, reloadCfg: () => SC.reload(), mainLeader: MAIN_LEADER, allowed, json, send, commandRun })) return;
     // PARTYMOVE 2026-11-01 (owner: "Make so i can transfer characters between teams via Dashboard"): /partymove.js (public) + GET/POST /api/partymove
     if (await require('./partymove_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, ROOT, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, reloadCfg: () => SC.reload(), allowed, json, send })) return;
+    // OOPMEMBER 2026-12-16 (owner: "select who's in party, who's out of party ... buffers outside the party"): /partymembers.js (public) + GET/POST /api/partymembers
+    if (await require('./partymembers_api').handle(req, res, url, { DIR: __dirname, DATA, LOGS, ROOT, SETTINGS, CONFIG_FILE: SC.CONFIG_FILE, reloadCfg: () => SC.reload(), allowed, json, send })) return;
     // CRYMARK 2026-11-01 (owner: auto-crystallize marked items from a Crystallize character's own bag): GET/POST /api/crymarks
     if (await require('./crymark_api').handle(req, res, url, { DATA, LOGS, ROOT, SETTINGS, allowed, json, send })) return;
     // PARTY PLAN 2026-10-13 (Dashboard/partyplan_api.js): /partyplan.js|css, /planlogic.js (public) + GET/POST /api/partyplans (key checked inside): the plan builder per party
@@ -3159,11 +3190,15 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/state') {
       // DASHPERF 2026-10-13: built at most once per 1.5 s and shared by every open page (each polls every 4 s, 1.5 s while someone casts);
       // any POST (an order, a switch) drops the cached copy so the next poll shows the change at once
-      if (STATE_CACHE.body && Date.now() - STATE_CACHE.at < 1500 && STATE_CACHE.gen === POST_GEN) return send(res, 200, 'application/json', STATE_CACHE.body);
+      // PARTIESPERF2-2026-12-16 (WORKPLAN P7.13): ?dedupe=1 (the main page) = every repeated big sub-object once (Dashboard/statedupe.js; the page puts them back,
+      // nothing is dropped); every other reader gets the full copy as before
+      const wantD = url.searchParams.get('dedupe') === '1';
+      if (STATE_CACHE.body && Date.now() - STATE_CACHE.at < 1500 && STATE_CACHE.gen === POST_GEN) { const hit = wantD ? STATE_CACHE.bodyD : STATE_CACHE.body; if (hit) return send(res, 200, 'application/json', hit); }
       const chars = readStates();
+      const SD = wantD ? require('./statedupe').dedupe(chars) : null;
       const body = JSON.stringify({
         version: swarmVersion(),   // VERSIONHDR-2026-10-27 (tester: "I dont see the version on top right"): shown in the header
-        chars, accounts: accounts(chars), tasks: TASKS, classes: Object.keys(START_CLASSES),
+        chars: SD ? SD.chars : chars, dups: SD ? SD.dups : undefined, accounts: accounts(chars), tasks: TASKS, classes: Object.keys(START_CLASSES),
         log: tail(path.join(LOGS, 'swarm_buffs.log'), 60), errors: tail(path.join(LOGS, 'swarm_errors.log'), 12),
         plan: planFiles(), now: new Date().toISOString(),
         tactics: readJson(path.join(DATA, 'party_tactics.json'), {}),   // hunting pairs per party (Parties tab)
@@ -3179,7 +3214,7 @@ http.createServer(async (req, res) => {
         run: require('./runstate_api').summary({ DATA, LOGS, ROOT, readJson, partyOf, teamMap, reloadCfg: () => SC.reload(), mainLeader: MAIN_LEADER }, chars),   // RUNSTATE 2026-10-13: the manual Start / Stop per party (Parties tab)
         plans: (() => { try { return require('./partyplan_api').summary({ DIR: __dirname, DATA, LOGS, ROOT, readJson }, chars); } catch (e) { return {}; } })(),   // PARTY PLAN 2026-10-13: 'step 3/9: ...' on the party card
       });
-      STATE_CACHE = { at: Date.now(), body, gen: POST_GEN };
+      if (STATE_CACHE.gen === POST_GEN && Date.now() - STATE_CACHE.at < 1500 && STATE_CACHE.body) STATE_CACHE[wantD ? 'bodyD' : 'body'] = body; else STATE_CACHE = { at: Date.now(), body: wantD ? null : body, bodyD: wantD ? body : null, gen: POST_GEN };
       return send(res, 200, 'application/json', body);
     }
     // --- Raid routes: view / correct / lock the saved walk landing -> boss (user 2026-10-06) ---
@@ -3480,6 +3515,7 @@ http.createServer(async (req, res) => {
       { const tr = String(get('riftTier') || 'auto'); if (/^(Recruit|Soldier|Officer|Captain|Commander|Hero)$/.test(tr)) t.riftTier = tr; }
       { const rr = String(get('riftRooms') || '').split(/[^0-9]+/).map(Number).filter(n => n >= 1 && n <= 9); if (rr.length) t.riftRooms = [...new Set(rr)].join(','); }
       if (get('riftReenter') === true) t.riftReenter = true;
+      if (get('riftBoss') === true) t.riftBoss = true;   // RIFTBOSS-2026-12-16: fight Anakazel in the boss room (default OFF = not stored)
       if (get('riftFragQuest') === false) t.riftFragQuest = false;   // RIFTFRAG-2026-12-12: default ON = not stored
       { const rn = Math.round(Number(get('riftRuns'))); if (rn > 1) t.riftRuns = Math.min(20, rn); }
       if (get('drainKit') === false) t.drainKit = false;     // DRAINWAY-2026-10-30: default ON = not stored
@@ -3714,6 +3750,9 @@ http.createServer(async (req, res) => {
         if (!['', 'keep', 'store', 'collector', 'distributor'].includes(rule)) return json(res, 400, { error: 'rule: keep | store | collector | distributor | (empty = automatic)' });
         const off = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (Number(arr[i]) === id) arr.splice(i, 1); };
         off(me.keep); off(me.deposit); off(P.always);
+        // MARKCOLL-2026-12-17: an entry this endpoint creates ({always, never} only) counted as ON + mode 'all' = the WHOLE loot went to the collector (Dagger1's entry).
+        // Marking one item = hand ONLY the marked items (mode 'list').
+        if ((rule === 'collector' || rule === 'distributor') && P.on === undefined && P.mode === undefined) { P.on = true; P.mode = 'list'; P.to = P.to || 'clanleader'; }
         if (rule === 'keep') me.keep.push(id); else if (rule === 'store') me.deposit.push(id); else if (rule === 'collector' || rule === 'distributor') P.always.push(id);
         sr._updated = new Date().toISOString(); lr._updated = sr._updated;
         fs.writeFileSync(SR, JSON.stringify(sr, null, 1)); fs.writeFileSync(LR, JSON.stringify(lr, null, 1));
@@ -3812,7 +3851,18 @@ http.createServer(async (req, res) => {
       // command center 2026-10-08 (see commandPlan / commandRun above): one or many targets, '!' swarm / '/' L2Swarm / '@' account
       // commands, destructive ones need confirmDanger, dryRun returns the plan. Old callers ({ text | cmd, target }) work unchanged:
       // a solo character (no party) gets the order as normal chat, a hooked one is reached through its config file (mcpCallChar).
-      const cb = await body(req), r = await commandRun(cb);
+      const cb = await body(req);
+      // ORDERKEEP-2026-12-16: a send that falls into a deploy / reload window (Logs/deploy_window.json, written by deploy_swarm.ps1) is not lost in the reload:
+      // it is held in the order queue and sent after the reload settled (the window's journal then says done / failed for real)
+      try {
+        const win = ORDERKEEP.deployWindow(readJson(path.join(LOGS, 'deploy_window.json'), null), Date.now());
+        const tgs = Array.isArray(cb.targets) && cb.targets.length ? cb.targets.map(String) : cb.target ? [String(cb.target)] : [];
+        if (win.active && ORDERQ_LIVE.on && !cb.dryRun && !/^autoqueue/i.test(String(cb.by || '')) && cb.cmd && tgs.length && String(cb.cmd).trim()[0] === '!') {
+          const q = AUTOQ.enqueue({ cmd: String(cb.cmd), targets: tgs, by: 'held-for-deploy (' + String(cb.by || 'owner').slice(0, 40) + ')', note: 'held: swarm.js is being deployed', after: ORDERKEEP.holdUntil(win), timeoutMs: 1800000 });
+          if (q && q.ok) return json(res, 200, { ok: true, held: true, command: String(cb.cmd), why: 'swarm.js is being deployed right now - the order is held and sent ' + Math.round((ORDERKEEP.holdUntil(win) - Date.now()) / 1000) + ' s from now, after every window reloaded', queueId: q.item.id, sends: [] });
+        }
+      } catch (e) { console.error('orderkeep hold:', e.message); }
+      const r = await commandRun(cb);
       // AUTOQUEUE: an order that does not come from the queue = the owner's: the lanes it touches pause until it is finished
       try {
         if (ORDERQ_LIVE.on && !cb.dryRun && !/^autoqueue/i.test(String(cb.by || '')) && r && r.body && r.body.ok) {   // only the live server (sandbox tests never touch Logs)

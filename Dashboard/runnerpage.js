@@ -86,7 +86,7 @@
     const par = `<h3>What the parties have for the runner</h3><div class="rnp-box"><div class="rnp-scroll"><table><tr><th>Party</th><th>Members (kinds to take · bag)</th><th></th></tr>
       ${P.map(p => `<tr><td><b>${h(p.party)}</b><div class="muted">${p.on ? (p.hunting ? 'hunting' : 'not hunting') : 'switched off'}${p.lastVisit ? ' · visited ' + h(ago(p.lastVisit)) : ''}</div></td>
         <td>${p.members.map(m => `<div>${h(m.name)}${m.online ? '' : ' <span class="muted">(offline)</span>'}: ${fmt(m.kinds)} kinds · ${bar(m.bagPct)}</div>`).join('')}</td>
-        <td>${R.name && R.on ? `<button type="button" data-rnpcall="${h(p.party)}">Call to ${h(p.party)}</button>` : ''}</td></tr>`).join('')}</table></div></div>`;
+        <td>${R.name && R.on ? `<button type="button" data-rnpcall="${h(p.party)}">Call to ${h(p.party)}</button>` : ''} <button type="button" data-rnpassign="${h(p.party)}" title="RUNNERS: which runner serves this party">Runner: ${h((R.runnerFor || {})[p.party] || (R.name ? R.name + ' (main)' : 'none'))}</button></td></tr>`).join('')}</table></div></div>`;
     const B = d.bank || [];
     const bankOf = (t) => B.filter(b => b.party === t.party && Date.parse(b.at) >= Date.parse(t.at) - 60000 && Date.parse(b.at) <= Date.parse(t.at) + 30 * 60000);
     const tr = `<h3>Last trips</h3><div class="rnp-box">${(d.trips || []).length ? `<div class="rnp-scroll"><table><tr><th>When</th><th>Party</th><th>To the bank</th><th>The bank</th></tr>${d.trips.map(t => `<tr><td>${h(hm(t.at))}<div class="muted">${t.rotate ? 'rotation' : 'call'}</div></td><td>${h(t.party)}</td>
@@ -113,6 +113,17 @@
       const r = await window.CrafterPage.pickRole(b.dataset.rnprole); if (!r || r.cancelled) return;
       if (r.error) { flash('Not saved: ' + r.error, true); return; }
       flash(r.msg); load(); return;
+    }
+    if ((b = g('[data-rnpassign]'))) {   // RUNNERS-2026-12-16: one runner per party (crafter.json runnerFor); empty = the main runner
+      const leader = b.dataset.rnpassign; let d = null; try { d = await api('/api/crafterpage'); } catch (er) { d = { error: er.message }; }
+      if (!d || d.error) { flash('Could not load the characters: ' + ((d && d.error) || '?'), true); return; }
+      const cur = String(((S.d && S.d.runner && S.d.runner.runnerFor) || {})[leader] || ''), chars = (Array.isArray(d.chars) ? d.chars : []).filter(c => c.name !== leader);
+      const options = [{ label: 'the main runner (' + ((S.d && S.d.runner && S.d.runner.name) || 'none') + ')' + (cur ? '' : ' (now)'), value: '' }].concat(chars.map(c => { const why = (c.block || {}).runner || ''; return { label: c.name + (c.name === cur ? ' (now)' : '') + (c.cls ? ' - ' + c.cls : '') + (why ? ' - ' + why : ''), value: c.name, disabled: !!why }; }));
+      const res = await uiForm({ title: 'Which runner serves party ' + leader + '?', body: [uiNote('Only this runner answers its calls and visits it in its rotation. A party without its own runner uses the main runner. The runner must be switched ON (Switch the runner ON).')], fields: [{ id: 'who', label: 'Runner', column: true, search: 'Filter by name…', options, value: cur }], buttons: [{ label: 'Save', value: 'ok', primary: true }] });
+      if (!res) return; const who = (res.values && res.values.who) || '';
+      let r = null; try { r = await api('/api/crafterpage', { method: 'POST', body: JSON.stringify({ action: 'settings', runnerFor: { [leader]: who } }) }); } catch (er) { r = { error: er.message }; }
+      if (!r || r.error) { flash('Not saved: ' + ((r && r.error) || '?'), true); return; }
+      flash(who ? who + ' is the runner of ' + leader : leader + ' uses the main runner'); load(); return;
     }
     if ((b = g('[data-rnpskip]'))) { edit('skip', b.dataset.rnpskip); return; }
     if ((b = g('[data-rnpup]'))) { edit('up', b.dataset.rnpup); return; }

@@ -6,7 +6,7 @@ let ok = 0, bad = 0; const t = (c, m) => { if (c) { ok++; console.log('ok   ' + 
 const L = require(path.join(ROOT, 'Dashboard', 'raidheallogic.js'));
 // 1) presets: normal = the raid healing from before this setting
 const N = L.rhResolve(null);
-t(N.level === 'normal' && N.spamBelow === 80 && N.tankBelow === 60 && N.groupCount === 3 && N.stagger === 350 && N.idleMs === 250 && !N.keepTarget, 'normal = the old numbers (80 / 60 / 3, 350 ms stagger, 250 ms idle)');
+t(N.level === 'normal' && N.spamBelow === 90 && N.tankBelow === 75 && N.groupCount === 3 && N.stagger === 350 && N.idleMs === 250 && !N.keepTarget, 'normal = the numbers since the owner 2026-12-16 raid rule: heal below 90 %, tank first below 75 (90 / 75 / 3, 350 ms stagger, 250 ms idle)');
 const X = L.rhResolve({ level: 'extreme' });
 t(X.spamBelow > 90 && X.tankBelow > 90 && X.stagger === 0 && X.keepTarget && X.potionBelow >= 90, 'extreme heals early, no stagger, keeps the target, potions early');
 t(L.rhResolve({ level: 'heavy', custom: { spamBelow: 150, groupCount: 0 } }).spamBelow === 99 && L.rhResolve({ level: 'heavy', custom: { groupCount: 0 } }).groupCount === 1, 'own numbers are clamped');
@@ -15,7 +15,7 @@ t(L.rhClean({ level: 'normal' }) === null && L.rhClean({ level: 'bogus' }) === n
 const J = { bosses: { 25260: { name: 'Iron Giant Totem', level: 'extreme' }, 99999: { name: 'Other Boss', level: 'heavy' } } };
 t(L.rhPick(J, 25260, '').level === 'extreme' && L.rhPick(J, 0, 'other boss').level === 'heavy' && L.rhPick(J, 1, 'nobody') === null, 'pick by npc id, else by name');
 // 3) tank first
-t(L.rhTankFirst(X, 90, [96]) === true && L.rhTankFirst(X, 90, [40]) === false && L.rhTankFirst(X, 30, [20]) === true && L.rhTankFirst(N, 70, [90]) === false && L.rhTankFirst(N, 55, [90]) === true, 'tank first below its line unless someone else is dying (and always below 60)');
+t(L.rhTankFirst(X, 90, [96]) === true && L.rhTankFirst(X, 90, [40]) === false && L.rhTankFirst(X, 30, [20]) === true && L.rhTankFirst(N, 80, [90]) === false && L.rhTankFirst(N, 70, [90]) === true, 'tank first below its line unless someone else is dying (and always below 60)');
 // 4) swarm.js text copy + wiring
 const SW = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8'), LG = fs.readFileSync(path.join(ROOT, 'Dashboard', 'raidheallogic.js'), 'utf8');
 const blk = (s) => { const a = s.indexOf('// RAIDHEAL-PURE-BEGIN'), b = s.indexOf('// RAIDHEAL-PURE-END'); return a < 0 || b < 0 ? '' : s.slice(a, b).split('\n').map(l => l.trim()).join('\n'); };

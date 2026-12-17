@@ -313,7 +313,7 @@ function grab(name) {
   throw new Error('unterminated: ' + name);
 }
 {
-  const names = ['pickSpot', 'zoneSpot', 'zoneSubAreas', 'zoneShared', 'spotBlock', 'areaTaken', 'claimOverlaps', 'foreignClaims', 'claimCache', 'spotKeyOf', 'spotBad', 'spotOccupied',
+  const names = ['pickSpot', 'zoneSpot', 'zoneSubAreas', 'zoneShared', 'spotBlock', 'areaTaken', 'claimOverlaps', 'claimBorderOverlap', 'faTouching', 'foreignClaims', 'claimCache', 'spotKeyOf', 'spotBad', 'spotBadMatch', 'spotPlaceOf', 'spotSamePlace', 'spotOccupied',
     'zoneTeamOk', 'leadMode', 'zoneScale', 'leadNum', 'faArea', 'faRegion', 'multiSt', 'roomById', 'multiTargets', 'multiTargetSpot', 'multiSpotFor', 'manualMultiSpot', 'zoneAreaSpot', 'fieldAreaAutoSpot',
     'roomSpotOf', 'roomSpot', 'pickRoom', 'roomPolyPts', 'gkNorm', 'inPolygon', 'nearPolygon'];
   const code = blk('// ESCPURE-BEGIN', '// ESCPURE-END') + '\n' + blk('// MULTISPOT-PURE-BEGIN', '// MULTISPOT-PURE-END') + '\n' + names.map(grab).join('\n');
@@ -326,7 +326,7 @@ function grab(name) {
     const autoLvl = env.autoLvl; const spotOcc = env.spotOcc; const SOLO = { levelsBelow: 3 };
     const landingRefused = (L) => !!(env.refusedLanding && L && env.refusedLanding(L));   // PICKDANGER 2026-10-14 (a stub: the real one reads the danger grid)
     const soloChar = () => false, assistSpot = () => null, manualSpot = () => null, teamKind = () => 'melee', ssSpotOk = () => true, teamRoute = () => null;
-    const customZones = () => Z, huntingSpots = () => HS, dungeonRooms = () => D, fieldAreas = () => FA, spotReachable = (s) => !env.unreach || !env.unreach.test(String((s.gk && s.gk.desc) || ''));
+    let faTouchIdx = null, faTouchStamp = ''; const fareasStamp = 'x'; const customZones = () => Z, huntingSpots = () => HS, dungeonRooms = () => D, fieldAreas = () => FA, spotReachable = (s) => !env.unreach || !env.unreach.test(String((s.gk && s.gk.desc) || ''));
     const pickLog = (m) => env.picks.push(m), logError = (w, e) => env.picks.push('ERROR ' + w + ' ' + (e && e.stack)), note = () => {}, dungeonLog = () => {};
     const readClaims = () => env.claims, claimTeam = () => env.team, myClaimSince = () => 0, sharedOccupied = () => '';
     const teamMaxLevel = () => env.teamMax, teamMinLevel = () => env.level, isLeader = () => true, teamOf = (n) => n; const currentTownKey = () => env.town || null;
@@ -349,7 +349,9 @@ function grab(name) {
   const cl = {}; cl['area:' + first] = { team: 'Tank2', at: env.now - 1000, since: env.now - 50000, name: 'x', center: { x: s.center.x, y: s.center.y, z: s.center.z }, radius: s.radius, area: first };
   X = mk({ leader: 'Destroyer3', level: 25, claims: cl });
   const s2 = X.pickSpot(25, false);
-  check(s2 && s2.area && s2.area.id !== first && /Abandoned Camp/.test(s2.name), `claimed area -> another area of the same zone (${s2 ? s2.area.id : 'null'})`);
+  // CLAIMBORDER-2026-12-16 (owner, P7.11): areas that TOUCH the claimed one count as claimed too, so the next pick is a free area that does not touch it (Abandoned Camp 2 and 3 both touch camp 4 -> another zone)
+  { const tch = (a, b) => { const A = FA.byId[a] && FA.byId[a].a, B = FA.byId[b] && FA.byId[b].a; return !!((A && (A.neighbours || []).some(n => n.id === b && n.touching)) || (B && (B.neighbours || []).some(n => n.id === a && n.touching))); };
+    check(s2 && s2.area && s2.area.id !== first && !tch(first, s2.area.id), `claimed area -> another area that is neither it nor touches it (${s2 ? s2.area.id : 'null'})`); }
   check(!!(s2 && cl['area:' + first] && X.claimOverlaps(Object.assign({ key: 'area:' + first }, cl['area:' + first]), s2.center, s2.radius, 'area:' + s2.area.id) === false), 'two different field areas never "overlap" as claims (neighbours can be hunted by two parties)');
   // all areas of the zone banned -> another zone / field area, never the banned ones
   const bad = {}; pool.forEach(id => { bad['area:' + id] = env.now + 1800000; });

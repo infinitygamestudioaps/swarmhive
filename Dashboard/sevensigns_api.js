@@ -65,15 +65,41 @@ function ssSanitize(input, prev) {
     if (out.length > max) errors.push(`${label}: at most ${max}`);
     return out;
   };
+  // SSSEAL-UI-2026-12-16: "seals" = the global seal vote shares (avarice / gnosis / strife, each 0-100, not all 0), "sides" = { party leader: 'dusk' } (dawn is the default
+  // and is not stored). Same shape swarm.js ssSealShares / ssSideOf read.
+  const sealsIn = r.seals !== undefined ? r.seals : old.seals;
+  let seals; if (sealsIn !== undefined && sealsIn !== null) {
+    if (typeof sealsIn !== 'object' || Array.isArray(sealsIn)) errors.push('seals: must be { avarice, gnosis, strife } numbers');
+    else { seals = {}; let sum = 0; ['avarice', 'gnosis', 'strife'].forEach(k => { const v = sealsIn[k] === undefined || sealsIn[k] === '' ? 0 : Number(sealsIn[k]); if (!isFinite(v) || v < 0 || v > 100) errors.push(`seals: ${k} must be a number from 0 to 100`); else { seals[k] = Math.round(v * 100) / 100; sum += seals[k]; } }); if (!(sum > 0)) errors.push('seals: at least one share must be above 0'); }
+  }
+  const sidesIn = r.sides !== undefined ? r.sides : old.sides;
+  let sides; if (sidesIn !== undefined && sidesIn !== null) {
+    if (typeof sidesIn !== 'object' || Array.isArray(sidesIn)) errors.push('sides: must be { party leader: "dawn" | "dusk" }');
+    else { sides = {}; Object.keys(sidesIn).forEach(k => { const v = String(sidesIn[k] == null ? '' : sidesIn[k]).toLowerCase(); if (!NAME_RE.test(k)) { errors.push(`sides: "${k.slice(0, 40)}" is not a character name`); return; } if (v !== 'dawn' && v !== 'dusk') { errors.push(`sides: ${k} must be dawn or dusk`); return; } if (v === 'dusk') sides[k] = 'dusk'; }); }
+  }
   const out = {};
   out._readme = typeof old._readme === 'string' && old._readme ? old._readme : README;
   out.parties = names(r.parties, 'parties', 300);
   out.chars = names(r.chars, 'characters', 1000);
   out.contributeStones = r.contributeStones === undefined ? (old.contributeStones === undefined ? true : !!old.contributeStones) : !!r.contributeStones;
-  Object.keys(r).forEach(k => { if (!/^(parties|chars|contributeStones|_readme|_updated)$/.test(k) && k.length <= 40 && !(k in out)) out[k] = r[k]; });   // future fields travel along
-  Object.keys(old || {}).forEach(k => { if (!/^(parties|chars|contributeStones|_readme|_updated)$/.test(k) && k.length <= 40 && !(k in out)) out[k] = old[k]; });   // SSGATE2-2026-10-13: and the file's own (gate, notes) stay
+  Object.keys(r).forEach(k => { if (!/^(parties|chars|contributeStones|seals|sides|_readme|_updated)$/.test(k) && k.length <= 40 && !(k in out)) out[k] = r[k]; });   // future fields travel along
+  Object.keys(old || {}).forEach(k => { if (!/^(parties|chars|contributeStones|seals|sides|_readme|_updated)$/.test(k) && k.length <= 40 && !(k in out)) out[k] = old[k]; });   // SSGATE2-2026-10-13: and the file's own (gate, notes) stay
+  if (seals) out.seals = seals;
+  if (sides && Object.keys(sides).length) out.sides = sides;
   out._updated = isoNow();
   return errors.length ? { ok: false, errors } : { ok: true, cfg: out };
+}
+/** = swarm.js ssSealShares: seven_signs.json "seals" -> { avarice, gnosis, strife }; none set = 50/50 Avarice / Gnosis */
+function sealShares(j) {
+  const s = j && typeof j === 'object' && j.seals && typeof j.seals === 'object' ? j.seals : null, out = {}; let sum = 0;
+  ['avarice', 'gnosis', 'strife'].forEach(k => { const v = s ? Number(s[k]) : NaN; out[k] = isFinite(v) && v > 0 ? v : 0; sum += out[k]; });
+  return sum > 0 ? out : { avarice: 50, gnosis: 50, strife: 0 };
+}
+/** = swarm.js ssSideOf: 'dawn' | 'dusk' of a party leader (any case) */
+function sideOfParty(j, party) {
+  const S = j && typeof j === 'object' && j.sides && typeof j.sides === 'object' ? j.sides : {}, p = String(party == null ? '' : party).trim().toLowerCase();
+  const k = Object.keys(S).find(x => x.trim().toLowerCase() === p);
+  return k && String(S[k]).toLowerCase() === 'dusk' ? 'dusk' : 'dawn';
 }
 function enrolledVia(cfg, name, party) {
   const lc = (s) => String(s || '').toLowerCase();
@@ -138,9 +164,9 @@ function info(ctx, tNow) {
     return { catacomb: c, necropolis: n, same: c.reason === n.reason, consent };
   };
   const P = parties(ctx).map(({ leader, names }) => { const mem = names.map(n => member(n, leader)), gate = gateOf(leader, mem); mem.forEach(m => { delete m._rec; delete m._classId; });
-    return { leader, enrolled: cfg.everyone !== false || (cfg.parties || []).some(x => String(x).toLowerCase() === String(leader).toLowerCase()), members: mem, gate }; });
+    return { leader, side: sideOfParty(cfg, leader), enrolled: cfg.everyone !== false || (cfg.parties || []).some(x => String(x).toLowerCase() === String(leader).toLowerCase()), members: mem, gate }; });
   return { file: path.basename(cfgFile(ctx)), exists: !!R.exists, rev: R.rev, broken: R.broken || null,
-    cfg: { everyone: cfg.everyone !== false, parties: Array.isArray(cfg.parties) ? cfg.parties : [], chars: Array.isArray(cfg.chars) ? cfg.chars : [], contributeStones: cfg.contributeStones === undefined ? true : !!cfg.contributeStones },
+    cfg: { seals: sealShares(cfg), sides: cfg.sides && typeof cfg.sides === 'object' && !Array.isArray(cfg.sides) ? cfg.sides : {}, duskProbed: Array.isArray(cfg.duskLinks) && cfg.duskLinks.some(x => String(x || '').trim()), everyone: cfg.everyone !== false, parties: Array.isArray(cfg.parties) ? cfg.parties : [], chars: Array.isArray(cfg.chars) ? cfg.chars : [], contributeStones: cfg.contributeStones === undefined ? true : !!cfg.contributeStones },
     state, cur: Object.assign({}, cur, { nextChange: new Date(cur.nextChange).toISOString() }), parties: P, notSigned: notSignedList(P, cur), log: logTail(path.join(ctx.LOGS, 'dawn.log'), 40) };   // SSIGNUP-2026-12-03
 }
 
@@ -151,6 +177,9 @@ function summary(a, b) {
   const diff = (k, label) => { const A = L(a[k]), B = L(b[k]); B.filter(n => !A.includes(n)).forEach(n => ch.push(`+${label} ${n}`)); A.filter(n => !B.includes(n)).forEach(n => ch.push(`-${label} ${n}`)); };
   diff('parties', 'party'); diff('chars', 'char');
   if (!!a.contributeStones !== !!b.contributeStones) ch.push(`seal stones ${b.contributeStones ? 'on' : 'off'}`);
+  const sh = (x) => JSON.stringify(x && x.seals || null), sd = (x) => JSON.stringify(x && x.sides || {});
+  if (sh(a) !== sh(b)) ch.push('seal shares ' + sh(b));
+  if (sd(a) !== sd(b)) ch.push('party sides ' + sd(b));
   return ch.join('; ').slice(0, 1500) || 'no change';
 }
 function post(ctx, b) {
@@ -190,4 +219,4 @@ async function handle(req, res, url, ctx) {
   try { const r = post(ctx, b) || bad(500, 'no result'); const code = r.code || 200; delete r.code; ctx.json(res, code, r); } catch (e) { ctx.json(res, 500, { error: e.message }); }
   return true;
 }
-module.exports = { handle, info, post, readCfg, cfgFile, ssSanitize, enrolledVia, ssgNow, sideOf, notSignedList };
+module.exports = { sealShares, sideOfParty, handle, info, post, readCfg, cfgFile, ssSanitize, enrolledVia, ssgNow, sideOf, notSignedList };

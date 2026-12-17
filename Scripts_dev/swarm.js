@@ -424,6 +424,7 @@ const CONFIG = {
     },
     keepAdena: [[40, 2000000], [76, 2500000], [999, 3000000]],   // [below level, keep]: lvl <40 2M, 40-75 2.5M, 76+ 3M
     collectMin: 50000,
+    leaderMinFunds: 500000,                      // LEADERFUND-2026-12-16: a leader with less than this gets supply money from the members even below their keep
     settleMs: 10000,
     loginWaitMs: 420000,                         // after a (re)start: wait up to 7 min for every teammate to log in + join before any trip
     avoidLanding: /Ruins of Despair/i,
@@ -849,6 +850,7 @@ if (SWARM_CFG) {
       if (a.academyMage) (CONFIG.academyMage = CONFIG.academyMage || {})[a.character] = true;   // ACADEMY-2026-10-20: accounts[].academy = invited into the clan ACADEMY (pledge type -1), not the main clan
       const party = String(a.party || a.character);
       if (party !== CONFIG.leader) CONFIG.teams[a.character] = party; else delete CONFIG.teams[a.character];
+      if (a.membership) (CONFIG.membership = CONFIG.membership || {})[a.character] = String(a.membership);   // OOPMEMBER-2026-12-16: party | oop | buffer
       // accounts[].classPlan: a SUGGESTION for the dashboard Classes page only (CLASS PLANS 2026-10-10) — never read here
     });
     // ALTS-2026-10-25 (Mr.P: "lookup on chars that are on the same account ... log each, and map its wh" + owner: "check their inventory, see it
@@ -2645,7 +2647,7 @@ function hillWalk(m) {
     HILLC.id = id; HILLC.at = now(); HILLC.v = v; return v; } catch (e) { return false; }
 }
 /** a refused action through a wall: counted, told at most once a minute */
-function wallRefused(what, c) { SEE.refused++; if (now() - SEE.saidAt > 60000) { SEE.saidAt = now(); note(`wall: not ${what} ${c && c.Name ? c.Name : 'that'} — a wall is between us (${SEE.refused} refused so far)`); } }
+function wallRefused(what, c) { try { raidWallTick(); } catch (e) { } SEE.refused++; if (now() - SEE.saidAt > 60000) { SEE.saidAt = now(); note(`wall: not ${what} ${c && c.Name ? c.Name : 'that'} — a wall is between us (${SEE.refused} refused so far)`); } }
 // ROOMTARGET-2026-11-01 (tester Vykaax, Catacomb of the Forbidden Path, chosen room "Lesser Ancient Shaman room", "in the room ✓": the party
 // "is still trying to fight through the wall even though they are already in the correct polygon"): a target behind a wall went to wallApproach,
 // a STRAIGHT move toward it - fine round a corner in the open, but in a room it walks into the wall toward the room below. While hunting a room /
@@ -3342,7 +3344,10 @@ async function bbsApplySchemeInner(scheme, button) {
   bbRecord(true);
   const schemePage = await bbsClick(buffsPage, scheme);
   if (!schemePage) throw new Error(`scheme '${scheme}' did not arrive`);
-  await bbsClick(schemePage, button, true);     // svaret (ny side) er ligegyldigt (an action: never clicked twice)
+  const buffAns = await bbsClick(schemePage, button, true);     // an action: never clicked twice
+  // BOARDCAP-2026-12-16 (WORKPLAN P7.12, LuckyStrikz academy: 11k failed 'Buff Me' clicks in 5 h, server #701 "not enough required items"): a
+  // refusal for lack of adena / items is no board failure to repeat every 6 s - it is told to the caller (e.noItems), which backs off for hours
+  { const sy = DLG.last && DLG.last.sys; if (!buffAns && sy && boardNoItemsKey(sy.key)) { const e = new Error(`the board refuses the buff: ${sy.why} (nothing to pay it with)`); e.noItems = true; throw e; } }
   await sleep(800);
 }
 
@@ -3371,6 +3376,7 @@ async function buffSelf(reason, quiet, schemeOverride) {
     return true;
   } catch (e) {
     log(`Buff failed (${reason}): ${e.message}`);
+    state.buffNoItems = !!(e && e.noItems);   // BOARDCAP-2026-12-16
     state.buffFailInCombat = !!(e && e.inCombat) || bfInCombat();   // BUFFFIX-2026-10-21: the caller tells a fight refusal from a board failure
     if (!quiet) SayToParty(`[${Me.Name}] buff failed: ${e.message}`);
     return false;
@@ -3506,7 +3512,22 @@ function bfHoldPullsOn() {
   return BFHOLD.v;
 }
 /** BUFFFIX-2026-10-21: in town (or a turn that was only refused for a fight) the 5/10/20/40/60 min back-off must not hold the rebuff back */
-function buffBackoffReset(why) { if (!state.buffFails && !state.buffBackoffUntil) return; state.buffFails = 0; state.buffBackoffUntil = 0; state.buffRequestedAt = 0; note(`buff back-off cleared (${why})`); }
+function buffBackoffReset(why) { if (!state.buffFails && !state.buffBackoffUntil) return; state.buffFails = 0; state.buffBackoffUntil = 0; state.buffRequestedAt = 0; state.buffLastReset = now(); note(`buff back-off cleared (${why})`); }
+// BOARDCAP-2026-12-16 (WORKPLAN P7.12, requirement academy.md ACADIDLE; LuckyStrikz academy: 11k failed 'Buff Me' clicks in 5 h): the board refused
+// every click with "not enough required items" (#701, no adena for the buff price); the failed turn backed off 5 min, but BUFFFIX cleared that
+// back-off at once in town -> a full home + Buffs + scheme + Buff Me round every 6 s. Now: (1) a no-items refusal stops the turn's retries and backs
+// off 30 min doubling up to 4 h (a rich visit does not clear it sooner than 1 h); (2) the town clear works at most once per 10 min for any other failure.
+// BOARDCAP-PURE-BEGIN (no host calls: docs/plan/tools/test_academy_idle.js runs this block in node)
+/** a refusal key (dlgRefusal) that means "I cannot pay": more clicks cannot help */
+function boardNoItemsKey(k) { return k === 'items' || k === 'adena'; }
+/** the back-off after the nth failed turn in a row (noItems: nothing to pay with) */
+function boardBackoffMs(fails, noItems, baseMs) {
+  const f = Math.max(1, Math.round(Number(fails) || 1)), b = Math.max(60000, Number(baseMs) || 300000);
+  return noItems ? Math.min(4 * 3600000, 1800000 * Math.pow(2, Math.min(f, 10) - 1)) : Math.min(3600000, b * Math.pow(2, Math.min(f, 20) - 1));
+}
+/** may the town visit clear the back-off now? lastResetAt = when it was cleared last (0 = never) */
+function boardResetOk(lastResetAt, nowMs, noItems) { return !Number(lastResetAt) || Number(nowMs) - Number(lastResetAt) >= (noItems ? 3600000 : 600000); }
+// BOARDCAP-PURE-END
 
 // BUFFLATE-2026-12-10 (WORKPLAN P1.4; Grigory 2026-12-04 19:13: "rebuff FAILED after 3 attempts" in a loop, buffers 5-10 min late): with the party's
 // own buffers as the buff source (no board / store / station), buffSelf has nothing to click and returns false at once - every turn stopped the
@@ -3547,6 +3568,7 @@ async function runBuffTurn() {
       ok = await buffSelf(`turn, attempt ${tries + 1}${fights ? ` (after ${fights} fight${fights > 1 ? 's' : ''})` : ''}`, true);
       if (ok) break;
       if (state.buffFailInCombat || bfHitMe(4000)) { inCombatFail = true; continue; }   // hit during the click: fight, then the same attempt again (not counted)
+      if (state.buffNoItems) break;   // BOARDCAP-2026-12-16: nothing to pay with - clicking again cannot help
       tries++;
       await sleep(1000);
     }
@@ -3556,7 +3578,7 @@ async function runBuffTurn() {
     state.buffTurn = false; state.buffTurnFight = 0;
   }
   if (ok) {
-    state.diedSinceBuff = false; state.buffFails = 0;
+    state.diedSinceBuff = false; state.buffFails = 0; state.buffNoItems = false; state.buffNoItemsFails = 0;   // BOARDCAP
     state.buffNeedSince = 0;
     note(`fully rebuffed: ${longBuffCount()} buffs, ${fmtTime(buffSecondsLeft())} left`);
   } else if (inCombatFail && !Me.IsDead) {
@@ -3564,7 +3586,8 @@ async function runBuffTurn() {
     note(`rebuff not done: still in combat — retrying in ${Math.round((b.inCombatRetryMs || 60000) / 1000)} s`, true);
   } else {
     state.buffFails = (state.buffFails || 0) + 1;   // BUFFBACKOFF-2026-10-14: the board keeps refusing here -> 5/10/20/40/60 min
-    const buffBo = Math.min(3600000, b.backoffMs * Math.pow(2, state.buffFails - 1));
+    state.buffNoItemsFails = state.buffNoItems ? (state.buffNoItemsFails || 0) + 1 : 0;   // BOARDCAP-2026-12-16
+    const buffBo = boardBackoffMs(state.buffNoItems ? state.buffNoItemsFails : state.buffFails, state.buffNoItems, b.backoffMs);
     state.buffBackoffUntil = now() + buffBo;  // prøv ikke igen og igen
     note(`rebuff FAILED after ${b.attempts} attempts (${state.buffFails} in a row) — retrying in ${fmtTime(buffBo / 1000)}`, true);
   }
@@ -3601,7 +3624,7 @@ setInterval(() => {
   if (handsOffMe()) return;                                          // HANDSOFF-2026-10-26: no rebuff turns / board buffs by Hive
   if (!rebuffTurnNow()) { state.buffNeedSince = 0; return; }         // BUFFLATE-2026-12-10: the party's own buffers keep the buffs up (no turn, no FAILED loop)
   if (state.buffTurn || state.buffing || !needsBuff()) { if (!needsBuff()) state.buffNeedSince = 0; return; }
-  if (now() < state.buffBackoffUntil && state.buffFails && !bfInCombat() && (() => { try { return !!currentTownKey(); } catch (e) { return false; } })()) buffBackoffReset('in town, out of combat');   // BUFFFIX-2026-10-21: the supply / town visit now rebuffs (before: the back-off held it up to 60 min)
+  if (now() < state.buffBackoffUntil && state.buffFails && !bfInCombat() && boardResetOk(state.buffLastReset, now(), state.buffNoItems) && (() => { try { return !!currentTownKey(); } catch (e) { return false; } })()) buffBackoffReset('in town, out of combat');   // BOARDCAP-2026-12-16: at most once per 10 min (1 h when nothing to pay with)   // BUFFFIX-2026-10-21: the supply / town visit now rebuffs (before: the back-off held it up to 60 min)
   if (now() < state.buffBackoffUntil) return;   // sidste forsøg fejlede: vent
 
   if (!state.buffNeedSince) {
@@ -3891,7 +3914,429 @@ const teamOf = (name) => {
   return String(name);
 };
 // MATEMSG (2026-10-14): a leader only acts on messages from ITS OWN team (App.emit reaches every party: party Char1's route re-walk kept 3 other leaders waiting at their route end)
-const mateMsg = (e) => { const n = e && e.source && e.source.characterName; if (!n) return false; if (n === Me.Name) return true; try { if (teamNames().includes(n)) return true; } catch (er) { } return !!(CONFIG.teams && CONFIG.teams[n]) && teamOf(n) === teamOf(Me.Name); };
+const mateMsg = (e) => { const n = e && e.source && e.source.characterName; if (!n) return false; if (n === Me.Name) return true; try { if (teamNames().includes(n)) return true; } catch (er) { } return !!((CONFIG.teams && CONFIG.teams[n]) || oopMember(n)) && teamOf(n) === teamOf(Me.Name); };   // OOPMEMBER: my out-of-party teammates too
+// OOPMEMBER-2026-12-16 (owner: "If you have an inspector and a healer, that is the healer out of party, I want an option where these two are in the
+// same party but not in the party in-game, so they can still be controlled by the inspector ... if we only want to invite a blade dancer for dances,
+// songs from a sword singer, buffs from Prophecy of Fire, that should be possible: a party where buffers are outside the party to power level fast").
+// swarm.config.json accounts[].membership: "party" (missing) | "oop" (out of party: never invited; heals and buffs by direct target) | "buffer"
+// (buffer only: invited only for its short buff window, BUFFWINDOW). The SwarmHive party (teamOf) is unchanged: the leader still controls them.
+// teamNames() stays the IN-GAME party (waits, roll calls); teamNamesAll() adds the fresh out-of-party / buffer teammates (protect, heals).
+// OOPMEMBER-PURE-BEGIN (no host calls: docs/plan/tools/test_oop_membership.js runs this block in node)
+var OOPM = { freshMs: 8000, healAt: 70, healRange: 900, resRange: 900, protectDist: 1500, follow: 700 };
+function memberTypeNorm(v) { const s = String(v || '').trim().toLowerCase(); return s === 'oop' || s === 'out' ? 'oop' : s === 'buffer' ? 'buffer' : s === 'puller' ? 'puller' : 'party'; }   // PULLER-2026-12-16: a puller is out of the in-game party like 'oop' (never invited), and pulls monsters to the party's spot
+/** may the leader invite a member of this type? (a buffer only while its buff window is open) */
+function oopInviteOk(type, winOpen) { const t = memberTypeNorm(type); return t === 'party' || (t === 'buffer' && !!winOpen); }
+/** the member's own side: o = { type, inParty, winOpen, stationVisit } -> true = leave the in-game party now */
+function oopLeaveDecide(o) {
+  const x = o || {}, t = memberTypeNorm(x.type);
+  if (t === 'party' || !x.inParty || x.stationVisit) return false;
+  return !(t === 'buffer' && x.winOpen);
+}
+/** o = { me, inGame: [my in-game teammates], mates: [{ name, type, at }] (my roster team), now } -> in-game + the fresh out-of-party / buffer ones */
+function teamAllPick(o) {
+  const x = o || {}, out = [];
+  (x.inGame || []).forEach(n => { if (n && n !== x.me && !out.includes(n)) out.push(n); });
+  (x.mates || []).forEach(m => { if (!m || !m.name || m.name === x.me || out.includes(m.name) || memberTypeNorm(m.type) === 'party') return; if (Number(x.now) - Number(m.at || 0) <= OOPM.freshMs) out.push(m.name); });
+  return out;
+}
+/** PROTECTHEALER: o = { cfg: party_auto parties.<leader>.protect, team: [{ name, healer }] (me included), me } -> { on, names, dist }
+ *  on: missing = ON when the party has a healer; who: 'healers' (default) | 'all' | [names]; dist 300-3000 (default 1500) */
+function protectResolve(o) {
+  const x = o || {}, c = x.cfg && typeof x.cfg === 'object' ? x.cfg : {}, T = (x.team || []).filter(m => m && m.name);
+  const heal = T.filter(m => m.healer).map(m => m.name);
+  const on = typeof c.on === 'boolean' ? c.on : heal.length > 0;
+  const names = (c.who === 'all' ? T.map(m => m.name) : Array.isArray(c.who) ? c.who.map(String).filter(n => T.some(m => m.name === n)) : heal).filter(n => n !== x.me);
+  const d = Number(c.dist);
+  return { on: on && names.length > 0, names, dist: d >= 300 && d <= 3000 ? d : OOPM.protectDist };
+}
+/** OOP heals: o = { me, myType, mates: [{ name, type, objId, hp, mp, x, y, dead, at, role, healAt }], pos: { x, y }, now, healAt }
+ *  -> heal targets (single target by objId). I am out of the party: every fresh teammate; I am in it: only its out-of-party teammates. */
+function oopHealPick(o) {
+  const x = o || {}, mine = memberTypeNorm(x.myType), out = [], p = x.pos || { x: 0, y: 0 };
+  (x.mates || []).forEach(m => {
+    if (!m || !m.name || m.name === x.me || m.dead || !Number(m.objId)) return;
+    if (mine === 'party' && memberTypeNorm(m.type) === 'party') return;
+    if (!(Number(x.now) - Number(m.at || 0) <= OOPM.freshMs)) return;
+    const d = Math.hypot(Number(m.x) - Number(p.x), Number(m.y) - Number(p.y)); if (!(d <= OOPM.healRange)) return;
+    const at = Number(m.healAt) > 0 ? Number(m.healAt) : Number(x.healAt) > 0 ? Number(x.healAt) : OOPM.healAt, hp = Number(m.hp);
+    out.push({ name: m.name, objId: Number(m.objId), hp: isFinite(hp) ? (hp >= at ? 100 : hp) : 100, mp: Number(m.mp) || 0, deb: [], role: m.role || '', x: Number(m.x), y: Number(m.y), oop: true });
+  });
+  return out;
+}
+/** OOP res: the nearest dead fresh teammate within resRange that the in-game rules cannot reach (same split as oopHealPick) -> mate | null */
+function oopResPick(o) {
+  const x = o || {}, mine = memberTypeNorm(x.myType), p = x.pos || { x: 0, y: 0 };
+  const c = (x.mates || []).filter(m => m && m.name && m.name !== x.me && m.dead && Number(m.objId) && !(mine === 'party' && memberTypeNorm(m.type) === 'party') && Number(x.now) - Number(m.at || 0) <= OOPM.freshMs)
+    .map(m => Object.assign({ d: Math.hypot(Number(m.x) - Number(p.x), Number(m.y) - Number(p.y)) }, m)).filter(m => m.d <= OOPM.resRange).sort((a, b) => a.d - b.d);
+  return c[0] || null;
+}
+// BUFFWINDOW-2026-12-16 (owner decision 3, Hive swarm.oopwindow): out of combat, no raid near, the leader invites the buffer; it buffs the party and
+// leaves after at most 45 s, then rests 5 min. A broken window (no join in 30 s, a fight, a raid) = rest 1 min, 5 min after 3 in a row. A buffer
+// still in the party 30 s after its window is kicked.
+var BUFWIN = { askMs: 30000, stayMs: 45000, restMs: 300000, failRestMs: 60000, failRest3Ms: 300000, kickMs: 30000 };
+/** leader side, one buffer: s = { phase: '' | 'ask' | 'in' | 'over', at, rest, fails }, x = { now, fight, raid, fresh, inParty, need, done }
+ *  -> { act: '' | 'invite' | 'end' | 'kick', s, why } */
+function bufWinDecide(s0, x0) {
+  const x = x0 || {}, t = Number(x.now) || 0, s = Object.assign({ phase: '', at: 0, rest: 0, fails: 0 }, s0 || {});
+  const over = (why, broke) => {
+    if (broke) { s.fails++; s.rest = t + (s.fails >= 3 ? BUFWIN.failRest3Ms : BUFWIN.failRestMs); if (s.fails >= 3) s.fails = 0; }
+    else { s.fails = 0; s.rest = t + BUFWIN.restMs; }
+    s.phase = 'over'; s.at = t; return { act: 'end', s, why: broke ? `buff window broken: ${why}` : why };
+  };
+  if (s.phase === 'ask') {
+    if (x.fight || x.raid) return over(x.raid ? 'a raid boss is near' : 'a fight started', true);
+    if (x.inParty) { s.phase = 'in'; s.at = t; return { act: '', s, why: 'it joined - buffing' }; }
+    if (t - s.at > BUFWIN.askMs) return over('it did not join within 30 s', true);
+    return { act: '', s, why: 'waiting for it to join' };
+  }
+  if (s.phase === 'in') {
+    if (x.fight || x.raid) return over(x.raid ? 'a raid boss is near' : 'a fight started', true);
+    if (!x.inParty) return over('it left the party early', true);
+    if (x.done) return over('buffed - it leaves the party');
+    if (t - s.at > BUFWIN.stayMs) return over('45 s are up - it leaves the party');
+    return { act: '', s, why: 'buffing' };
+  }
+  if (s.phase === 'over') {
+    if (!x.inParty) { s.phase = ''; return { act: '', s, why: 'resting' }; }
+    if (t - s.at > BUFWIN.kickMs) { s.at = t; return { act: 'kick', s, why: 'still in the party 30 s after its window' }; }
+    return { act: '', s, why: 'leaving the party' };
+  }
+  if (x.inParty) { s.phase = 'over'; s.at = t; return { act: 'end', s, why: 'in the party outside its buff window' }; }
+  if (t < s.rest) return { act: '', s, why: 'resting' };
+  if (!x.fresh) return { act: '', s, why: 'not online / not near' };
+  if (x.fight || x.raid) return { act: '', s, why: x.raid ? 'a raid boss is near' : 'in a fight' };
+  if (!x.need) return { act: '', s, why: 'no buff missing' };
+  s.phase = 'ask'; s.at = t; return { act: 'invite', s, why: 'out of combat, no raid near - buff window' };
+}
+/** OOPFOLLOW (Hive oop.rs follow_distance): the distance an out-of-party member follows its leader at (party_auto.json chars.<n>.oop.follow; 100-2000, default 700) */
+function oopFollowDist(v) { const n = Number(v); return isFinite(n) && n >= 100 ? Math.min(2000, Math.round(n)) : OOPM.follow; }
+/** HEALERNEAR / GATHER (Hive oop.rs far_oop_healer / oop_far): the out-of-party HEALERS the leader waits for before a fight / trip: o = { me, mates: [{ name, type, at, healer }], now }
+ *  -> names. Only a fresh report counts: an offline or silent one never holds the hunt (Hive: "An offline one never holds the hunt") */
+function oopHealerWaitNames(o) {
+  const x = o || {}, out = [];
+  (x.mates || []).forEach(m => { if (!m || !m.name || m.name === x.me || out.includes(m.name) || memberTypeNorm(m.type) !== 'oop' || !m.healer) return; if (Number(x.now) - Number(m.at || 0) <= OOPM.freshMs) out.push(m.name); });
+  return out;
+}
+// OOPMEMBER-PURE-END
+function memberType(n) { try { return memberTypeNorm(CONFIG.membership && CONFIG.membership[n || Me.Name]); } catch (e) { return 'party'; } }
+function oopMember(n) { return memberType(n) !== 'party'; }
+const BUFW = { open: {}, st: {}, need: {}, done: {}, said: {}, last: {}, fails: {}, busy: false, tAt: 0, running: false };      // open: buffer -> window end (ms); st: leader's bufWinDecide state per buffer
+function bufWinOpen(n) { return now() < (Number(BUFW.open[n || Me.Name]) || 0); }
+/** OOPMEMBER: the leader / L2Swarm must not invite n now (out of party, or a buffer outside its window) */
+function oopNoInvite(n) { return !oopInviteOk(memberType(n), bufWinOpen(n)); }
+// PULLER-PURE-BEGIN  PULLER-2026-12-16 (owner YES to Grigory + Vykaax #swarmhive 12-14 20:19-20:40: "AoE farming with a high-level warlord OUTSIDE the party who only pulls",
+// WORKPLAN P7 #22, team.md R17): swarm.config.json accounts[].membership = "puller" (default OFF: nobody is one unless the owner sets it on the party card ->
+// Members). The puller stays out of the in-game party (like R14), and instead of hunting it runs out from the leader's spot, tags up to 3 monsters
+// that are not fighting us, runs straight back to the leader and stands there until the party has them. The party kills what hits the puller first
+// (PROTECTHEALER counts a puller as protected). Never in a raid / instance / town; never a raid monster (ignoredMob); HP < 25 % = back at once.
+var PULLER = { seekR: 2500, innerR: 600, maxCamp: 8, maxTags: 3, hpMin: 50, hpHome: 25, standMaxMs: 6000, everyMs: 2500, leaderFreshMs: 15000, clusterR: 500 };
+function pullerCfgNorm(c) {
+  const x = c || {}, n = (v, lo, hi, d) => { const q = Number(v); return isFinite(q) && q >= lo && q <= hi ? Math.round(q) : d; };
+  return { seekR: n(x.seekR, 800, 4000, PULLER.seekR), maxCamp: n(x.maxCamp, 2, 30, PULLER.maxCamp) };
+}
+/** o = { dead, hp (%), campFresh, camp: {x, y}, me: {x, y}, campMobs (monsters fighting at the camp now), mobs: [{ id, x, y, ignored, onUs }], cfg } -> { act: 'idle' | 'home' | 'wait' | 'pull', ids: [objIds], why } */
+function pullerPlan(o) {
+  const x = o || {}, cfg = pullerCfgNorm(x.cfg);
+  if (x.dead) return { act: 'idle', ids: [], why: 'dead' };
+  if (!x.campFresh || !x.camp) return { act: 'idle', ids: [], why: 'the leader is not in view (no fresh position)' };
+  if (Number(x.hp) < PULLER.hpHome) return { act: 'home', ids: [], why: 'HP ' + Math.round(Number(x.hp)) + ' % - back to the party at once' };
+  if (Number(x.hp) < PULLER.hpMin) return { act: 'wait', ids: [], why: 'HP ' + Math.round(Number(x.hp)) + ' % - resting at the party before the next pull' };
+  if (Number(x.campMobs) >= cfg.maxCamp) return { act: 'wait', ids: [], why: Math.round(Number(x.campMobs)) + ' monsters at the party already (limit ' + cfg.maxCamp + ')' };
+  const dC = (m) => Math.hypot(Number(m.x) - x.camp.x, Number(m.y) - x.camp.y);
+  const c = (x.mobs || []).filter(m => m && !m.ignored && !m.onUs && dC(m) >= PULLER.innerR && dC(m) <= cfg.seekR).sort((a, b) => dC(a) - dC(b));
+  if (!c.length) return { act: 'wait', ids: [], why: 'no monster to pull between ' + PULLER.innerR + ' and ' + cfg.seekR + ' from the party' };
+  const first = c[0], ids = c.filter(m => Math.hypot(Number(m.x) - Number(first.x), Number(m.y) - Number(first.y)) <= PULLER.clusterR).slice(0, PULLER.maxTags).map(m => m.id);
+  return { act: 'pull', ids, why: ids.length + ' monster(s) ' + Math.round(dC(first)) + ' from the party' };
+}
+/** PULLWAIT-2026-12-16 (owner: the puller "should wait for rest/buff"): o = { leader: { sit, bt }, members: [{ name, sit, bt, healer, hp, mp, dead }] (the party, never the puller),
+ *  rule: { on, hpBelow, mpBelow } (the party's rest rule), buffRound (the leader's buff round runs now: state.protect), ownBuffs (my buffs are missing / about to run out: needsBuff()) -> { hold, why } */
+function pullerHold(o) {
+  const x = o || {}, L = x.leader || {}, rule = x.rule || {}, M = (x.members || []).filter(m => m && !m.dead);
+  if (L.sit) return { hold: true, why: 'the leader is resting (sitting)' };
+  const sh = M.find(m => m.healer && m.sit); if (sh) return { hold: true, why: sh.name + ' (healer) is resting (sitting)' };
+  if (rule.on) { const lo = M.concat(L.name ? [Object.assign({ name: L.name }, L)] : []).find(m => (m.sit || m.hp !== undefined) && (Number(m.hp) < Number(rule.hpBelow) || Number(m.mp) < Number(rule.mpBelow))); if (lo) return { hold: true, why: lo.name + ' is under the rest limits (HP ' + Math.round(Number(lo.hp)) + ' %, MP ' + Math.round(Number(lo.mp)) + ' %)' }; }
+  if (x.buffRound || L.bt) return { hold: true, why: 'the party is being buffed (buff round running)' };
+  const bm = M.find(m => m.bt); if (bm) return { hold: true, why: bm.name + ' is on a buff round / buff-station trip' };
+  if (x.ownBuffs) return { hold: true, why: 'my own buffs are missing or about to run out' };
+  return { hold: false, why: '' };
+}
+// PULLER-PURE-END
+const PULLRUN = { busy: false, runs: 0, said: 0, last: '', holding: '' };
+/** PULLWAIT: the party's view for pullerHold (livePos of the leader + the party members, fresh ones only) */
+function pullerHoldNow() {
+  const fresh = (p) => p && now() - num(p.at) < PULLER.leaderFreshMs, lead = String(CONFIG.leader || ''), lp = livePos[lead];
+  const members = []; Object.keys(livePos).forEach(n => { const p = livePos[n]; if (n === Me.Name || n === lead || !fresh(p) || p.lead !== lead || memberType(n) === 'puller') return; members.push({ name: n, sit: !!p.sit, bt: !!p.bt, healer: !!p.healer, hp: p.hp, mp: p.mp, dead: !!p.IsDead }); });
+  let rule = { on: false }; try { rule = restRule(); } catch (e) { }
+  let own = false; try { own = !!needsBuff(); } catch (e) { }
+  return pullerHold({ leader: fresh(lp) ? { name: lead, sit: !!lp.sit, bt: !!lp.bt, hp: lp.hp, mp: lp.mp } : {}, members, rule, buffRound: !!state.protect, ownBuffs: own });
+}
+function pullerSay(m) { if (m === PULLRUN.last && now() - PULLRUN.said < 60000) return; PULLRUN.last = m; PULLRUN.said = now(); try { note('puller: ' + m); appendShared(`${SWARM_ROOT}\\Logs\\puller.log`, `${new Date().toISOString()} [${Me.Name}] ${m}\r\n`); } catch (e) { } }
+/** the puller's own loop (every 2.5 s): one pull run at a time; never for a non-puller, the leader, in a town / raid / instance / AOE pull, or when the party is not started */
+async function pullerTick() {
+  if (PULLRUN.busy || isLeader() || memberType() !== 'puller') return;
+  if (Me.IsDead || !IsCharacterReady() || AOE.pulling || currentTownKey() || inRaid() || inst.on || state.mode === 'mission') return;
+  if (!runAuto('puller pull')) return;
+  const lp = livePos[CONFIG.leader]; if (!lp || lp.X == null) return;
+  const camp = { x: num(lp.X), y: num(lp.Y), z: num(lp.Z) || num(Me.Z) }, fresh = now() - num(lp.at) < PULLER.leaderFreshMs && !lp.IsDead;
+  const me = meSnap(), mobs = [];
+  let campMobs = 0;
+  try { snapMobs().forEach(m => { if (m.IsDead || Math.abs(num(m.Z) - camp.z) > 400) return; const dc = Math.hypot(num(m.X) - camp.x, num(m.Y) - camp.y);
+    const on = num(m.TargetObjId) || (m.targetCrt ? num(m.targetCrt.objId) : 0);
+    if (dc < 900 && (on || aggroRange(m.Name) > 0) && !ignoredMob(m)) campMobs++;
+    mobs.push({ id: num(m.objId), x: num(m.X), y: num(m.Y), ignored: !!ignoredMob(m), onUs: !!on }); }); } catch (e) { }
+  const plan = pullerPlan({ dead: !!Me.IsDead, hp: num(Me.HpPercent), campFresh: fresh, camp, me: { x: num(me.X), y: num(me.Y) }, campMobs, mobs, cfg: oopCfg() });
+  if (plan.act === 'idle') return;
+  if (plan.act === 'wait' || plan.act === 'home') { pullerSay(plan.why); if (plan.act === 'home' && Math.hypot(num(Me.X) - camp.x, num(Me.Y) - camp.y) > 400) { PULLRUN.busy = true; try { await pullStraight(camp.x, camp.y, camp.z); } catch (e) { } PULLRUN.busy = false; } return; }
+  // PULLWAIT-2026-12-16 (owner: the puller "should wait for rest/buff"): no pull while the party rests / is buffed / my own buffs are missing; one line when it holds, one when it resumes
+  { let h = { hold: false }; try { h = pullerHoldNow(); } catch (e) { }
+    if (h.hold) { if (PULLRUN.holding !== h.why) { PULLRUN.holding = h.why; PULLRUN.last = ''; pullerSay('holding the pull: ' + h.why); } return; }
+    if (PULLRUN.holding) { PULLRUN.holding = ''; PULLRUN.last = ''; pullerSay('resumes pulling: the party is rested and buffed'); } }
+  PULLRUN.busy = true; PULLRUN.runs++;
+  const gen = control.gen;
+  try {
+    pullerSay('pull ' + PULLRUN.runs + ': ' + plan.why);
+    stopCombatG('puller'); followHold(60000); try { if (Options.FollowAtk) Options.FollowAtk = false; } catch (e) { }
+    state.fleeUntil = now() + 25000;                                     // no self-defence / help on the way: keep running
+    const first = mobById(plan.ids[0]);
+    if (first && !first.IsDead) {
+      // out to the monsters (a straight server leg; the room graph when inside a dungeon), tag them, then straight back
+      const gx = num(first.X), gy = num(first.Y), gz = num(first.Z) || camp.z, d = Math.hypot(gx - num(Me.X), gy - num(Me.Y)), k = d > 350 ? (d - 300) / d : 0;
+      await pullStraight(num(Me.X) + (gx - num(Me.X)) * k, num(Me.Y) + (gy - num(Me.Y)) * k, gz);
+      for (const id of plan.ids) { if (Me.IsDead || interrupted(gen) || num(Me.HpPercent) < PULLER.hpHome) break; const m = mobById(id); if (!m || m.IsDead || ignoredMob(m)) continue;
+        try { Send.Action(num(m.objId)); await sleep(150); Send.Attack(num(m.objId)); await sleep(350); } catch (e) { } }
+    }
+    if (!(await pullStraight(camp.x, camp.y, camp.z))) await walkDirect(camp.x, camp.y, camp.z, 200, 30000, null, true);
+    state.fleeUntil = 0;
+    // at the party: stand until the party has them (max 6 s, the party kills what hits me first)
+    const t0 = now();
+    while (now() - t0 < PULLER.standMaxMs && !Me.IsDead && !interrupted(gen)) {
+      const onMe = snapMobs().filter(m => !m.IsDead && num(m.TargetObjId) === num(Me.objId) && Math.hypot(num(m.X) - num(Me.X), num(m.Y) - num(Me.Y)) < 600);
+      if (now() - t0 > 1500 && !onMe.length) break;
+      await sleep(400);
+    }
+  } catch (e) { logError('puller', e); }
+  finally { state.fleeUntil = 0; PULLRUN.busy = false; state.followHoldUntil = 0; try { Options.FollowName = CONFIG.leader; Options.ActiveFollow = followOk(!memberRoute.id); } catch (e) { } }
+}
+setInterval(() => { try { pullerTick().catch(e => logError('puller', e)); } catch (e) { } }, PULLER.everyMs);
+/** my party's per-character out-of-party settings (party_auto.json chars.<name>.oop = { follow, healAt, buffs: [names], window }) */
+function oopCfg(n) { try { const c = (pautoData().chars || {})[n || Me.Name]; return (c && c.oop && typeof c.oop === 'object') ? c.oop : {}; } catch (e) { return {}; } }
+/** the roster teammates with their membership and fresh reports (livePos) */
+function oopMates() {
+  const mine = teamOf(Me.Name), out = [];
+  try { Object.keys(CONFIG.roster).forEach(n => { if (n === Me.Name || teamOf(n) !== mine) return; const lp = livePos[n] || {}; out.push({ name: n, type: memberType(n), at: num(lp.at), objId: num(lp.objId) || num(mateObjId(n)) || 0, hp: lp.hp, mp: lp.mp, x: num(lp.X), y: num(lp.Y), z: num(lp.Z), dead: !!lp.IsDead, role: lp.role || CONFIG.roster[n] || '', healer: !!lp.healer, healAt: num(oopCfg(n).healAt) || 0 }); }); } catch (e) { }
+  return out;
+}
+/** teamNames() + my fresh out-of-party / buffer teammates (they are not in the in-game party) */
+function teamNamesAll() { let ig = []; try { ig = teamNames(); } catch (e) { ig = []; } try { return teamAllPick({ me: Me.Name, inGame: ig, mates: oopMates(), now: now() }); } catch (e) { return ig; } }
+/** OOPFOLLOW / HEALERNEAR (leader only): my out-of-party healers with a fresh report - the leader waits for them like for a party member (teamSpread -> gatherTeam, checkpoints, the hunt gather) */
+function oopWaitNames() { try { if (!CONFIG.membership || !isLeader() || oopMember(Me.Name)) return []; return oopHealerWaitNames({ me: Me.Name, mates: oopMates(), now: now() }); } catch (e) { return []; } }
+/** OOPFOLLOW (Hive oop.rs): an out-of-party member (not a buffer: it only visits) follows its leader at ITS OWN distance (party_auto.json chars.<name>.oop.follow, default 700):
+ *  L2Swarm's follow distance is set to it, so it keeps that far behind instead of the XML's close follow */
+function oopFollowTick() {
+  if (!CONFIG.membership || isLeader() || memberType(Me.Name) !== 'oop') return;
+  const want = oopFollowDist(oopCfg(Me.Name).follow);
+  if (Number(Options.FollowDistance) === want) return;
+  Options.FollowDistance = want;
+  note(`out of party: following ${CONFIG.leader} at ${want} (Members sheet)`);
+}
+/** teamNames(): an out-of-party / buffer-only teammate is never one of the in-game party (teamNamesAll() adds it where it counts) */
+function oopDropNames(names) { try { if (CONFIG.membership) { const keep = names.filter(n => !oopMember(n)); if (keep.length !== names.length) { names.length = 0; keep.forEach(n => names.push(n)); } } } catch (e) { } }
+/** healTargets(): out-of-party teammates (or, when I am out of the party, my whole team) by direct target, HP from their own swarm.pos reports */
+function oopHealAdd(out) { try { if (!CONFIG.membership) return; oopHealPick({ me: Me.Name, myType: memberType(), mates: oopMates(), pos: { x: num(Me.X), y: num(Me.Y) }, now: now(), healAt: num(oopCfg().healAt) || 0 }).forEach(t => { if (!out.some(o => o.name === t.name)) out.push(t); }); } catch (e) { } }
+// OOPMEMBER-2026-12-16 (host, every 5 s): (1) L2Swarm's own auto-invite never pulls an out-of-party teammate in: the leader unticks it in
+// NamesSendPartyList and drops it from NamesRegroupList / NamesFollowList, the out-of-party member unticks its team in NamesAcceptPartyList;
+// (2) an out-of-party member (a buffer outside its window) sitting in an in-game party leaves it (never during a buff-station visit)
+const OOPT = { leftAt: 0, listSaid: '', resAt: 0 };
+function oopListsTick() {
+  const mine = teamOf(Me.Name), drop = isLeader() ? Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === mine && oopNoInvite(n)) : [];
+  const meOut = !isLeader() && oopNoInvite(Me.Name), acc = meOut ? Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === mine) : [];
+  if (!drop.length && !acc.length) return 0;
+  let changed = 0;
+  const untick = (k, names) => { try { const L = Options[k]; const c = num(L && L.Count); for (let i = 0; i < c; i++) { const e = L[i]; try { if (e && names.includes(String(e.Name)) && e.IsSelected !== false) { e.IsSelected = false; changed++; } } catch (er) { } } } catch (e) { } };
+  if (drop.length) {
+    untick('NamesSendPartyList', drop);
+    ['NamesRegroupList', 'NamesFollowList'].forEach(k => { try { const L = Options[k]; if (L && typeof L.Remove === 'function') drop.forEach(x => { try { for (let i = 0; i < 5; i++) { if (L.Remove(x) !== true) break; changed++; } } catch (er) { } }); } catch (e) { } });
+  }
+  if (acc.length) untick('NamesAcceptPartyList', acc);
+  const said = drop.concat(acc).join(',');
+  if (changed && said !== OOPT.listSaid) { OOPT.listSaid = said; note(`out of party: L2Swarm's own party lists no longer invite / accept ${drop.length ? drop.join(', ') : 'my team'}`); }
+  return changed;
+}
+// ROSTERINVITE-2026-12-16 (owner: "Inspector1 should NOT be in Tank1's group. He should be solo hunting with a healer running behind him"): the roster
+// rule. Tank1's L2Swarm auto-invite (NamesSendPartyList, original Team 2 setup "invite all 8") and the L2Toggle quick accept pulled Inspector1 (own party
+// "Inspector1" in swarm.config.json) into Tank1's in-game party again after every /leave. (1) A leader's L2Swarm lists (send / regroup / follow) may only
+// name characters whose swarm.config.json party is that leader: foreign roster names are unticked / removed. (2) A member unticks every foreign roster
+// name in NamesAcceptPartyList and, sitting in an in-game party that holds a roster character of another party, leaves it with a log line.
+// ROSTERINVITE-PURE-BEGIN (no host calls: docs/plan/tools/test_rosterinvite.js runs this block in node)
+/** o = { me, roster: [names], teamOf(name) } -> the roster characters that are NOT of my party (never me, never a name outside the roster) */
+function rosterForeign(o) {
+  const x = o || {}, out = [], mine = x.teamOf(x.me);
+  (x.roster || []).forEach(n => { if (n && n !== x.me && !out.includes(n) && x.teamOf(n) !== mine) out.push(n); });
+  return out;
+}
+/** o = { me, party: [in-game party names without me], roster, teamOf, station, benched } -> { leave: true, names: [foreign roster members in my party] } or {} */
+function rosterJoinDecide(o) {
+  const x = o || {};
+  if (x.station || x.benched) return {};
+  const f = rosterForeign(x), names = (x.party || []).filter(n => f.includes(n));
+  return names.length ? { leave: true, names } : {};
+}
+// ROSTERINVITE-PURE-END
+const RINV = { at: 0, leftAt: 0, said: '' };
+function rosterListsTick() {
+  const foreign = rosterForeign({ me: Me.Name, roster: Object.keys(CONFIG.roster || {}), teamOf });
+  if (!foreign.length) return 0;
+  let changed = 0;
+  const untick = (k) => { try { const L = Options[k]; const c = num(L && L.Count); for (let i = 0; i < c; i++) { const e = L[i]; try { if (e && foreign.includes(String(e.Name)) && e.IsSelected !== false) { e.IsSelected = false; changed++; } } catch (er) { } } } catch (e) { } };
+  untick('NamesSendPartyList'); untick('NamesAcceptPartyList');
+  if (isLeader()) ['NamesRegroupList', 'NamesFollowList'].forEach(k => { try { const L = Options[k]; if (L && typeof L.Remove === 'function') foreign.forEach(x => { try { for (let i = 0; i < 5; i++) { if (L.Remove(x) !== true) break; changed++; } } catch (er) { } }); } catch (e) { } });
+  if (changed && RINV.said !== 'l') { RINV.said = 'l'; note(`roster: L2Swarm's own party lists no longer invite / accept characters of other parties (${foreign.slice(0, 6).join(', ')}${foreign.length > 6 ? ', ...' : ''})`, true); }
+  return changed;
+}
+function rosterLeaveTick() {
+  if (Me.IsDead || handsOffMe() || now() - RINV.leftAt < 15000) return;
+  const party = []; try { PartyList.forEach(p => { const n = String(p.Name); if (n && n !== Me.Name) party.push(n); }); } catch (e) { }
+  if (!party.length) return;
+  const station = (() => { try { return Object.keys(SOH.waits || {}).length > 0; } catch (e) { return false; } })();
+  const d = rosterJoinDecide({ me: Me.Name, party, roster: Object.keys(CONFIG.roster || {}), teamOf, station, benched: benched() });
+  if (!d.leave) return;
+  if (isLeader()) { RINV.leftAt = now(); d.names.forEach(n => { note(`roster: ${n} belongs to another party (swarm.config.json) - taking him out of my party`, true); try { Send.RequestOustPartyMember(n); } catch (e) { logError('roster oust', e); } }); return; }
+  RINV.leftAt = now();
+  note(`roster: ${d.names.join(', ')} belong to another party (swarm.config.json party ${teamOf(d.names[0])}, mine is ${teamOf(Me.Name)}) - refusing that party, leaving it`, true);
+  try { Send.RequestWithDrawalParty(); } catch (e) { logError('roster leave', e); }
+}
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || !CONFIG.roster) return;
+    if (now() - RINV.at > 20000) { RINV.at = now(); try { rosterListsTick(); } catch (e) { logError('roster lists', e); } }
+    rosterLeaveTick();
+  } catch (e) { }
+}, 5000);
+function oopLeaveTick() {
+  if (isLeader() || Me.IsDead || handsOffMe()) return;
+  const t = memberType(); if (t === 'party') return;
+  let inP = false; try { PartyList.forEach(p => { if (String(p.Name) !== String(Me.Name)) inP = true; }); } catch (e) { }
+  const station = (() => { try { return Object.keys(SOH.waits || {}).length > 0; } catch (e) { return false; } })();
+  if (!oopLeaveDecide({ type: t, inParty: inP, winOpen: bufWinOpen(), stationVisit: station }) || now() - OOPT.leftAt < 15000) return;
+  OOPT.leftAt = now();
+  note(`party: I am ${t === 'buffer' ? 'buffer only (outside my buff window)' : 'out of party'} - leaving the in-game party`, true);
+  try { Send.RequestWithDrawalParty(); } catch (e) { logError('oop leave', e); }
+}
+/** a healer resurrects a dead out-of-party teammate (or, out of the party myself, any dead teammate) within 900 */
+function oopResTick() {
+  if (!isHealerRole() || Me.IsDead || resBusy || now() - OOPT.resAt < 20000) return;
+  const b = oopResPick({ me: Me.Name, myType: memberType(), mates: oopMates(), pos: { x: num(Me.X), y: num(Me.Y) }, now: now() }); if (!b) return;
+  OOPT.resAt = now();
+  const g = resGather(), mine = g.alive.filter(c => c.name === Me.Name).map(c => Object.assign({}, c, { busy: false }));
+  const body = { name: b.name, objId: num(b.objId), x: b.x, y: b.y, z: b.z, healer: !!b.healer, tank: false, claimedBy: '' };
+  const dd = resDecide({ dead: [body], alive: mine, rules: resRules(), raid: false, raidHpOk: true, kama: false, manual: { dead: body.name, by: Me.Name, how: '' } });
+  if (dd.jobs[0]) { note(`out of party: resurrecting ${b.name}`, true); resRun(dd.jobs[0], body, true).catch(e => logError('oop res', e)); }
+}
+// BUFFWINDOW-2026-12-16 + OOPBUFF: buffs for out-of-party teammates. Single-target buffs by direct target (no window); party songs / dances / chants
+// only inside a buff window (the buffer joins for at most 45 s). party_auto.json chars.<buffer>.oop.buffs = the names it casts (empty = all it knows).
+function bufWinCfgSkills(kind) {
+  const cls = rkMyBuffSkills(), want = ((oopCfg().buffs) || []).map(s => String(s).toLowerCase());
+  return ((cls && cls[kind]) || []).filter(s => !want.length || want.includes(String(s.name).toLowerCase())).map(s => { const k = rkLive(s.id); return Object.assign({}, s, { ready: !!(k && k.IsReady), mp: k ? num(k.MP) : s.mp }); });
+}
+function bufWinBcfg() { try { const S0 = bpSettings(buffPlansFile()) || {}; const c = { songDanceMax: S0.songDanceMax, buffMax: S0.buffMax, groups: buffGroups(), groupRule: S0.buffGroupRule }; Object.keys(c).forEach(k => { if (c[k] === undefined || c[k] === null) delete c[k]; }); return c; } catch (e) { return undefined; } }
+/** my teammates as buff members from their own reports (out of the party: the in-game list cannot see them) */
+function oopBuffMembers(onlyOop) {
+  let tree = null; try { tree = classTree(); } catch (e) { tree = null; }
+  return oopMates().filter(m => now() - m.at < OOPM.freshMs && !m.dead && m.objId && (!onlyOop || m.type !== 'party')).map(m => { const lp = livePos[m.name] || {};
+    return { name: m.name, me: false, objId: m.objId, dist: Math.hypot(m.x - num(Me.X), m.y - num(Me.Y)), dead: false, known: !!lp.ab, caster: rkMemberCaster(m.role, lp.cls, tree), tank: false, leader: m.name === CONFIG.leader, buffs: rkBuffsFromReport(lp.ab), noBuff: rkRemoveOf(m.name) }; })
+    .filter(m => m.dist <= OOPM.healRange);
+}
+/** single-target buffs on out-of-party teammates (I am out of the party: on my whole team), heal first, 30 % MP kept, never in a fight */
+function oopBuffTick() {
+  if (BUFW.busy || now() - BUFW.tAt < 2500 || resBusy || Me.IsDead || bufWinOpen() || now() - lastAttackerOnMe.at < 6000 || num(Me.MpPercent) < 30) return;
+  const meOut = memberType() !== 'party';
+  if (!meOut && !(CONFIG.membership && Object.keys(CONFIG.membership).some(n => memberTypeNorm(CONFIG.membership[n]) !== 'party' && n !== Me.Name && teamOf(n) === teamOf(Me.Name)))) return;
+  if (!meOut && !rkUpkeepMode()) return;                               // in the party: only a buffer that keeps buffs up anyway (role / approved plan)
+  if (isHealerRole() && healTargets().some(t => !t.me && num(t.hp) < 100 && t.oop)) return;   // heal first
+  const target = bufWinCfgSkills('target'); if (!target.length) return;
+  const members = oopBuffMembers(!meOut); if (!members.length) return;
+  const pick = rkBufferPick({ skills: { party: [], target }, members, now: now(), last: BUFW.last, fails: BUFW.fails, mp: num(Me.MP), have: itemCount, cfg: bufWinBcfg() });
+  if (!pick || !pick.skill || !pick.target || !num(pick.target.objId)) return;
+  BUFW.busy = true; BUFW.tAt = now(); BUFW.last[pick.key] = now();
+  rkCastBuff(pick.skill, { objId: num(pick.target.objId), me: false, name: pick.target.name }).then(() => note(`out of party: ${pick.skill.name} on ${pick.target.name} (${pick.why})`))
+    .catch(e => logError('oop buff', e)).finally(() => { BUFW.busy = false; });
+}
+/** the buffer, inside its window: party songs / dances / buffs on myself (the whole in-game party gets them); leaves when nothing is left or at 45 s */
+async function bufWinRun(leader) {
+  if (BUFW.running) return; BUFW.running = true; const t0 = now(); let idle = 0, cast = 0;
+  try {
+    while (bufWinOpen() && now() - t0 < BUFWIN.askMs + BUFWIN.stayMs && !Me.IsDead) {
+      await sleep(1000);
+      if (!soInParty(leader)) { if (now() - t0 > BUFWIN.askMs) break; continue; }
+      const party = bufWinCfgSkills('party'); if (!party.length) break;
+      const pick = rkBufferPick({ skills: { party, target: [] }, members: rkMembers(), now: now(), last: BUFW.last, fails: BUFW.fails, mp: num(Me.MP), have: itemCount, cfg: bufWinBcfg() });
+      if (!pick || !pick.skill) { if (++idle >= 3) break; continue; }
+      idle = 0; BUFW.last[pick.key] = now(); await rkCastBuff(pick.skill, { me: true, objId: num(Me.objId) }); cast++;
+    }
+  } catch (e) { logError('buff window', e); }
+  finally { BUFW.running = false; }
+  if (soInParty(leader)) { try { App.emit('swarm.oopwin.done', { from: Me.Name, to: leader, cast }); } catch (e) { } note(`buff window: ${cast} buff(s) cast - leaving ${leader}'s party`, true); await sleep(600); try { Send.RequestWithDrawalParty(); } catch (e) { } }
+  BUFW.open[Me.Name] = 0;
+}
+App.on('swarm.oopwindow', (e) => {
+  try {
+    const d = e.data || {}; if (d.to !== Me.Name || teamOf(d.from) !== teamOf(Me.Name) || memberType() !== 'buffer') return;
+    if (!d.open) { BUFW.open[Me.Name] = 0; return; }                    // oopLeaveTick takes me out
+    BUFW.open[Me.Name] = Math.min(now() + BUFWIN.askMs + BUFWIN.stayMs, num(d.until) || now() + BUFWIN.askMs + BUFWIN.stayMs);
+    note(`buff window: ${d.from} invites me to buff the party (at most ${Math.round(BUFWIN.stayMs / 1000)} s)`, true);
+    let n = 0; const iv = setInterval(() => { try { if (!soInParty(String(d.from))) Send.RequestAnswerJoinParty(1); } catch (x) { } if (++n >= 12 || !bufWinOpen()) SCHED.clear(iv); }, 1000);
+    bufWinRun(String(d.from)).catch(er => logError('buff window run', er));
+  } catch (er) { logError('buff window (buffer)', er); }
+});
+App.on('swarm.oopwin.need', (e) => { try { const n = e.source.characterName, d = e.data || {}; if (n && isLeader() && teamOf(n) === teamOf(Me.Name)) BUFW.need[n] = { need: !!d.need, at: now() }; } catch (er) { } });
+App.on('swarm.oopwin.done', (e) => { try { const d = e.data || {}; if (d.to === Me.Name && d.from) BUFW.done[d.from] = { at: now() }; } catch (er) { } });
+/** the buffer outside its window tells its leader whether one of its party buffs is missing on him (no report from him = yes; the rest decides) */
+function bufWinNeedTick() {
+  if (memberType() !== 'buffer' || isLeader() || bufWinOpen()) return;
+  const party = bufWinCfgSkills('party'); let need = true;
+  const lp = livePos[CONFIG.leader];
+  if (party.length && lp && lp.ab) { try { const lm = { name: CONFIG.leader, me: true, dist: 0, dead: false, known: true, caster: false, tank: false, leader: true, buffs: rkBuffsFromReport(lp.ab) };
+    need = !!rkBufferPick({ skills: { party: party.map(s => Object.assign({}, s, { ready: true })), target: [] }, members: [lm], now: now(), last: {}, fails: {}, cfg: bufWinBcfg() }); } catch (e) { need = true; } }
+  else if (!party.length) need = false;
+  try { App.emit('swarm.oopwin.need', { need, to: CONFIG.leader }); } catch (e) { }
+}
+/** the leader: one buff window per buffer-only teammate at a time (BUFWIN timings) */
+function bufWinLeaderTick() {
+  if (!isLeader() || Me.IsDead || handsOffMe()) return;
+  const mine = teamOf(Me.Name), bufs = Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === mine && memberType(n) === 'buffer' && !benched(n));
+  if (!bufs.length) return;
+  const inP = new Set(); try { PartyList.forEach(p => inP.add(String(p.Name))); } catch (e) { }
+  let fight = now() - lastAttackerOnMe.at < 6000; try { fight = fight || teamNames().some(n => { const lp = livePos[n]; return lp && now() - lp.at < 8000 && (lp.fight || lp.hit); }); } catch (e) { }
+  let raid = false; try { raid = inRaid() || raidNearNow(num(Me.X), num(Me.Y), 3000); } catch (e) { }
+  let open = bufs.find(b => BUFW.st[b] && (BUFW.st[b].phase === 'ask' || BUFW.st[b].phase === 'in'));   // one window at a time
+  bufs.forEach(b => {
+    if (oopCfg(b).window === false) return;                            // the owner switched its window off: single-target buffs only
+    const lp = livePos[b], fresh = !!(lp && now() - lp.at < OOPM.freshMs && !lp.IsDead && Math.hypot(num(lp.X) - num(Me.X), num(lp.Y) - num(Me.Y)) < OOPM.protectDist);
+    const nd = BUFW.need[b], need = !nd || now() - nd.at > 30000 ? true : nd.need;
+    const s0 = BUFW.st[b] || {}, dn = BUFW.done[b], done = !!(dn && dn.at >= (s0.at || 0));
+    const r = bufWinDecide(s0, { now: now(), fight, raid, fresh: fresh && (!open || open === b), inParty: inP.has(b), need, done });
+    BUFW.st[b] = r.s;
+    if (r.act === 'invite') {
+      open = b; BUFW.open[b] = now() + BUFWIN.askMs + BUFWIN.stayMs; inviteAt[b] = now();
+      note(`buff window: inviting ${b} (${r.why})`, true);
+      App.emit('swarm.oopwindow', { from: Me.Name, to: b, open: true, until: BUFW.open[b] });
+      setTimeout(() => { try { Send.RequestJoinParty(b); } catch (e) { logError('buff window invite', e); } }, 1500);
+    } else if (r.act === 'end') { BUFW.open[b] = 0; note(`buff window: ${b} - ${r.why}`, true); App.emit('swarm.oopwindow', { from: Me.Name, to: b, open: false, why: r.why }); }
+    else if (r.act === 'kick') { BUFW.open[b] = 0; note(`buff window: ${b} ${r.why} - taking it out of the party`, true); try { Send.RequestOustPartyMember(b); } catch (e) { logError('buff window kick', e); } }
+  });
+}
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || !CONFIG.membership) return;
+    if (now() - (OOPT.listAt || 0) > 20000) { OOPT.listAt = now(); try { oopListsTick(); } catch (e) { } }   // L2Swarm's lists: host reads, every 20 s like pmoveTick
+    try { oopFollowTick(); } catch (e) { logError('oop follow tick', e); }   // OOPFOLLOW-2026-12-16
+    try { oopLeaveTick(); } catch (e) { logError('oop leave tick', e); }
+    try { bufWinLeaderTick(); } catch (e) { logError('buff window leader', e); }
+    try { oopResTick(); } catch (e) { logError('oop res tick', e); }
+    try { oopBuffTick(); } catch (e) { logError('oop buff tick', e); }
+    if (now() - (OOPT.needAt || 0) > 10000) { OOPT.needAt = now(); try { bufWinNeedTick(); } catch (e) { } }
+  } catch (e) { }
+}, 2500);
 
 App.on('swarm.buff.need', (event) => {
   if (!isLeader() || teamOf(event.data.name) !== Me.Name) return;   // kun mit eget hold
@@ -4251,7 +4696,7 @@ function partyMembersAlive() {
 // 5) Recharge casters low on MP  6) Mana Potion for myself (boss fight: below 70 %, else below 45 %).
 // ---------------------------------------------------------------------------
 const HEAL = {
-  dyingBelow: 50, hurtBelow: 90, groupBelow: 80, groupCount: 3, range: 1100, spamBelow: 80,   // spamBelow: raids + dungeons (user 2026-10-05)   // user 2026-10-04: everyone healed all the time (no aggro control at low level)
+  dyingBelow: 50, hurtBelow: 90, groupBelow: 80, groupCount: 3, range: 1100, spamBelow: 90,   // spamBelow: raids + dungeons (user 2026-10-05)   // user 2026-10-04: everyone healed all the time (no aggro control at low level)
   drainEmergencyBelow: 18,        // a Destroyer draining for Frenzy (drain stops at 24 %) is only healed below this
   emergency: ['Greater Battle Heal', 'Battle Heal', 'Greater Heal', 'Heal'],
   normal: ['Greater Heal', 'Heal', 'Battle Heal'],
@@ -4279,7 +4724,7 @@ const RH_LEVELS = ['normal', 'heavy', 'extreme'];
 // stagger: ms a second healer waits before deciding (so it sees the first one's claim) · idleMs: pause when nobody needs a heal
 // keepTarget: no re-select (180 ms) when the target is already selected
 const RH_PRESETS = {
-  normal: { spamBelow: 80, tankBelow: 60, groupCount: 3, potionBelow: 0, stagger: 350, idleMs: 250, keepTarget: false },
+  normal: { spamBelow: 90, tankBelow: 75, groupCount: 3, potionBelow: 0, stagger: 350, idleMs: 250, keepTarget: false },
   heavy: { spamBelow: 90, tankBelow: 80, groupCount: 2, potionBelow: 90, stagger: 150, idleMs: 120, keepTarget: true },
   extreme: { spamBelow: 97, tankBelow: 95, groupCount: 2, potionBelow: 95, stagger: 0, idleMs: 60, keepTarget: true },
 };
@@ -4403,7 +4848,13 @@ function oreHave(item, need) {
   if (r.has && !r.firstMiss && ORE_SAID._outAt) ORE_SAID._outAt = 0;            // ore again: the dashboard warning ends at once
   return r.has;
 }
-function oreOut(skill, item) { ORE_SAID._outAt = now(); ORE_SAID._skill = skill; if (now() - (ORE_SAID[skill] || 0) < 30 * 60000) return; ORE_SAID[skill] = now(); const m = `[heal] ${Me.Name}: out of ${item === 3031 ? 'Spirit Ore' : 'item ' + item} — ${skill} is skipped, using my other heals (the next supply run buys more)`; note(m, true); try { SayToParty(m.slice(0, 250)); } catch (e) { } }
+// ORENOTLOW-PURE-BEGIN  ORENOTLOW-2026-12-16 (LuckyStrikz #31: "next supply run buys more" while the party's supply runs are OFF)
+function oreOutText(who, skill, item, supplyOn) {
+  return `[heal] ${who}: out of ${item === 3031 ? 'Spirit Ore' : 'item ' + item} — ${skill} is skipped, using my other heals ` +
+    (supplyOn ? '(the next supply run buys more)' : '(supply runs are OFF for this party, so nothing buys more by itself - buy it, or switch Supplies on in the party settings)');
+}
+// ORENOTLOW-PURE-END
+function oreOut(skill, item) { ORE_SAID._outAt = now(); ORE_SAID._skill = skill; if (now() - (ORE_SAID[skill] || 0) < 30 * 60000) return; ORE_SAID[skill] = now(); let supOn = false; try { supOn = pautoOn('supplyWatch'); } catch (e) { } const m = oreOutText(Me.Name, skill, item, supOn); note(m, true); try { SayToParty(m.slice(0, 250)); } catch (e) { } }
 /** my heal / recharge skills right now (cached 200 ms: healTick asks several times per tick) */
 function hsKnownNow() {
   if (HSH.kn && now() - HSH.knAt < 200) return HSH.kn;
@@ -4587,6 +5038,7 @@ function healTargets() {
     out.push({ name: m.Name, objId: m.objId || mateObjId(m.Name), hp: hpNow, mp: lp.mp !== undefined ? lp.mp : num(m.MpPercent), deb: lp.deb || [], role: lp.role || '', x: m.X, y: m.Y, frenzy: !!lp.frenzy, draining: drainingNow(m.Name) });
   });
   if (DLV.on) return [];                                               // DELEVEL (2026-10-12): I am dying on purpose, I heal nobody
+  oopHealAdd(out);                                                     // OOPMEMBER-2026-12-16: out-of-party heal targets
   { const pt = plHealTarget(); if (pt && !out.some(t => t.name === pt.name)) return out.filter(t => t.me || (Math.hypot(t.x - Me.X, t.y - Me.Y) < HEAL.range)).concat([pt]); }   // POWERLEVEL-2026-11-03: the leveler (another party) by direct target
   // WALLSIGHT-2026-10-24: a teammate behind a wall is not healed through it (the follow brings us together)
   return out.filter(t => (t.me || (Math.hypot(t.x - Me.X, t.y - Me.Y) < HEAL.range && canSee({ x: t.x, y: t.y, z: (livePos[t.name] && livePos[t.name].Z !== undefined) ? livePos[t.name].Z : Me.Z }))) && !(livePos[t.name] && livePos[t.name].dlv && now() - livePos[t.name].at < 10000) && !(typeof aoeSkipHeal === 'function' && !t.me && aoeSkipHeal(t)));   // AOETEAM-2026-10-30: never after a puller out on his route
@@ -4689,6 +5141,17 @@ async function castOnMate(t, k) {
     Send.RequestMagicSkillUse(num(k.Id));
     await sleep(Math.max(num(k.HitTime), 400) + 150);
   }
+  // HEALPRIO (b) 2026-12-16: 2 heals in a row on a raid member that raised nothing = they do not land (wall / range / sight): walk to a spot with sight, the other healer takes over
+  try {
+    if (inRaid() && !t.me && t.hp < RFLOOR.healAt) {
+      const pm = partyMember(t.name), after = pm ? num(pm.HpPercent) : NaN;
+      if (isFinite(after) && healNoLand(RFLOORST.noLand, t.name, num(t.hp), after)) {
+        RFLOORST.noLand[t.name].n = 0; RFLOORST.reach[t.name] = now();
+        note(`raid heal: ${k.Name} on ${t.name} (${Math.round(num(t.hp))} %) did not land twice - moving for sight / range, the other healer takes him`, true);
+        try { App.emit('swarm.healfail', { by: Me.Name, target: t.name }); } catch (e) { }
+      }
+    }
+  } catch (e) { }
 }
 async function healTick() {
   if (!hiveHealsOn()) return;                                           // HIVESW-2026-10-15: the healer brain is idle (the player's L2Swarm Auto Skills heal)
@@ -4716,18 +5179,19 @@ async function healTick() {
     // TANK FIRST (user 2026-10-06, Shadar wipe: the healers spent their casts on Cure Poison while the tank fell 55 % -> 0): below 60 % the
     // tank gets every heal (both healers, no claims), before anyone else and before any cure; with no single heal ready, a group heal
     const tank = team.find(t => t.name === (raidCtl.tank || CONFIG.leader) && !t.me) || team.find(t => t.me && isLeader());
-    if (tank && (RH ? rhTankFirst(RH, tank.hp, team.filter(t => t !== tank).map(t => t.hp)) : tank.hp < 60)) {   // RAIDHEAL: the boss's tank line (60 = normal)
-      const k = hsOr('emergency', tank, HEAL.emergency.concat(HEAL.normalFast));
+    if (tank && (RH ? rhTankFirst(RH, tank.hp, team.filter(t => t !== tank).map(t => t.hp)) : tank.hp < RFLOOR.tankBelow)) {   // RAIDHEAL: the boss's tank line (HEALPRIO 2026-12-16: 75 = normal)
+      const bigK = tank.hp < 50 ? (readySkill(tankBigHeals(tank.hp)) ? hsOr('emergency', tank, tankBigHeals(tank.hp)) : null) : null;   // HEALPRIO (d): a tank under 50 % gets the class's biggest heal when it is ready
+      const k = bigK || hsOr('emergency', tank, HEAL.emergency.concat(HEAL.normalFast));
       if (k) { await castOnMate(tank, k); return; }
-      const g = !team.some(t => lowWanted(t) && t.hp >= HEAL.drainEmergencyBelow) || tank.hp < 35 ? hsOr('group', null, HEAL.group, hsTeamOpts(team)) : null; if (g) { await castOnMate(team[0], g); return; }   // not over a drain unless the tank is near death
+      const g = !tank.oop && (!team.some(t => lowWanted(t) && t.hp >= HEAL.drainEmergencyBelow) || tank.hp < 35) ? hsOr('group', null, HEAL.group, hsTeamOpts(team)) : null; if (g) { await castOnMate(team[0], g); return; }   // not over a drain unless the tank is near death
       await sleep(120); return;                                         // wait for a heal to come off cooldown — no cures now
     }
     const spamLine = RH ? RH.spamBelow : HEAL.spamBelow, groupNeed = RH ? RH.groupCount : HEAL.groupCount;   // RAIDHEAL
-    const low = team.filter(t => t.hp < spamLine && !(lowWanted(t) && t.hp >= HEAL.drainEmergencyBelow)).sort((a, b) => a.hp - b.hp);
+    const low = team.filter(t => t.hp < spamLine && !(lowWanted(t) && t.hp >= HEAL.drainEmergencyBelow)).sort((a, b) => (a.hp - (a.name === (raidCtl.tank || CONFIG.leader) ? RFLOOR.tankWeight : 0)) - (b.hp - (b.name === (raidCtl.tank || CONFIG.leader) ? RFLOOR.tankWeight : 0)));   // HEALPRIO: lowest first, the tank weighs 20 lower
     // a group heal also lands on a Destroyer draining for Frenzy (user 2026-10-11: "they try to reduce life but the healers keep healing them"):
     // no group heal while one drains (above its emergency floor) — the single heals below cover the others
     const drainHold = team.some(t => lowWanted(t) && t.hp >= HEAL.drainEmergencyBelow);
-    if (low.length >= groupNeed && !drainHold) { const k = hsOr('group', null, HEAL.group, hsTeamOpts(team)); if (k) { await castOnMate(team[0], k); return; } }
+    if (low.filter(x => !x.oop).length >= groupNeed && !drainHold) { const k = hsOr('group', null, HEAL.group, hsTeamOpts(team)); if (k) { await castOnMate(team[0], k); return; } }
     const t = low.find(x => x.hp < 50 || !claimedByOther(x.name, 100)) || low[0];
     if (t) { const k = hsOr('emergency', t, HEAL.emergency.concat(HEAL.normalFast)); if (k) { await castOnMate(t, k); return; } }
   }
@@ -4736,12 +5200,12 @@ async function healTick() {
   // GROUPFIRST-2026-10-22 (owner: "Why does Tank1 team keep dying? The Bishop literally have infinity MP what healings are it using?" - Bishop1 cast
   // Greater Battle Heal 94x and Greater Group Heal 1x in a 9-man ToI fight: someone was always below the emergency line, so the group heal never came):
   // when the group-heal count is hurt, the group heal goes first whenever it is ready; single heals fill its cooldown; someone below 25 % first
-  { const hurtN = team.filter(t => !lowWanted(t) && t.hp < SC.group.below).length, crit = team.some(t => !lowWanted(t) && t.hp < 25);
+  { const hurtN = team.filter(t => !t.oop && !lowWanted(t) && t.hp < SC.group.below).length, crit = team.some(t => !lowWanted(t) && t.hp < 25);
     if (!team.some(lowWanted) && hurtN >= SC.group.count && !crit) { const k = hsOr('group', null, HEAL.group, hsTeamOpts(team)); if (k) { await castOnMate(team[0], k); return; } } }
   const dying = hsOrder(team.filter(t => t.hp < (lowWanted(t) ? HEAL.drainEmergencyBelow : SC.emergency.below) && !claimedByOther(t.name, t.hp)), SC.priority, hsPri)[0];
   if (dying) { const k = hsOr('emergency', dying, HEAL.emergency); if (k) { await castOnMate(dying, k); return; } }
   // 2) many hurt: group heal
-  if (!team.some(lowWanted) && team.filter(t => t.hp < SC.group.below).length >= SC.group.count) { const k = hsOr('group', null, HEAL.group, hsTeamOpts(team)); if (k) { await castOnMate(team[0], k); return; } }
+  if (!team.some(lowWanted) && team.filter(t => !t.oop && t.hp < SC.group.below).length >= SC.group.count) { const k = hsOr('group', null, HEAL.group, hsTeamOpts(team)); if (k) { await castOnMate(team[0], k); return; } }
   // 3) normal heal on the most hurt FIRST when someone is below 70 % (2026-10-04 22:16: Bishop1 tried Cure Poison 12x on a poison it
   //    cannot remove while Tank1 died) — then cures, each target/cure at most every 15 s
   const hurt = hsOrder(team.filter(t => !lowWanted(t) && t.hp < SC.single.below && !claimedByOther(t.name, t.hp)), SC.priority, hsPri)[0];
@@ -5230,8 +5694,11 @@ function crLive(cands, T, dist, worth) {
     // PROVOKE-2026-12-11 (owner YES, Grigory: the Warlord never cast Provoke): a row with when.noPull (Provoke: aggro on EVERY monster within 900)
     // takes this check on the tank too - it only holds a pack that already fights us, never pulls a new one
     // TACTSW-2026-12-12: Provoke only with the party switch on; the AoE rule can be switched off per party; spoil / sweep / AoE stuns are exempt
-    if (s.crOk && w.noPull && !provokeOn(tsw)) s.crOk = false;
-    if (s.crOk && (s.cr.a === 'aoe' || s.cr.a === 'aoe-self') && (!aoeImTank() || w.noPull) && (w.noPull || (aoeSafeOn(tsw) && !aoeAlwaysOk(s.name, s.ab)))) {
+    // PROVOKEIDLE-2026-12-16: with the switch ON, idle monsters near do not block Provoke any more; the skip reason is logged (throttled)
+    if (!s.crOk && w.noPull && provokeOn(tsw)) { try { provokeLog(s, 'the row rule is not met (fewer than ' + num(w.mobsMin) + ' monsters fighting us at the target, or not in a party fight)'); } catch (e) { } }
+    const pvGate = provokeGate({ noPull: !!w.noPull, switchOn: provokeOn(tsw), free: 0 });
+    if (s.crOk && w.noPull && !pvGate.ok) { s.crOk = false; try { provokeLog(s, pvGate.reason); } catch (e) { } }
+    if (s.crOk && (s.cr.a === 'aoe' || s.cr.a === 'aoe-self') && (!aoeImTank() || w.noPull) && !(w.noPull && !pvGate.check) && (w.noPull || (aoeSafeOn(tsw) && !aoeAlwaysOk(s.name, s.ab)))) {
       const cx = s.cr.a === 'aoe-self' ? Me.X : T.X, cy = s.cr.a === 'aoe-self' ? Me.Y : T.Y;
       s.crFree = aoeFreeMobs(cx, cy, Math.max(150, num(s.cr.radius)) + 50);
       if (s.crFree > 0) s.crOk = false;
@@ -7279,11 +7746,7 @@ function htmlText(s) {
 
 /** Alle <a ... bypass ...>tekst</a> i en NPC-side (tekst-ID'er oversat). */
 function npcLinks(html) {
-  const out = [];
-  const re = /<a\b[^>]*action="bypass\s+([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html))) out.push({ cmd: cleanBypass(m[1]), text: htmlText(m[2]) });
-  return out;
+  return parseBypassLinks(html, htmlText);   // GKMENU-2026-12-16: every link markup, not only <a action="bypass ..."> in double quotes
 }
 
 /** Alle gatekeepere (L2Teleporter, 104 stk.) fra spawnlisten — til når ingen er inden for synsvidde. */
@@ -7539,6 +8002,47 @@ async function openNpcInner(npc) {
  *  wanted.text: find link hvis tekst matcher (søger også i undermenuer)
  *  wanted.cmd : send præcis denne bypass (lederens klik)
  */
+// GKMENU-PURE-BEGIN (GKMENU-2026-12-16; no host calls: docs/plan/tools/test_gkmenu.js runs this block in node)
+// Testers after L2Swarm 3.14.6 (Grigory 12-15 16:02-16:06, "any zone"): "'Sea of Spores' is not on this gatekeeper's menu - using .town and trying again" in a loop,
+// "no link to 'se'", an EMPTY menu at Clarissa, "Ancient Battleground: gatekeeper link failed: no link". Three rules:
+//  1) the menu parser reads every link markup (double / single quotes, <a>, <button value=...>), and a page with NO readable link is "unreadable menu"
+//     (page saved for diagnosis), never "no link to X" (which sends the character to .town);
+//  2) a missing link leads to ONE .town escape per (town, link) per 30 min, never a loop;
+//  3) a menu text counts as a link only when it is not a quest / Rift / fight button ("I'll do it!").
+function parseBypassLinks(html, textFn) {
+  const tf = typeof textFn === 'function' ? textFn : (s => String(s).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim());
+  const out = [], s = String(html || '');
+  const clean = (b) => String(b || '').replace(/^\s*bypass\s+/i, '').replace(/^-h\s+/i, '').trim();
+  const attr = (tag, name) => { const m = new RegExp('\\b' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')', 'i').exec(tag); return m ? (m[1] !== undefined ? m[1] : m[2]) : null; };
+  const re = /<(a|button)\b([^>]*)>([\s\S]*?)(?:<\/\1>|(?=<(?:a|button)\b)|$)/gi;
+  let m;
+  while ((m = re.exec(s))) {
+    const tag = m[2], act = attr(tag, 'action');
+    if (act === null || !/^\s*bypass\b/i.test(act)) continue;
+    const isBtn = /^button$/i.test(m[1]), v = attr(tag, 'value');
+    let text = isBtn || /\/\s*$/.test(tag) ? tf(v || (/\/\s*$/.test(tag) ? '' : m[3])) : tf(m[3]);
+    if (!text && v) text = tf(v);
+    out.push({ cmd: clean(act), text });
+  }
+  return out;
+}
+/** a menu button that is NOT a teleport (quest / Rift / fight answers): the leader's click on it is never copied as a gatekeeper teleport (P7.2) */
+function gkLinkIsTeleport(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  if (/^["“”']*\s*i['’`]?ll\s+(do|join|enter|try|help|go)\b/i.test(t) || /^["“”']*\s*i want\b/i.test(t)) return false;
+  if (/\b(rift|chamber of delusion|dimensional|quest|challenge|join the fight|i'll do it|ill do it|register|sign up|contribute)\b/i.test(t)) return false;
+  return true;
+}
+/** .town escape for a missing link: once per (town, link) per 30 min. store = plain object. -> { allow, why } */
+function gkMissDecide(store, key, nowMs, coolMs) {
+  const cool = coolMs || 1800000, e = store[key];
+  if (e && nowMs - e.at < cool) { e.n++; return { allow: false, why: `GKMENU: '.town and try again' was already used for this link ${Math.round((nowMs - e.at) / 60000)} min ago - not looping (${e.n} refused)` }; }
+  store[key] = { at: nowMs, n: 0 };
+  return { allow: true, why: '' };
+}
+// GKMENU-PURE-END
+const gkMiss = {};   // GKMENU: 'town|link' -> { at, n }
 /** Menu text without "the"/"town of" and without the price L2Toggle shows ("Kamael Village free", "Dion 3,400 adena"). */
 function gkNorm(s) {
   return String(s || '').toLowerCase().replace(/\bvilage\b/g, 'village')   // the datapack spells it 'Kamael Vilage' (2026-10-07: Dagger1 found no route to Kamael)
@@ -7580,6 +8084,25 @@ function supplyHoldsTeam() {
 }
 /** FAREFUND pure: did the gatekeeper refuse for lack of adena? (gkFail text of gkTeleportInner) */
 function fareRefused(fail) { return /REFUSED: not enough adena/i.test(String(fail || '')); }
+// TOWNCAP-2026-12-16 (WORKPLAN P7.12, requirement academy.md ACADIDLE; LuckyStrikz academy: ".gludin did not move me" 745x, Draviel10 stood frozen at the
+// same spot for 18 h and the regroup / roll call asked again every 2 min): the 4th ".townname did not move me" in a row from the SAME spot (out of a fight)
+// closes the town command for this character for 10 min, doubling to 2 h; a move of 100+ or a success clears it. A blocked call waits 20 s and fails
+// (no server traffic, no tight loop in the callers).
+// TOWNCAP-PURE-BEGIN (no host calls: docs/plan/tools/test_academy_idle.js runs this block in node)
+/** rec = { n, at, x, y, until } | null, a failed town command at (x,y) -> the new record (a different spot / older than 30 min = a new count) */
+function townCapFail(rec, nowMs, x, y) {
+  const r = rec && typeof rec === 'object' ? rec : null;
+  const same = r && (nowMs - Number(r.at) < 30 * 60000 || nowMs - Number(r.until || 0) < 30 * 60000) && Math.hypot(Number(x) - Number(r.x), Number(y) - Number(r.y)) < 100;
+  const n = same ? (Number(r.n) || 0) + 1 : 1;
+  return { n, at: nowMs, x, y, until: n >= 4 ? nowMs + Math.min(2 * 3600000, 600000 * Math.pow(2, Math.min(n - 4, 8))) : 0 };
+}
+/** ms the town command stays closed (0 = open); a record at another spot (moved 100+) is no block */
+function townCapLeft(rec, nowMs, x, y) {
+  if (!rec || !(Number(rec.until) > nowMs)) return 0;
+  return Math.hypot(Number(x) - Number(rec.x), Number(y) - Number(rec.y)) < 100 ? Number(rec.until) - nowMs : 0;
+}
+// TOWNCAP-PURE-END
+var TOWNCAP = { rec: null };
 async function gkTeleport(wanted, why) {
   if (typeof holdTrip === 'function' && holdTrip('gatekeeper teleport')) { gkFail = 'hold / played by hand: no teleport'; return false; }   // HOLD-2026-11-04
   if (/^autolevel/i.test(String(why || '')) && questwalkPending()) { gkFail = 'a more important task (your quest) owns the character'; note(`gatekeeper: NOT teleporting to '${(wanted && (wanted.text || wanted.cmd)) || '?'}' (${why}) — your quest runs first`); return false; }   // QUESTWALK-2026-10-12
@@ -7601,6 +8124,8 @@ async function gkTeleport(wanted, why) {
       // answer, and NO gatekeeper fallback while the command works on this server (a refused .town = combat / flag / karma: the gatekeeper
       // chain left the team behind before). The gatekeeper only when the server lacks the command (2 "Usage" answers) or .town is off.
       const cmdN = TOWN_CMD[tk];
+      { const left = townCapLeft(TOWNCAP.rec, now(), Me.X, Me.Y);   // TOWNCAP-2026-12-16
+        if (left > 0) { gkFail = `.${cmdN} did not move me ${TOWNCAP.rec.n} times from this spot - not asked again for ${Math.ceil(left / 60000)} min (a wall / a frozen character: back-off)`; note(`gatekeeper: ${gkFail} (${why})`, false); intent('teleport', `${wanted.text} (${why})`); intentDone('teleport', false, gkFail); await sleep(20000); return false; } }
       let ok = false;
       for (let i = 0; i < 2 && !ok; i++) {
         lastTownCmd = 0;
@@ -7608,7 +8133,8 @@ async function gkTeleport(wanted, why) {
         if (ok || !(townCmdBad.hits(cmdN) > 0) || townCmdBad.has(cmdN)) break;
         await sleep(3000);
       }
-      if (ok) return true;
+      if (ok) { TOWNCAP.rec = null; return true; }
+      if (!bfInCombat() && !Me.IsDead) TOWNCAP.rec = townCapFail(TOWNCAP.rec, now(), Me.X, Me.Y);   // TOWNCAP-2026-12-16
       if (dfTownRule({ hasCmd: true, bad: townCmdBad.has(cmdN), enabled: !!CONFIG.town.enabled }) === 'town') {
         gkFail = `.${cmdN} did not move me (combat / PvP flag / karma / a more important task?) - ${tk} is reached ONLY with .${cmdN}, never by gatekeeper`;
         note(`gatekeeper: ${gkFail} (${why})`, true);
@@ -7663,7 +8189,9 @@ async function gkTeleport(wanted, why) {
   // a link whose text is the END of the wanted one counts too ('Alligator Island' for 'Entrance to Alligator Islands' at Flauen, Heine — this
   // check blocked Mumu 2026-10-05 although the click itself accepts it)
   const liveTail = (l) => !wanted.exact && l.length >= 8 && l.includes(' ') && wantN.endsWith(l);
-  if (liveL && liveL.length && !liveL.some(l => l.includes(wantN) || liveTail(l))) { gkFail = `no link to '${wanted.text}' at the ${curT} gatekeeper (known live menu) — routing without clicking`; r = false; }
+  // GKMENU-2026-12-16: the recorded menu is only a walking saver - a gatekeeper that is already in reach is asked (the page is the truth; a menu recorded
+  // wrongly after an L2Swarm update must never block the click)
+  if (liveL && liveL.length && !liveL.some(l => l.includes(wantN) || liveTail(l)) && !(function () { try { return !!nearestGatekeeper(); } catch (e) { return false; } })()) { gkFail = `no link to '${wanted.text}' at the ${curT} gatekeeper (known live menu) — routing without clicking`; r = false; }
   else r = await gkTeleportInner(wanted, why);
   // FAREFUND-2026-11-17 (tester LuckyStrikz: "had a party stuck in hunters but was unable to port due to party leader out of adena but the party itself
   // had adena ... the leader can ask for adena from a party member to port with"): refused for adena -> the leader collects from the party (members
@@ -7720,6 +8248,9 @@ async function gkTeleport(wanted, why) {
   if (!r && /^no link/.test(gkFail) && wanted.text && !wanted.noRoute && !wanted.escaped) {
     const menu = ((gkFail.match(/its menu: (.*)$/) || [])[1] || '').split(' | ');
     const back = menu.find(t => /(move|return|go|back) to (the )?(village|town)/i.test(t));
+    // GKMENU-2026-12-16 (Grigory: "loops .town oren, no teleport"): ONE .town / leave-the-menu escape per (town, link) per 30 min, never a loop
+    { const md = gkMissDecide(gkMiss, `${currentTownKey() || 'field'}|${gkNorm(wanted.text)}`, now());
+      if (!md.allow) { gkFail += ' · ' + md.why; intentDone('teleport', false, gkFail); note(`gatekeeper: '${wanted.text}' is not on this gatekeeper's menu - ${md.why}`, true); return false; } }
     intentDone('teleport', false, gkFail + (back ? ` — leaving via '${back}' first` : ' — using .town first'));
     note(`gatekeeper: '${wanted.text}' is not on this gatekeeper's menu — ${back ? `leaving via '${back}'` : 'using .town'} and trying again`, true);
     let moved = false;
@@ -7810,6 +8341,12 @@ async function gkTeleportInner(wanted, why) {
       const fr = await DLG.run({ name: 'gatekeeper', steps: [{ label: `the link to '${gkNorm(wanted.text)}'`, pick: { fn: (L) => L.find(l => matches(l.text)) || L.find(l => tail(l.text)) },
         menu: { fn: (L) => L.find(menuRe) }, expect: ['teleport'], until: ['teleport'], depth: 4, base: g.teleportTimeoutMs, menuBase: g.pageTimeoutMs, reclick: true,
         onPage: (ctx, h) => { recordGkMenu(npc, h); } }] }, { npc, page: html });
+      if (!fr.ok && fr.links && !fr.links.length) {   // GKMENU-2026-12-16: a page without ONE readable link is a parser problem, not "the link is missing" (no .town loop)
+        try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\gk_unreadable_${String(npc.Name).replace(/[^\w]+/g, '_')}.html`, String(lastNpcHtml || html || '')); } catch (e) { }
+        gkFail = `unreadable menu at ${npc.Name}${currentTownKey() ? ' (' + currentTownKey() + ')' : ''}: the page has no link I can read (saved Logs/gk_unreadable_${String(npc.Name).replace(/[^\w]+/g, '_')}.html) - wanted '${gkNorm(wanted.text)}'`;
+        note(`gatekeeper: ${gkFail}`, true);
+        return false;
+      }
       if (!fr.ok && fr.links) {
         gkFail = `no link to '${gkNorm(wanted.text)}' at ${npc.Name}${currentTownKey() ? ' (' + currentTownKey() + ')' : ''} — its menu: ${fr.links.map(l => l.text).join(' | ')}`;
         note(`gatekeeper: ${gkFail}`, true);
@@ -7852,6 +8389,8 @@ function leaderTeleported(x, y, z) {
   if (!g.follow || !l || now() - l.at > g.linkMaxAgeMs || state.escaping) return;
   leaderLastLink = null;
   if (!l.text) { SayToParty(`[gk] could not tell which teleport ${Me.Name} took — use !gk <town>`); return; }
+  // P7.2 GKONLY-2026-12-16 (Grigory 3x: "I'll do it!" / a Rift entry click copied as a gatekeeper teleport -> fails -> .town -> Schuttgart): only GATEKEEPER links are copied
+  if (!gkLinkIsTeleport(l.text)) { try { dungeonLog(`gk follow: NOT copying '${l.text}' (a quest / Rift / fight button, not a gatekeeper teleport)`); } catch (e) { } return; }
   SayToParty(`[gk] ${Me.Name} took the gatekeeper to ${l.text} — everyone follows`);
   App.emit('swarm.gk', { text: l.text, npcObjId: l.npcObjId });
 }
@@ -7911,6 +8450,106 @@ function deadlyLine(a, b, zs) {
   return false;
 }
 // DEADLYZ-PURE-END
+// FOGRAMP-2026-12-16 (safety.md S5 FOGRAMP; owner 2026-12-16 "You should never, ever end up in the pool"; WORKPLAN P0.10): the FoG spiral ramp is OPEN
+// to the pool on its inner side, so ANY straight server move (stuck-follow, wiggle free, attack chase, back-to-the-middle, walkDirect hops) that
+// ends within 48 of the open edge or crosses the bowl drops the character in. Scripts/data/fog_ramp_guard.json (made from the geodata by
+// docs/plan/tools/geoheight/fogramp_gen.js) lists the dry ramp cells and the cells within 48 of an open edge; a straight line is checked sample
+// by sample (every 16 units): a sample over the bowl with no ramp under it (the void) or inside the 48 band = unsafe. The unsafe move is cut short
+// 48 before the first bad sample (or refused when that leaves under 80); a character already in the 48 band may only step out of it.
+// FOGRAMP-PURE-BEGIN (no host calls: docs/plan/tools/test_fogramp.js)
+/** the guard table (JSON from fog_ramp_guard.json) -> { zones: [{ x0, y0, x1, y1, cell, zbin, walk: Set, danger: Set }] } */
+function fogRampPrep(doc) {
+  const K = (zb, cx, cy) => ((zb + 400) * 512 + cx) * 512 + cy;
+  const zones = [];
+  Object.keys((doc && doc.zones) || {}).forEach(nm => {
+    const z = doc.zones[nm], P = { name: nm, x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1, cell: doc.cell || 32, zbin: doc.zbin || 64, walk: new Set(), danger: new Set(), K };
+    (z.walk || []).forEach(r => { for (let y = r[2]; y <= r[3]; y++) P.walk.add(K(r[1], r[0], y)); });
+    (z.danger || []).forEach(r => { for (let y = r[2]; y <= r[3]; y++) P.danger.add(K(r[1], r[0], y)); });
+    zones.push(P);
+  });
+  return { zones };
+}
+/** the state of a point: null = outside every bowl, else { walk: dry ramp under me, danger: within 48 of an open edge } */
+function fogRampAt(tab, x, y, z) {
+  let res = null;   // the padded boxes of the two bowls overlap a little: a point inside both is dry ramp when EITHER table says so
+  for (const P of (tab && tab.zones) || []) {
+    if (x < P.x0 || x > P.x1 || y < P.y0 || y > P.y1) continue;
+    const cx = Math.floor((x - P.x0) / P.cell), cy = Math.floor((y - P.y0) / P.cell), zb = Math.round(z / P.zbin);
+    let walk = false, danger = false;
+    for (let d = -2; d <= 2 && !walk; d++) if (P.walk.has(P.K(zb + d, cx, cy))) walk = true;
+    for (let d = -1; d <= 1 && !danger; d++) if (P.danger.has(P.K(zb + d, cx, cy))) danger = true;
+    res = res ? { walk: res.walk || walk, danger: res.danger || danger, zone: res.zone } : { walk, danger, zone: P.name };
+  }
+  return res;
+}
+/**
+ * the straight move a -> b {x,y,z}: { ok: true } | { ok: false, at: distance to the first bad sample, why: 'void'|'edge', to: {x,y,z}|null (the cut-short end, null = refuse) }
+ * A start that is not on the dry ramp (pool / lava floor: LAVAOUT walks out) or outside every bowl at a safe spot is not judged.
+ */
+function fogRampLine(tab, a, b) {
+  if (!tab || !tab.zones || !tab.zones.length || !a || !b) return { ok: true };
+  const az = Number(a.z), bz = Number(isFinite(Number(b.z)) ? b.z : a.z), L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(L / 16));
+  const s0 = fogRampAt(tab, a.x, a.y, az);
+  if (s0 && !s0.walk) return { ok: true };   // already down in the bowl: the way out is LAVAOUT's, never blocked here
+  const sN = fogRampAt(tab, b.x, b.y, bz), stepOut = !!(s0 && s0.danger) && !(sN && (sN.danger || !sN.walk));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = az + (bz - az) * t, s = fogRampAt(tab, x, y, z);
+    if (!s) continue;
+    const why = !s.walk ? 'void' : (s.danger && !stepOut ? 'edge' : '');
+    if (!why) continue;
+    const at = L * t, cut = at - 48;
+    if (cut >= 80 && !(s0 && s0.danger)) { const k = cut / L; return { ok: false, at, why, to: { x: Math.round(a.x + (b.x - a.x) * k), y: Math.round(a.y + (b.y - a.y) * k), z: Math.round(az + (bz - az) * k) } }; }
+    return { ok: false, at, why, to: null };
+  }
+  return { ok: true };
+}
+// FOGRAMP-PURE-END
+let FOGRAMP = { tab: null, at: 0, stamp: '', missing: false, refused: 0, cut: 0, lastNote: 0 };
+/** in the Forge of the Gods box (a cheap test before the table is touched) */
+function fogRampNear(x, y) { return x >= 168000 && x <= 186000 && y >= -124000 && y <= -104000; }
+function fogRampTable() {
+  const t = now();
+  if (FOGRAMP.tab && t - FOGRAMP.at < 300000) return FOGRAMP.tab;
+  if (FOGRAMP.missing && t - FOGRAMP.at < 300000) return null;
+  FOGRAMP.at = t;
+  try {
+    const f = `${__SCRIPTS__}\\data\\fog_ramp_guard.json`, st = fileStamp(f);
+    if (FOGRAMP.tab && st === FOGRAMP.stamp) return FOGRAMP.tab;
+    FOGRAMP.tab = fogRampPrep(JSON.parse(String(File.ReadAllText(f)).replace(/^\uFEFF/, ''))); FOGRAMP.stamp = st; FOGRAMP.missing = false;
+  } catch (e) { FOGRAMP.missing = true; }
+  return FOGRAMP.tab;
+}
+/** the end of the straight move (x, y, z) from where I stand, made safe: { x, y, z } (maybe cut short) | null = refused. Outside FoG = unchanged. */
+function fogRampGate(x, y, z, from) {
+  try {
+    const a = from || { x: num(Me.X), y: num(Me.Y), z: num(Me.Z) };
+    if (!fogRampNear(a.x, a.y) && !fogRampNear(x, y)) return { x, y, z };
+    const tab = fogRampTable();
+    const b = { x: Number(x), y: Number(y), z: Number(isFinite(Number(z)) ? z : a.z) };
+    const r = tab ? fogRampLine(tab, a, b) : (deadlyLine(a, b) ? { ok: false, at: 0, why: 'lava', to: null } : { ok: true });   // no table = at least never into a deadly zone
+    if (r.ok) return { x, y, z };
+    if (r.to) FOGRAMP.cut++; else FOGRAMP.refused++;
+    if (now() - FOGRAMP.lastNote > 30000) { FOGRAMP.lastNote = now(); try { note(`FOGRAMP: a straight move ${Math.round(a.x)},${Math.round(a.y)} -> ${Math.round(b.x)},${Math.round(b.y)} would ${r.why === 'void' ? 'cross the bowl' : 'end at the open ramp edge'}: ${r.to ? 'cut short to ' + r.to.x + ',' + r.to.y : 'not sent'}`); } catch (e) { } }
+    return r.to ? { x: r.to.x, y: r.to.y, z: r.to.z } : null;
+  } catch (e) { return { x, y, z }; }
+}
+/** wrap Send.MoveBackwardToLocation once, so EVERY straight server move in FoG goes through fogRampGate (stuck-follow, chase, back-to-the-middle ...) */
+function fogRampInstall() {
+  try {
+    if (typeof Send === 'undefined' || !Send || typeof Send.MoveBackwardToLocation !== 'function') return false;
+    const raw = Send.MoveBackwardToLocation;
+    if (raw.__fogramp) return true;
+    const w = function (x, y, z) {
+      const g = fogRampGate(x, y, z);
+      if (!g) return;
+      return raw.call(Send, g.x, g.y, g.z);
+    };
+    w.__fogramp = true;
+    Send.MoveBackwardToLocation = w;
+    return Send.MoveBackwardToLocation === w;
+  } catch (e) { return false; }
+}
+try { fogRampInstall(); } catch (e) { }
 // LAVAOUT-2026-12-12 (safety.md S9; owner FoG test 2026-12-12: Destroyer3's party lay dead in the FoG lava since 2026-11-13, a !resall raised
 // them THERE, nothing took them out: Chanter2 + Spoiler1 burned to death "doing: nothing", Destroyer4 died while walking out, the rest lived only
 // on Scrolls of Escape read by hand). Every path finder keeps OUT of the deadly zones (S5), but a character already IN one had no rule.
@@ -7924,8 +8563,24 @@ const LAVAOUT = {
   healerHpMin: 50,      // ... unless its own HP is below this
   mateNear: 900,        // a teammate this close counts as "next to the healer"
   retryMs: 6000,        // a scroll read that did not take me out is read again after this
-  respawnMs: 3000       // dead in the zone: the village after this (the res dialog never comes)
+  respawnMs: 3000,      // dead in the zone: the village after this (the res dialog never comes)
+  // LAVAWALKOUT-2026-12-16 (owner: "there is a way out of the pool ... you just have to swim out"; geodata 25_14.l2j flood fill 2026-12-16:
+  // both bowls have a spiral ramp on the rim, the pool floor -4616 is walk-connected to the whole FoG top level). Exit waypoints, bowl floor
+  // first, the last ones on dry ramp above the zone band. Used when no scroll is in the bag (.townname is refused while the burn lasts).
+  exits: {
+    '25_14_water1': [[172760, -116200, -4616], [171544, -116104, -4616], [171544, -114856, -4560], [171784, -114584, -4432], [172408, -114584, -4312],
+      [173032, -114584, -4064], [173240, -114584, -4000], [173272, -114792, -3912], [173272, -115000, -3840], [173176, -115384, -3744], [173176, -115800, -3688]],
+    '25_14_water2': [[172728, -112680, -5968], [171544, -112408, -6016], [172104, -111880, -5784], [172776, -111784, -5536], [173448, -111752, -5272],
+      [173928, -112072, -5200], [173832, -112424, -5176], [173736, -112920, -5032]]
+  }
 };
+/** LAVAWALKOUT: the exit waypoints still to walk from p {x,y,z}: from the nearest one (height within 400 preferred) to the end; [] = none known */
+function lavaExitPath(zoneName, p) {
+  const pts = (LAVAOUT.exits || {})[zoneName]; if (!pts || !pts.length || !p) return [];
+  let k = -1, bd = Infinity;
+  pts.forEach((q, i) => { const d = Math.hypot(q[0] - num0(p.x), q[1] - num0(p.y)) + (Math.abs(q[2] - num0(p.z)) > 400 ? 5000 : 0); if (d <= bd) { bd = d; k = i; } });   // <= : the later (higher) of two equal points
+  return pts.slice(Math.max(0, k)).map(q => ({ x: q[0], y: q[1], z: q[2] }));
+}
 /** the burn / drown debuffs and the zone flag the server puts on a character in lava (Flame 4150, Danger Area 4268) */
 function lavaDebuff(ids) { return (ids || []).some(i => Number(i) === 4150 || Number(i) === 4268); }
 /**
@@ -7945,9 +8600,24 @@ function lavaOutDecide(o) {
       return { act: 'heal', why: `in ${where} — healing ${burning.map(m => m.name).join(', ')} first (they read their scrolls), then my own` };
   }
   if (o.scroll) return { act: 'scroll', why: `in ${where} — reading a Scroll of Escape at once (the burn keeps me in combat: .townname is refused, walking out burns)` };
+  if (lavaExitPath(z.name, me).length) return { act: 'walkout', why: `in ${where} and no Scroll of Escape — walking out up the ramp (.townname is refused while burning)` };
   return { act: 'town', why: `in ${where} and no Scroll of Escape — .townname / walking out` };
 }
 function num0(v) { const n = typeof v === 'bigint' ? Number(v) : Number(v); return isFinite(n) ? n : 0; }
+/**
+ * LAVADEAD-2026-12-16 (safety.md S9, owner 2026-12-16: "Retry + raw packet + alert"; LuckyStrikz log: Warlordx lay dead 18.5 h in the FoG
+ * pool, "to the village" logged 1062x, the RequestRestartPoint(0) call never took him out and nothing told anyone).
+ * o = { deadMs (ms dead in the zone), tries (village requests sent so far), sinceTry (ms since the last one; Infinity = none), alerted }
+ * -> { send: 'none'|'api'|'raw', alert: bool }: every 10 s after respawnMs; tries 1-3 the API call, then raw packet 0x7D and API by turns;
+ * still dead after alertMs = alert once (dashboard note, party chat, warnings.log).
+ */
+const LAVADEAD = { everyMs: 10000, apiTries: 3, alertMs: 120000 };
+function lavaRespawnStep(o) {
+  o = o || {}; const dead = num0(o.deadMs), tries = num0(o.tries), since = o.sinceTry === undefined || o.sinceTry === null ? Infinity : Number(o.sinceTry);
+  const alert = !o.alerted && dead >= LAVADEAD.alertMs;
+  if (dead < LAVAOUT.respawnMs || since < LAVADEAD.everyMs) return { send: 'none', alert };
+  return { send: tries < LAVADEAD.apiTries || (tries - LAVADEAD.apiTries) % 2 === 1 ? 'api' : 'raw', alert };
+}
 /** the death line's "standing in" part: the zone and / or the lava debuffs */
 function lavaEnvText(zone, debIds) {
   const d = lavaDebuff(debIds);
@@ -8629,6 +9299,7 @@ async function followTown(town) {
  * wait a moment and only teleport myself if I am still far from them (fixes the double teleports that collided).
  */
 async function followTeleport(whom, wanted) {
+  if (!gkLinkIsTeleport(wanted && wanted.text)) { intent('teleport', `${(wanted && wanted.text) || '?'} — not a gatekeeper teleport`); intentDone('teleport', true, `not copying ${whom}'s click on '${(wanted && wanted.text) || '?'}' (quest / Rift / fight button)`); return true; }   // P7.2 GKONLY
   if (gkServerFollow()) {   // SRVOPT-2026-10-21: per party
     const start = { x: Me.X, y: Me.Y };
     await sleep(CONFIG.gatekeeper.serverFollowWaitMs);
@@ -8823,6 +9494,19 @@ function pickCC(cc, mob, ctx) {
   }
   return null;
 }
+/** DUNGEONESC-2026-12-17 pure (Spoiler16 died in Disciple's Necropolis): alone inside a dungeon / instance with a Scroll of Escape = the scroll comes right after the
+ *  crowd control, BEFORE any long run (the run to "corridor next to left-b" was 3,345 away through monsters). c = { inDungeon, soe, test, tried } */
+function escDungeonFirst(c) { return !!(c && c.inDungeon && Number(c.soe) > 0 && !c.test && !c.tried); }
+/** ESCNOW-2026-12-17 (Spoiler16 died a 2nd time outdoors: 46 s of Stun / Hammer Crush, potion at 5 %, never the scroll): in the wait phase with a Scroll of Escape in the bag, the
+ *  scroll goes NOW when HP is below 60 % while still being hit, or after 10 s of crowd control while still being hit. c = { soe, hp, hit, ccMs, test } */
+function escScrollNow(c) { return !!(c && !c.test && Number(c.soe) > 0 && c.hit && (Number(c.hp) < 60 || Number(c.ccMs) >= 10000)); }
+/** ALONEDZ-2026-12-17 pure: height difference that still counts as "the same floor" for the alone-in-a-fight rules: 800 inside a dungeon, 2500 in the open
+ *  (Fields of Massacre: the duo stood 1,024 apart on hilly ground, both called themselves alone and ran from each other) */
+function aloneDzMax(inDungeon) { return inDungeon ? 800 : 2500; }
+/** DUNGEONESC pure: a safe spot farther than maxRun inside a dungeon is not run to (the way there is full of monsters) */
+function escRunTooFar(dist, inDungeon, maxRun) { return !!inDungeon && Number(dist) > (Number(maxRun) || 1500); }
+/** DUNGEONESC pure: a run inside a dungeon that moved less than half of the way (or under 300) while still being hit = stuck = Scroll of Escape at once */
+function escRunStuck(moved, dist, inDungeon, hit) { return !!inDungeon && !!hit && Number(moved) < Math.min(300, Math.max(80, Number(dist) * 0.5)); }
 /** MANYHIT-2026-11-25 pure: crowd control before the run? n = monsters on me, hp = my HP %, test = !escapetest. 2+ on me below 40 % = run first. */
 function escCcFirst(n, hp, test) { return !!test || n <= 1 || Number(hp) >= 40; }
 /**
@@ -8834,6 +9518,7 @@ async function escapeRun(io, E, opts) {
   // Escape (full = all the way). critHp / holdMaxMs: holding for a leader who is coming (swarm.rescue.coming) ends below critHp or after holdMaxMs.
   const o = Object.assign({ rounds: 5, quietMs: 7000, quietMax: 25000, waitRescueMs: 300000, test: false, full: false, critHp: 35, holdMaxMs: 600000 }, opts || {});
   if (o.test && !o.full) o.rounds = 1;
+  E.soeNow = false; E.dungeonSoeTried = false;   // per escape
   const step = (phase, text, extra) => io.report(phase, text, extra);
   const hp = () => (io.hp ? io.hp() : 100);
   const coming = () => (io.rescueComing && !o.test ? io.rescueComing() : null);
@@ -8868,11 +9553,13 @@ async function escapeRun(io, E, opts) {
     for (let tryN = 0; tryN < 2 && !io.dead(); tryN++) {
       const plan = await io.fleePlan(tryN ? { avoid } : undefined);
       if (!plan) { step('run', tryN ? 'no other free direction found' : 'no free spot found here — standing my ground'); break; }
+      if (escRunTooFar(plan.dist, io.inDungeon && io.inDungeon(), o.dungeonMaxRun)) { step('run', `${plan.label} is ${Math.round(plan.dist || 0)} away through the dungeon — not running there (Scroll of Escape instead)`); break; }   // DUNGEONESC-2026-12-17
       step('run', `${tryN ? 'stuck under attack — trying another direction:' : (why || 'running to')} ${plan.label} (${Math.round(plan.dist || 0)} away)`, { target: plan });
       const moved = await io.walkPlan(plan);
       (E.runs = E.runs || []).push({ label: plan.label, kind: plan.kind || '', src: plan.src || '', dist: Math.round(plan.dist || 0), pts: (plan.points || []).length, moved: Math.round(moved || 0), retry: tryN });
       best = Math.max(best, moved || 0);
       step('run', moved >= 80 ? `moved ${Math.round(moved)} — now out of the fight?` : 'could not move from here (walls?)');
+      if (escRunStuck(moved, plan.dist, io.inDungeon && io.inDungeon(), stillHit())) { E.stuckHit = true; step('run', 'stuck in the dungeon while being hit — Scroll of Escape at once'); break; }   // DUNGEONESC-2026-12-17
       if (moved >= 80 || !stillHit()) break;
       avoid.push({ x: plan.x, y: plan.y, label: plan.label });
       if (tryN === 0) { step('cc', 'stuck while being hit — crowd control again before the next direction'); await ccRound(2); }
@@ -8909,8 +9596,9 @@ async function escapeRun(io, E, opts) {
     return io.dead() ? 'dead' : null;
   };
   const quietFor = async (ms, maxMs) => {
-    const until = io.now() + maxMs;
+    const until = io.now() + maxMs, since0 = io.now();
     while (io.now() < until && !io.dead()) {
+      if (escScrollNow({ soe: io.soeCount(), hp: hp(), hit: stillHit(), ccMs: io.now() - since0, test: o.test })) { E.soeNow = true; step('soe', `still being hit (HP ${Math.round(hp())}%) — Scroll of Escape now, no more waiting`); return false; }
       if (io.lastHitAgo() >= ms && !threats().some(a => a.targetsMe && a.dist < 900)) return true;
       await io.selfHeal();
       if (threats().length) await ccRound(1);
@@ -8929,6 +9617,12 @@ async function escapeRun(io, E, opts) {
       if (ct.length && ccNow) { step('cc', `crowd control on ${ct.map(a => a.n).join(', ')}`); await ccRound(2, ct); }
       else if (ct.length) step('cc', `${ct.length} monsters on me at HP ${Math.round(hp())}% — running first, crowd control only if the run is stuck`); }
     await io.selfHeal();
+    // DUNGEONESC-2026-12-17: alone inside a dungeon / instance: the Scroll of Escape right after the crowd control, before any run
+    if (escDungeonFirst({ inDungeon: io.inDungeon && io.inDungeon(), soe: io.soeCount(), test: o.test, tried: E.dungeonSoeTried })) {
+      E.dungeonSoeTried = true; step('soe', 'alone inside a dungeon — Scroll of Escape first (no long run through the monsters)');
+      const r0 = await io.castSoe(); if (r0 === 'ok') return 'soe';
+      step('soe', r0 === 'interrupted' ? 'Scroll of Escape interrupted — running a short way instead' : `Scroll of Escape: ${r0}`);
+    }
     // 2) run out of the fight (a spot I can really walk to); a test always runs. Escape self-buffs first (Dash / Ultimate Evasion, 2026-10-09)
     E.stuckHit = false;
     if (io.lastHitAgo() < 8000 || threats().length || (o.test && round === 1)) { if (io.escBuff) await io.escBuff(); await runOnce('running to'); }
@@ -8948,7 +9642,7 @@ async function escapeRun(io, E, opts) {
       if (E.townFails >= 2) E.townRefused = true;
     }
     // 5) Scroll of Escape (standing still); also when still being hit after round 1 (better than waiting to die), and at once when stuck under attack
-    if (quiet || round >= 2 || E.townRefused || E.stuckHit) {
+    if (quiet || round >= 2 || E.townRefused || E.stuckHit || E.soeNow) {
       if (io.soeCount() > 0) {
         if (threats().length) await ccRound(2);
         step('soe', 'casting Scroll of Escape (standing still)');
@@ -9167,7 +9861,7 @@ function holdDungeonPlanOk(plan, from, max) {
  *  never escape away from it (a healer runs to a non-healer). me = { x, y, z, healer }, mates = [{ n, x, y, z, dead, healer }],
  *  backFails = run-backs in a row that did not get me close -> { act: 'back', to, x, y, z, d } | { act: 'escape', why } */
 function aloneFightPlan(me, mates, backFails) {
-  const c = (mates || []).filter(m => m && !m.dead && !(me.healer && m.healer) && Math.abs((m.z === undefined || m.z === null ? me.z : m.z) - me.z) < 800)
+  const c = (mates || []).filter(m => m && !m.dead && !(me.healer && m.healer) && Math.abs((m.z === undefined || m.z === null ? me.z : m.z) - me.z) < (me.dzMax || 800))
     .map(m => Object.assign({}, m, { d: Math.hypot(m.x - me.x, m.y - me.y) })).filter(m => m.d < 8000).sort((a, b) => a.d - b.d)[0];
   if (c && (backFails || 0) < 3) return { act: 'back', to: c.n, x: c.x, y: c.y, z: c.z, d: c.d };
   return { act: 'escape', why: c ? `${backFails} run-backs to ${c.n} did not get me there` : 'no living teammate within 8000 on my floor' };
@@ -9876,6 +10570,8 @@ function escRescue(stage) {
   try { const me = meSnap(); App.emit('swarm.rescue', { name: Me.Name, leader: isLeader() ? Me.Name : CONFIG.leader, x: Math.round(me.X), y: Math.round(me.Y), z: Math.round(me.Z), stage, why: ESC.why, test: !!ESC.test,   // TEAMOF-2026-10-22: whose party calls
     attackers: escAttackers().filter(a => a.targetsMe || a.hitMe).map(a => a.id).slice(0, 6) }); } catch (e) { }
 }
+/** DUNGEONESC-2026-12-17: standing inside a catacomb / necropolis / mapped dungeon floor / instance */
+function escInDungeon() { try { return !!(inst.on || inKamaInstance() || dungeonAt({ x: Me.X, y: Me.Y, z: Me.Z }) || escFloor(meSnap())); } catch (e) { return false; } }
 function escLeaderNear() {
   if (isLeader()) return false;
   const p = partyMember(CONFIG.leader);
@@ -9889,7 +10585,7 @@ function escIO() {
     castCC: escCastCC, fleePlan: escFleePlan, walkPlan: (p) => escWalkPlan(p, true), inTown: () => !!currentTownKey(), escBuff: escEscBuff,
     town: async () => { lastTownCmd = 0; return !!(await townCommand(`escape: ${ESC.why}`)); },
     soeCount: () => Object.values(escapeItemCounts()).reduce((a, b) => a + (b.count || 0), 0),
-    castSoe: escCastSoe, selfHeal: escSelfHeal, leaderNear: escLeaderNear, report: escReport, rescue: escRescue,
+    castSoe: escCastSoe, selfHeal: escSelfHeal, leaderNear: escLeaderNear, report: escReport, rescue: escRescue, inDungeon: escInDungeon,
     hp: () => num(Me.HpPercent), rescueComing: rescueComingIn,
   };
 }
@@ -10013,7 +10709,7 @@ setInterval(() => {
     if (lastAttackerOnMe.for || now() - lastAttackerOnMe.at > 4000) { aloneFight.since = 0; return; }
     const me = meSnap(), healer = isHealerRole();
     const mate = teamNames().some(n => { const q = partyMember(n), lp = livePos[n] || {}; if (!q || q.IsDead || lp.IsDead) return false;
-      if (Math.hypot(q.X - me.X, q.Y - me.Y) > 2500 || Math.abs((lp.Z !== undefined && lp.Z !== null ? lp.Z : (q.Z || me.Z)) - me.Z) > 800) return false; return !(healer && lp.healer); });
+      if (Math.hypot(q.X - me.X, q.Y - me.Y) > 2500 || Math.abs((lp.Z !== undefined && lp.Z !== null ? lp.Z : (q.Z || me.Z)) - me.Z) > aloneDzMax(escInDungeon())) return false; return !(healer && lp.healer); });
     if (mate) { aloneFight.since = 0; aloneFight.backFails = 0; return; }
     if (!aloneFight.since) aloneFight.since = now();
     const atk = escAttackers().filter(a => a.targetsMe || a.hitMe).length;
@@ -10021,7 +10717,7 @@ setInterval(() => {
     if (!go || now() - aloneFight.lastAt < 60000) return;
   // LEASH-2026-10-14 (Spoiler3 11:11 SoE to Gludin, healer left alone): the LEADER runs back to a living teammate within 8000 instead of escaping
   if (isLeader()) {
-    const back = teamNames().map(n => ({ n, q: partyMember(n) })).filter(o => o.q && !o.q.IsDead && Math.abs(num(o.q.Z || me.Z) - me.Z) < 800)
+    const back = teamNames().map(n => ({ n, q: partyMember(n) })).filter(o => o.q && !o.q.IsDead && Math.abs(num(o.q.Z || me.Z) - me.Z) < aloneDzMax(escInDungeon()))
       .map(o => Object.assign(o, { d: Math.hypot(num(o.q.X) - me.X, num(o.q.Y) - me.Y) })).filter(o => o.d < 8000).sort((a, b) => a.d - b.d)[0];
     if (back) { aloneFight.lastAt = now(); aloneFight.since = 0; note(`alone in a fight ${Math.round(back.d)} from ${back.n} — running back to the team (no escape away from it)`, true);
       try { stopCombatG(); Send.RequestTargetCancel(0); } catch (e) { }
@@ -10032,7 +10728,7 @@ setInterval(() => {
   // in reach or 3 run-backs in a row did not get it within 2500
   if (!isLeader()) {
     const mates = teamNames().map(n => { const q = partyMember(n), lp = livePos[n] || {}; return q ? { n, x: num(q.X), y: num(q.Y), z: lp.Z !== undefined && lp.Z !== null ? num(lp.Z) : num(q.Z || me.Z), dead: !!(q.IsDead || lp.IsDead), healer: !!lp.healer } : null; }).filter(Boolean);
-    const ap = aloneFightPlan({ x: me.X, y: me.Y, z: me.Z, healer }, mates, aloneFight.backFails || 0);
+    const ap = aloneFightPlan({ x: me.X, y: me.Y, z: me.Z, healer, dzMax: aloneDzMax(escInDungeon()) }, mates, aloneFight.backFails || 0);
     if (ap.act === 'back') {
       aloneFight.lastAt = now(); aloneFight.since = 0;
       note(`alone in a fight ${Math.round(ap.d)} from ${ap.to} — running back to the team along the hallways (no escape away from it)`, true);
@@ -10057,6 +10753,25 @@ setInterval(() => {
 // swarm_state.rescue (dashboard). Not when the way takes longer than RESCUE_CFG.maxEtaSec (the teammate escapes by itself then).
 const RESCUE_CFG = { maxEtaSec: 900, tripMaxMs: 15 * 60000, replans: 2, comingEveryMs: 8000 };
 const rescueReq = {}, rescueRun = { busy: false, lastAt: {}, farNote: 0, who: '' };
+// RESCUECAP-PURE-BEGIN  RESCUECAP-2026-12-16 (WORKPLAN P7.10, RustyOne 2026-12-07: 397 rescue trips to one member, "could not get there" every 2 min for hours): a member
+// whose rescue failed 3 times in a row, or that was started 6 times in 30 min, is not walked to again for 30 min (it escapes by itself, see ESC)
+var RESCUECAP = { maxFails: 3, maxStarts: 6, windowMs: 30 * 60000, pauseMs: 30 * 60000, maxPauseMs: 6 * 3600000 };
+/** h = { fails, starts: [ms], until } | undefined -> { ok, why, h } */
+function rescueCapCheck(h, t) {
+  const x = { fails: Number(h && h.fails) || 0, starts: ((h && h.starts) || []).filter(a => t - a < RESCUECAP.windowMs), until: Number(h && h.until) || 0, trips: Number(h && h.trips) || 0 };
+  if (t < x.until) return { ok: false, why: 'paused ' + Math.ceil((x.until - t) / 60000) + ' min after repeated rescue trips', h: x };
+  if (x.fails >= RESCUECAP.maxFails || x.starts.length >= RESCUECAP.maxStarts) { const why = 'too many rescue trips to this member (' + (x.fails >= RESCUECAP.maxFails ? RESCUECAP.maxFails + ' failed in a row' : RESCUECAP.maxStarts + ' in 30 min') + ')'; x.until = t + Math.min(RESCUECAP.maxPauseMs, RESCUECAP.pauseMs * Math.pow(2, x.trips)); x.trips++; x.fails = 0; x.starts = []; return { ok: false, why, h: x, tripped: true }; }   // the pause doubles each time it trips again (30 min .. 6 h)
+  return { ok: true, why: '', h: x };
+}
+function rescueCapStart(h, t) { const x = rescueCapCheck(h, t).h; x.starts.push(t); return x; }
+function rescueCapResult(h, ok, t) { const x = rescueCapCheck(h, t).h; x.fails = ok ? 0 : x.fails + 1; if (ok) x.trips = 0; return x; }
+// RESCUECAP-PURE-END
+const rescueCap = {};
+function rescueCapOk(name) {
+  const r = rescueCapCheck(rescueCap[name], now()); rescueCap[name] = r.h;
+  if (!r.ok && r.tripped) { try { note('rescue: ' + name + ' - ' + r.why + ' - no rescue trips to it for ' + Math.round(RESCUECAP.pauseMs / 60000) + ' min', true); dungeonLog('rescue ' + name + ': ' + r.why + ' - paused'); } catch (e) { } }
+  return r.ok;
+}
 const RESCO = { on: false, to: '', route: '', kind: '', steps: [], step: -1, stepLabel: '', phase: '', started: 0, etaSec: 0, etaAt: 0, result: '', endedAt: 0, dungeon: '', log: [] };
 App.on('swarm.rescue', (e) => {
   const d = e.data || {};
@@ -10112,7 +10827,7 @@ setInterval(() => { if (RESCO.on && RESCO.to) { RESCO.etaSec = Math.max(0, Math.
 setInterval(() => {
   try {
     if (!leadMode() || !isLeader() || rescueRun.busy || !IsCharacterReady() || Me.IsDead || inRaid() || inst.on || ESC.on) return;
-    const name = Object.keys(rescueReq).find(n => now() - rescueReq[n].at < 45000 && now() - (rescueRun.lastAt[n] || 0) > 90000);
+    const name = Object.keys(rescueReq).find(n => now() - rescueReq[n].at < 45000 && now() - (rescueRun.lastAt[n] || 0) > 90000 && rescueCapOk(n));   // RESCUECAP-2026-12-16
     if (!name) return;
     const tp = rescueTargetPos(name); if (!tp) return;
     let plan = null; try { plan = rescuePlan(dungeonRooms(), { x: Me.X, y: Me.Y, z: Me.Z }, tp, { name }); } catch (e) { logError('rescuePlan', e); }
@@ -10126,7 +10841,7 @@ setInterval(() => {
       return;
     }
     if (!takeControl(`rescue ${name}`, PRIO.TEAM_SAFETY)) return;
-    rescueRun.busy = true; rescueRun.lastAt[name] = now(); rescueRun.who = name;
+    rescueRun.busy = true; rescueRun.lastAt[name] = now(); rescueRun.who = name; rescueCap[name] = rescueCapStart(rescueCap[name], now());
     (async () => {
       const g0 = control.gen;
       const tripMs = Math.min(RESCUE_CFG.tripMaxMs, Math.max(240000, plan.etaSec * 1500 + 180000));
@@ -10150,7 +10865,7 @@ setInterval(() => {
         rescueLog(`${name} moved — new way: ${np.route}`);
         plan = np; Object.assign(RESCO, { route: np.route, kind: np.kind, steps: np.steps, step: -1, etaSec: np.etaSec, etaAt: now() + np.etaSec * 1000 });
       }
-      if (res && !res.ok && res.why !== 'stopped') { RESCO.result = `could not get there: ${res.why}`; rescueLog(RESCO.result, true); intentDone('rescue', false, res.why); rescueEmit('failed', { why: res.why }); return; }
+      if (res && !res.ok && res.why !== 'stopped') { rescueCap[name] = rescueCapResult(rescueCap[name], false, now()); RESCO.result = `could not get there: ${res.why}`; rescueLog(RESCO.result, true); intentDone('rescue', false, res.why); rescueEmit('failed', { why: res.why }); return; }
       // the teammate's escape ends ('rescued') the moment I am next to them: that is no reason to leave the CC'd monsters standing there
       const nearMate = () => { const q = rescueTargetPos(name); return !!(q && Math.hypot(q.x - Me.X, q.y - Me.Y) < 1500 && Math.abs(q.z - Me.Z) < 600); };
       if (stop() && !(nearMate() && !interrupted(g0) && !Me.IsDead)) { RESCO.result = !rescueReq[name] ? `${name} got out by itself` : 'interrupted'; rescueLog(RESCO.result); intentDone('rescue', true, RESCO.result); rescueEmit('done'); return; }
@@ -10169,7 +10884,7 @@ setInterval(() => {
         if (atk) { App.emit('swarm.clear', { id: num(atk.objId), any: true }); if (!Target || num(Target.objId) !== num(atk.objId)) engage(atk).catch(() => srvAttack(atk.objId)); }
         await sleep(2000);
       }
-      RESCO.result = `done — ${Math.round((now() - t0) / 1000)} s with ${name}`; rescueLog(RESCO.result, true); intentDone('rescue', true, RESCO.result); rescueEmit('done');
+      rescueCap[name] = rescueCapResult(rescueCap[name], (now() - t0) > 3000, now()); RESCO.result = `done — ${Math.round((now() - t0) / 1000)} s with ${name}`; rescueLog(RESCO.result, true); intentDone('rescue', true, RESCO.result); rescueEmit('done');
     })().catch(e => { logError('rescue', e); RESCO.result = 'script error'; }).finally(() => { state.rescueTrip = null; rescueRun.busy = false; rescueRun.who = ''; RESCO.on = false; RESCO.endedAt = now(); releaseControl(`rescue ${name}`); });
   } catch (e) { }
 }, 3000);
@@ -10669,6 +11384,7 @@ globalThis.OnTeleportToLocation = (objId, x, y, z) => {
   // the "before .giran: fighting ..." task text stayed on the dashboard after the port (user 2026-10-04 20:20) -> show where I landed
   if (/^before |^escape/.test(String(state.task || ''))) setTimeout(() => { if (/^before |^escape/.test(String(state.task || ''))) setTask(`teleported${currentTownKey() ? ' to ' + currentTownKey() : ''}`); }, 1500);
   try { DLG.ev('teleport', { x, y, z }); } catch (e) { }                     // DIALOG-2026-10-13
+  try { if (typeof RIFTS !== 'undefined' && RIFTS.run) { const Rw = riftData(); riftLog(riftTeleportText(x, y, z, !!Rw && riftInWaiting(x, y, Rw.waiting))); RIFTS.beatAt = now(); RIFTS.roomAt = now(); } } catch (e) { }   // RIFTSILENT: every server teleport in a rift run is logged
   scheduleTownRestock();
   if (state.escaping) setTimeout(() => endEscape('teleported'), 2000);
   else if (isLeader() && !state.gkBusy) leaderTeleported(x, y, z);
@@ -12464,6 +13180,26 @@ async function leadTeamWalk(x, y, z, dist, timeoutMs, abort) {
   App.emit('swarm.together.follow', { leader: Me.Name });
   intent('lead team', `to ${P(x, y, z)} with ${teamNames().join(', ')}`, { x, y, z });
   await waitForTeamHere('start', abort);
+  // FOGFALL-2026-12-16 (safety.md S5; LuckyStrikz log 2026-12-13 01:29-01:33: Rusty0ldtank's hunting team walk "to 169624,-115688" from
+  // 173352,-115928 on the FoG Top level ran as straight legs across the bowl and the WHOLE party fell into the pool under the bridge; Warlordx
+  // died there and lay 18.5 h): the FoG ramp is open to the pool on its inner side (geodata 2026-12-16), so on a room-graph dungeon floor a
+  // team walk goes along the centrelines (rgWalk, team) and NEVER as straight legs (dunFloorWalkPlan).
+  {
+    let D = null, a = null, b = null; const tz = isFinite(z) && z ? z : Me.Z;
+    try { D = dungeonRooms(); a = dzFloor(D, Me.X, Me.Y, Me.Z); b = dzFloor(D, x, y, tz); } catch (e) { a = null; }
+    const plan = dunFloorWalkPlan(a && a.d ? { di: a.di, fi: a.fi, graph: !!rgHas(a.d) } : null, b ? { di: b.di, fi: b.fi } : null, distTo(x, y), dist);
+    if (plan === 'room') {
+      let r = null; try { r = await rgWalk(a.d, { x, y, z: tz }, { team: true, abort, timeoutMs: Math.min(timeoutMs, 900000), maxReplans: 3, label: 'team walk' }); } catch (e) { r = { ok: false, why: String(e) }; }
+      if ((r && r.ok) || distTo(x, y) <= dist + 300) { intentDone('lead team', true, 'the whole team walked the room route'); return true; }
+      intentDone('lead team', false, `room route: ${(r && r.why) || '?'} — no straight legs on a dungeon floor (a drop into the pool / lava)`); return false;
+    }
+    if (plan === 'out') {   // the room route out of the dungeon first; from outside the old walk goes on (below)
+      let r = null; try { r = await rgWalk(a.d, { outside: true }, { team: true, abort, timeoutMs: Math.min(timeoutMs, 900000), maxReplans: 3, label: 'team walk out' }); } catch (e) { r = { ok: false, why: String(e) }; }
+      let still = null; try { still = dzFloor(dungeonRooms(), Me.X, Me.Y, Me.Z); } catch (e) { still = null; }
+      if (still && still.fi >= 0 && still.d === a.d) { intentDone('lead team', false, `room route out of ${a.d.name || 'the dungeon'}: ${(r && r.why) || 'still inside'} — no straight legs on a dungeon floor`); return false; }
+    }
+    if (plan === 'refuse') { note(`leader: team walk to ${P(x, y, z)} refused — on a dungeon floor with a room graph only the room route is walked (target on no floor of it)`, true); intentDone('lead team', false, 'no room route to there (no straight legs on a dungeon floor)'); return false; }
+  }
   // MOVETOGETHER-2026-10-13: the wall-aware route as ONE waypoint list that every member walks; the team waits at every waypoint (leadRouteWalk)
   // HUNTWALK-2026-10-15 (tester video 1.7.4 "they barely fight at all, the leader runs around alone, not even the healer follows"; our Tank1 the same in
   // Fields of Massacre): moving between AREAS of the hunting ground (an area occupied / empty -> the next one, 3 km) ran the long-trip move-together
@@ -13326,6 +14062,7 @@ async function walkDirect(x, y, z, dist, timeoutMs, abort, forceDirect) {
 }
 async function walkDirectRun(x, y, z, dist, timeoutMs, abort, forceDirect, myMove, wf) {
   if (forceDirect !== 'route' && typeof onRouteWalk === 'function' && onRouteWalk()) return false;   // walking the user's route: only its own hops (marked 'route') move me
+  try { fogRampInstall(); } catch (e) { }   // FOGRAMP-2026-12-16: every straight hop goes through the FoG ramp guard (idempotent)
   if (Me.IsSitting || rest.sitting) { standUp(); await sleep(1200); }
   let until = now() + timeoutMs, wfPaused = 0;          // WALKFIGHT: the time a fight paused this walk is added to its limit
   x = Math.round(x); y = Math.round(y); z = Math.round(z || Me.Z);
@@ -16336,7 +17073,7 @@ async function altGiveRest(target, me, F, put, trip) {
 }
 /** !whlook <name>: look into my private warehouse (Giran keeper), write the list, take nothing */
 async function whLookOrder() {
-  if (WH.busy) { note('whlook: already at the warehouse', true); return; }
+  if (WH.busy) { note('whlook: already at the warehouse', true); return { ok: false, msg: 'already at the warehouse - send it again afterwards' }; }   // BUSYHOLD
   const seq = orderState.seq; const trip = await ijToGiran(seq, '!whlook');
   try {
     if (!trip.ok) { note(`whlook: ${trip.why}`, true); return; }
@@ -16385,7 +17122,7 @@ async function craftMakeOrder(list, n, use) {
     if (short.length && !use.wh && !use.clan) { note(`[craftmake] not enough materials in my bag for ${n}× ${pname} — I make what the bag allows (you did not pick a warehouse)`, true); }
     if (short.length && (use.wh || use.clan)) {
       trip = await ijToGiran(seq, '!craftmake');
-      if (!trip.ok) { note(`craftmake: materials are missing and ${trip.why}`, true); intentDone('craftmake', false, trip.why); return; }
+      if (!trip.ok) { note(`craftmake: materials are missing and ${trip.why}`, true); intentDone('craftmake', false, trip.why); return { ok: false, msg: /another task held control/.test(String(trip.why)) ? 'another task held control \u2014 send it again afterwards' : String(trip.why || 'could not get to Giran') }; }   // BUSYHOLD
       if (use.wh) { const r = await whTake('private', short.map(s => ({ id: s.id, count: s.want })), 'craftmake', { holdCtl: true }); if (r && r.msg) note(`[craftmake] warehouse: ${r.msg}`.slice(0, 300)); }
       const still = R.ing.map(g => ({ id: g.id, count: g.count * n - bagCount(g.id) })).filter(x => x.count > 0);
       if (still.length && use.clan) {
@@ -18595,6 +19332,16 @@ function tradeWinHook() {
   TWIN.fn = (p) => { try { if (prev) prev(p); } catch (e) { } tradeWinCapture(p); };
   globalThis.OnIncomingPacket = TWIN.fn;
 }
+// TRADEPLAYER-PURE-BEGIN
+/** "You begin trading with X." -> X ('' = not that message) */
+function tradePartnerOf(text) { const m = /begin trading with\s+([^\s.,!]+)/i.exec(String(text || '')); return m ? m[1] : ''; }
+/** o = { partner, own: [names], handsOff } -> true only for a partner that is one of OUR OWN characters (a half-open bot-to-bot window); player / other PC / unknown = never */
+function tradeAutoCloseOk(o) { const x = o || {}; return !!(!x.handsOff && x.partner && (x.own || []).indexOf(x.partner) >= 0); }
+/** o = { partner, ageMs, own } -> true when the open window belongs to a known FOREIGN partner (not ours) */
+function tradeForeignDecide(o) { const x = o || {}; return !!(x.partner && Number(x.ageMs) < 300000 && (x.own || []).indexOf(x.partner) < 0); }
+// TRADEPLAYER-PURE-END
+const TRADEP = { name: '', at: 0 };
+function tradeForeignWindow() { try { return tradeForeignDecide({ partner: TRADEP.name, ageMs: now() - TRADEP.at, own: Object.keys(CONFIG.roster || {}) }) || handsOffMe(); } catch (e) { return false; } }
 const tradeEndedToks = {};                                          // receiver: giver trade tokens that ended (a late 'added' must not start a session)
 let tradeQuietUntil = 0, tradeAnsAt = 0;
 function tradeLog(msg) { try { appendShared(`${SWARM_ROOT}\\Logs\\trade.log`, `${new Date().toISOString()} [${Me.Name}] ${msg}\r\n`); } catch (e) { } }
@@ -18605,7 +19352,9 @@ function tradeEv(ev) {
   // TRADEHALF-2026-12-11 (trade.md; Vykaax 2026-12-10 22:06: a half-opened trade window froze the L2Swarm 3.14.2 client): a window that opened with NO
   // session of ours (Quick Trade opens it without an answer) was only ignored and stayed open. 3 s later and still no session -> cancelled
   // (never on a hands-off character: the player may be trading by hand)
-  if (!r.apply && ev === 'started' && !tradeState) setTimeout(() => { try { if (!tradeState && !(typeof handsOffMe === 'function' && handsOffMe())) { tradeLog('a trade window opened with no session of ours - cancelling it'); clearStuckTrade('a trade window with no session'); } } catch (e) { } }, 3000);
+  // TRADEPLAYER-2026-12-16 (owner: player trades and trades with another PC / Hive are NEVER auto-closed; Vykaax 12-13: "I can't do any trades at all"):
+  // only a window whose partner is positively one of THIS Hive's characters (its "You begin trading with X") may be closed here
+  if (!r.apply && ev === 'started' && !tradeState) setTimeout(() => { try { if (!tradeState && tradeAutoCloseOk({ partner: now() - TRADEP.at < 30000 ? TRADEP.name : '', own: Object.keys(CONFIG.roster || {}), handsOff: (typeof handsOffMe === 'function' && handsOffMe()) })) { tradeLog('a half-open trade window of our own characters (' + TRADEP.name + ') with no session - cancelling it'); clearStuckTrade('a trade window with no session'); } else if (!tradeState) tradeLog('a trade window opened with no session of ours - left alone (a player / another PC may be trading: never auto-closed)'); } catch (e) { } }, 3000);
 }
 function tradeBegun() { const st = tradeState; return !!(st && lastSysMsg && lastSysMsg.at >= st.since && /begin trading with/i.test(String(lastSysMsg.text))); }
 const acceptTrade = (real) => {
@@ -20613,7 +21362,8 @@ async function freeFromTerrain(toward, why) {
         if (Me.IsDead || now() > deadline || outranked(PRIO.UNFREEZE)) break;
         const x = Math.round(Me.X + Math.cos(a) * dist), y = Math.round(Me.Y + Math.sin(a) * dist);
         const before = { x: Me.X, y: Me.Y };
-        try { Send.MoveBackwardToLocation(x, y, Math.round(Me.Z + dz)); } catch (e) { }
+        const fg = fogRampGate(x, y, Math.round(Me.Z + dz)); if (!fg) continue;   // FOGRAMP-2026-12-16: no wiggle click toward the open ramp edge / across the bowl (cut short when it can be)
+        try { Send.MoveBackwardToLocation(fg.x, fg.y, fg.z); } catch (e) { }
         let started = false;
         for (let w = 0; w < 10 && !started; w++) { await sleep(300); started = Math.hypot(Me.X - before.x, Me.Y - before.y) > 40; }
         if (!started) continue;
@@ -21306,8 +22056,18 @@ async function missionTeamAction(action, data) {
   if (action === 'riftfight') {                 // RIFT-2026-12-12: hold the landing spot until the rift moves us (teleport) or sends us back
     const p0 = num(data.portAt) || 0, mine = state.portAt || 0;
     const end = () => (state.portAt || 0) > Math.max(p0, mine) + 1000 || riftHere();
-    const r = await instanceFight(data.boss || 'Anakazel', (riftData() || {}).roomMaxMs || RIFTDEF.roomMaxMs, { stay: true, end });
-    return { ok: r === 'moved' || r === 'cleared', msg: r };
+    // RIFTDONE: only in a boss room (data.bossRoom); the leader decides, members just keep holding until the leader's town return moves them
+    let firstClear = 0;
+    const bossDone = data.bossRoom === true ? (quietMs) => {
+      if (quietMs > 0 && !firstClear) firstClear = now();
+      const names = teamNames().concat([Me.Name]).filter((n, i, a) => a.indexOf(n) === i);
+      const allAlive = names.every(n => { if (n === Me.Name) return !Me.IsDead; const lp = livePos[n]; return !!lp && !lp.IsDead; });
+      const why = riftBossDone({ boss: true, allAlive, quietMs, waitedMs: firstClear ? now() - firstClear : 0 });
+      if (why) state.riftDoneWhy = why;
+      return why;
+    } : null;
+    const r = await instanceFight(data.boss || 'Anakazel', (riftData() || {}).roomMaxMs || RIFTDEF.roomMaxMs, { stay: true, end, bossEnd: data.bossEnd === true, bossDone });
+    return { ok: r === 'moved' || r === 'cleared' || r === 'bossdone', msg: r };
   }
   if (action === 'kamaclear') {
     const r = leadMode() ? await instanceFight(data.boss, CONFIG.mission.kamalokaTimeoutMs) : await clearInstance(data.boss, CONFIG.mission.kamalokaTimeoutMs);
@@ -24298,10 +25058,12 @@ function kamaHallConfig() {
     let c = null; try { c = JSON.parse(File.ReadAllText(SWARM_ROOT + '\\swarm.config.json').replace(/^\uFEFF/, '')); } catch (e) { c = SWARM_CFG; }
     const ht = c && c.kamaloka && c.kamaloka.hallTeams && typeof c.kamaloka.hallTeams === 'object' ? c.kamaloka.hallTeams : {};
     const legacy = c && Array.isArray(c.dailyHallTeam) ? c.dailyHallTeam.map(String) : ((CONFIG.daily && CONFIG.daily.hallTeam) || []);
-    kamaHallLive.v = { hallTeams: ht, legacy };
+    kamaHallLive.v = { hallTeams: ht, legacy, skipMany: c && c.kamaloka ? c.kamaloka.skipManyRooms : false };   // KAMACLEAR: skipManyRooms true | { Leader: true } = old 'skip many-room halls' (default OFF)
   }
   return kamaHallLive.v;
 }
+/** KAMACLEAR: the optional 'skip many-room halls' switch (swarm.config.json kamaloka.skipManyRooms: true, or { "<leader>": true }); default OFF */
+function kamaSkipManyRooms() { try { const s = kamaHallConfig().skipMany; return s === true || (!!s && typeof s === 'object' && s[Me.Name] === true); } catch (e) { return false; } }
 function kamaRoles() { return { healer: (CONFIG.healer && CONFIG.healer.roles) || [], tank: KAMAHALL.tankRoles.concat(['tank']) }; }   // ROLE KINDS: + the generic tank
 /** me + everyone in my party (teamNames), level from PartyList, else their own report, else mine (as dailyDue always did) */
 function kamaMates() {
@@ -24333,9 +25095,10 @@ function dailyDue() {
   try { if (!rcAuto('kamaloka')) return null; } catch (e) { }          // CIRCUIT 24/7 (2026-10-13): the raid circuit owns the party - no daily Kamaloka
   // teamNames() (PartyList + teammates' own reports): an in-game hooked leader's PartyList shows only himself (2026-10-05)
   const mates = kamaMates();
-  if (mates.length < rosterTeam().length + 1) return null;             // the whole team must be in the party
+  if (mates.length < rosterTeam().filter(n => !oopMember(n)).length + 1) return null;   // the whole team must be in the party (OOPMEMBER: out-of-party ones never are)
   const j = dailyLoad();
-  const free = (k) => !j.done[k.id] && (j.tries[k.id] || 0) < 2;
+  const roomsL = kamaRoomsLearned();
+  const free = (k) => !j.done[k.id] && (j.tries[k.id] || 0) < 2 && !kamaManyRooms(k, roomsL, kamaSkipManyRooms());   // KAMACLEAR: the 3-room skip is a party switch, OFF by default
   // the whole party first, else a Hall (max 6) with THIS party's hall team (KAMAHALL-PURE: configured per party, else picked automatically)
   const p = kamaDailyPick(kamalokas(), mates, Me.Name, free, kamaHallCfg(kamaHallConfig(), Me.Name), kamaRoles(), kamaLockedNames());   // KAMALOKA CHARS: only free characters can go
   if (!p) return null;
@@ -24463,7 +25226,8 @@ async function manualKamaloka(arg) {
 /** The end of a raid mission (lead mode): result, raid_status / raid_seen, loot, report, everyone stops. Moved out of leaderMission
  *  2026-10-10 so the epic tactics (epicMission) end the same way. */
 async function raidMissionFinish(boss, outcome) {
-  missionResult = { boss: boss.name, outcome, at: now() };   // MISSIONSTICK-2026-10-14: the raid order has a real result
+  missionResult = { boss: boss.name, outcome, at: now() };
+  try { raidWipeBan(boss, outcome); if (outcome === 'dead') raidKillNote(boss); } catch (e) { }   // RAIDBUFFED-2026-12-16   // MISSIONSTICK-2026-10-14: the raid order has a real result
   SayToParty(`[mission] ${boss.name}: ${outcome === 'dead' ? 'KILLED — collecting loot' : outcome}`);
   note(`raid ${boss.name}: ${outcome}`, true);
   raidActiveWrite(boss.name, true);
@@ -24541,6 +25305,7 @@ function riftInWaiting(x, y, W) { return !!W && W.xMin !== undefined && Number(x
 /** a room was recognised: o = { room, wanted [ids], jumpUsed, reenter, frags ok for one more entry } -> 'fight' | 'jump' | 'exit' */
 function riftRoomDecide(o) {
   const want = (o.wanted || []).map(Number).filter(Boolean);
+  if (o.boss && o.bossKill) return 'fight';   // RIFTBOSS (owner 2026-12-16 "build ALL", party switch riftBoss, default OFF): in the boss room (Anakazel) the party fights the boss, never jumps / leaves
   if (!want.length || !o.room || want.includes(Number(o.room))) return 'fight';
   if (!o.jumpUsed) return 'jump';
   if (o.reenter && o.fragsOk) return 'exit';
@@ -24551,7 +25316,7 @@ function riftRoomDecide(o) {
  *  live, a link matches when its text contains one; enter texts may hold {tier}); words = the owner's switch _wordMatch (default OFF): then a
  *  link may be picked by its words, but only when exactly ONE link on the page matches. null = nothing clicked (the page is saved). */
 function riftLinkPick(links, kind, tierName, conf, words) {
-  const L = (links || []).filter(l => l && l.text), low = (x) => String(x || '').toLowerCase();
+  const L = (links || []).filter(l => l && l.text), low = (x) => String(x || '').replace(/&#39;|&apos;|’/g, "'").toLowerCase();   // I'll do it! may come HTML-encoded
   const known = ((conf && conf[kind]) || []).map(x => low(String(x).replace(/\{tier\}/gi, tierName || '')).trim()).filter(Boolean);
   if (known.length) { const hit = L.filter(l => known.some(k => low(l.text).includes(k))); if (kind === 'enter' && tierName && hit.length > 1) { const tt = hit.filter(l => low(l.text).includes(low(tierName))); if (tt.length === 1) return tt[0]; } if (hit.length === 1) return hit[0]; if (hit.length > 1) return null; }
   if (!words) return null;
@@ -24569,16 +25334,60 @@ function riftRulesOf(all, leader) {
   const r = Object.assign({}, RIFTDEF, (all && all._defaults) || {}, (all && all[leader]) || {});
   r.rooms = Array.isArray(r.rooms) ? r.rooms.map(Number).filter(n => n > 0 && n < 20) : [];
   r.runs = Math.max(1, Math.min(20, Math.round(Number(r.runs) || 1)));
-  r.reenter = r.reenter === true; r.tier = String(r.tier || 'auto');
+  r.reenter = r.reenter === true; r.tier = String(r.tier || 'auto'); r.bossKill = r.bossKill === true;   // RIFTBOSS: default OFF
   return r;
 }
+/** RIFTORDER (WORKPLAN P7.3, Vykaax 12-14 "walk back and forth, never enter the lobby"): "entered" only on a REAL teleport: the character is not in the
+ *  waiting room any more AND an own teleport happened since the click (state.portAt moved). o = { inWaiting, portBefore, portAfter } */
+function riftEntered(o) { return !!o && !o.inWaiting && Number(o.portAfter) > Number(o.portBefore); }
+/** RIFTSILENT (live 2026-12-16 22:03-22:05Z: after "room 3 -> fight" rift.log was silent for the whole fight + the quiet hold): the run writes a line at
+ *  least every beatMs (30 s, never more than 60 s). lastLogAt/now in ms -> true when a heartbeat line is due */
+function riftBeatDue(lastLogAt, nowMs, beatMs) { return Number(nowMs) - Number(lastLogAt || 0) >= (Number(beatMs) > 0 ? Number(beatMs) : 30000); }
+/** the heartbeat / teleport line: o = { phase, task, room, roomSecs, mobs, alive, total, inWaiting, x, y, z } -> one plain line */
+function riftBeatText(o) {
+  o = o || {};
+  return `alive: ${o.phase || '?'} | room ${o.room || '?'} ${Math.round(Number(o.roomSecs) || 0)} s | monsters near ${Number(o.mobs) || 0} | team alive ${Number(o.alive) || 0}/${Number(o.total) || 0} | ${o.inWaiting ? 'in the waiting room' : 'inside the rift'} | at ${Math.round(Number(o.x) || 0)},${Math.round(Number(o.y) || 0)},${Math.round(Number(o.z) || 0)}${o.task ? ' | ' + String(o.task).slice(0, 80) : ''}`;
+}
+/** a server teleport during a rift run: where it put me and whether that is the waiting room (the jump / the time-up send-back) */
+/** RIFTSILENT: the in-room NPC page is opened ONLY when the room is clear and every party member is alive and at 70 % HP or more (unknown HP = no). hps = [percent, ...] */
+function riftCaptureOk(o) { o = o || {}; const hps = o.hps || []; return !!o.clear && !o.done && hps.length > 0 && hps.every(h => Number(h) >= 70); }
+/** RIFTDONE (live run 2 2026-12-16: after Anakazel the server did NOT send the party out and no Rift NPC stood there; the party held the empty boss room 10 min until !town giran):
+ *  the boss room is finished when it is a boss room, every member is alive and (a) no monster stood near for 30 s or (b) the party waited > 3 min in the cleared room with no server move.
+ *  o = { boss, allAlive, quietMs (continuous no-monster time, 0 = monsters near), waitedMs (since the first clear) } -> '' | 'quiet' | 'waited' */
+function riftBossDone(o) { o = o || {}; if (!o.boss || !o.allAlive) return ''; if (Number(o.quietMs) >= 30000) return 'quiet'; if (Number(o.waitedMs) > 180000) return 'waited'; return ''; }
+function riftTeleportText(x, y, z, inWaiting) { return `teleport: the server moved me to ${Math.round(Number(x) || 0)},${Math.round(Number(y) || 0)},${Math.round(Number(z) || 0)} - ${inWaiting ? 'the waiting room (the rift ended / sent us back)' : 'inside the rift (a room change)'}`; }
+/** RIFTORDER: which NPC leads to the waiting room, in this order: the OUTER Gatekeeper Ziggurat first (standing at the dungeon door, reachable), the
+ *  inner Dimensional Gate Keeper (behind the wall of the dungeon, 912 away with no way) only when no Ziggurat stands near. names = NPC names in reach */
+function riftWaitingNpcOrder(names) { const n = (names || []).map(String), z = n.filter(x => /Ziggurat/i.test(x)), g = n.filter(x => /Dimensional Gate Keeper/i.test(x)); return z.length ? z.concat(g) : g; }
+/** RIFTENTRY (live 2026-12-16 19:35, Tank1's capture, 0 fragments): the Ziggurat's "Enter the Dimensional Rift" answers a character without the fragments with a refusal page
+ *  ("...I cannot let you in without the dimension fragment."). That page is the END of the trip (saved); it is never a reason to walk on to the inner keeper. */
+function riftRefusal(html) { return /without the dimension fragment|cannot let you in|no place for the unprepared/i.test(String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')); }
+/** RIFTENTRY: which NPC kinds to try for the waiting room: a Ziggurat near = ONLY the Ziggurat ('z'); the inner Dimensional Gate Keeper ('g', behind the dungeon wall) only when no Ziggurat stands near */
+function riftWaitingKinds(order) { const o = (order || []).map(String); return o.some(x => /Ziggurat/i.test(x)) ? ['z'] : (o.some(x => /Dimensional Gate Keeper/i.test(x)) ? ['g'] : []); }
+/** RIFTENTRY: the leader leads (one trip); only the members the server left behind click themselves. team = [{ name, inWaiting }] (the leader is not in it) -> names */
+function riftLeftBehind(team) { return (team || []).filter(m => m && m.name && !m.inWaiting).map(m => m.name); }
+/** RIFTENTRY step 2 (live 2026-12-16 20:36, Tank1's party, 8 x lvl 78 with 33 fragments): after "Enter the Dimensional Rift" the Ziggurat answers the CONTRACT page
+ *  ("Will you help? 20-29: 2000 aden ... 70+: 24500 aden" + exactly one link "I'll do it!"). It is no refusal: that one link is clicked and the server teleports to the
+ *  waiting room (and takes the price). Returns the one link (conf.waitingConfirm, else conf.waitingSub, else conf.waiting) or null (none / more than one). */
+function riftConfirmPick(links, conf) {
+  const L = (links || []).filter(l => l && l.text), low = (x) => String(x || '').replace(/&#39;|&apos;|’/g, "'").toLowerCase();
+  const known = [].concat((conf && conf.waitingConfirm) || [], (conf && conf.waitingSub) || [], (conf && conf.waiting) || []).map(x => low(x).trim()).filter(x => /do it/.test(x));
+  const hit = L.filter(l => known.some(k => low(l.text).includes(k)));
+  return hit.length === 1 && L.length === 1 ? hit[0] : null;
+}
+/** RIFTENTRY: the contract price for a level from the page text ("70+: 24500 aden", "30-39: 4500 aden"); null = not readable (nothing is blocked then, the server decides) */
+function riftContractPrice(html, lvl) {
+  const t = String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), re = /(\d+)\s*(?:-\s*(\d+)|\+)\s*:\s*([\d,.]+)\s*aden/gi; let m;
+  while ((m = re.exec(t))) { const lo = Number(m[1]), hi = m[2] ? Number(m[2]) : 9999; if (lvl >= lo && lvl <= hi) return Number(String(m[3]).replace(/[^\d]/g, '')); }
+  return null;
+}
 // RIFT-PURE-END
-const RIFTS = { data: null, dataAt: 0, live: null };
+const RIFTS = { data: null, dataAt: 0, live: null, run: false };
 function riftData() { if (!RIFTS.data || now() - RIFTS.dataAt > 600000) { RIFTS.dataAt = now(); try { RIFTS.data = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\rift.json`)).replace(/^﻿/, '')); } catch (e) { RIFTS.data = null; } } return RIFTS.data; }
 /** the party's Rift settings live in party_tactics.json (party settings -> Fighting -> Dimensional Rift): riftTier, riftRooms "5,7", riftReenter, riftRuns */
 function riftRules(leader) {
   const L = leader || CONFIG.leader; let t = {}; try { t = partyTactics(L) || {}; } catch (e) { }
-  return riftRulesOf({ [L]: { tier: t.riftTier || 'auto', rooms: String(t.riftRooms || '').split(/[^0-9]+/), reenter: t.riftReenter === true, runs: t.riftRuns } }, L);
+  return riftRulesOf({ [L]: { tier: t.riftTier || 'auto', rooms: String(t.riftRooms || '').split(/[^0-9]+/), reenter: t.riftReenter === true, runs: t.riftRuns, bossKill: t.riftBoss === true } }, L);   // RIFTBOSS: party setting riftBoss, default OFF
 }
 function riftLog(msg) { try { appendShared(SWARM_ROOT + '\\Logs\\rift.log', `${new Date().toISOString()}\t${Me.Name}\t${msg}\r\n`); } catch (e) { } }
 function riftLinks() { try { return JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\rift_links.json`)).replace(/^\uFEFF/, '')); } catch (e) { return {}; } }
@@ -24589,6 +25398,7 @@ function riftNpcNear(re, r) { let best = null, bd = r || 1500; try { snapNpcs().
 /** open an NPC, pick the link of kind, click it. -> { ok, why, r ('tp'|'page'|...) } ; every page is saved */
 async function riftClick(re, kind, tierName, r) {
   const npc = riftNpcNear(re, r || 1500); if (!npc) return { ok: false, why: `no ${re.source} near me` };
+  if (kind === 'waiting' && /Dimensional Gate Keeper/i.test(String(npc.Name)) && Distance(npc) > 400) return { ok: false, why: `${npc.Name} is ${Math.round(Distance(npc))} away behind the dungeon wall - never walked to (RIFTENTRY: the way is the outer Ziggurat)` };   // the walk went through the whole dungeon entry (live 2026-12-16 19:36)
   if (Distance(npc) > 120) { try { await walkDirect(npc.X, npc.Y, npc.Z, 90, 15000); } catch (e) { } }
   const html = await openNpc(npc); riftSavePage(kind, html);
   if (!html) return { ok: false, why: `${npc.Name} did not answer` };
@@ -24598,18 +25408,40 @@ async function riftClick(re, kind, tierName, r) {
   if (!link && kind !== 'jump' && kind !== 'exit') { const sub = riftLinkPick(links, kind + 'Sub', tierName, LC, false) || (wm ? (links.filter(l => /rift|dimension/i.test(l.text)).length === 1 ? links.find(l => /rift|dimension/i.test(l.text)) : null) : null); if (sub) { const r2 = await dlgTpOrPage(sub, 8000, npc.Name); if (r2 === 'page') { riftSavePage(kind + '2', lastNpcHtml); links = npcLinks(lastNpcHtml || ''); link = riftLinkPick(links, kind, tierName, LC, wm); } } }
   if (!link) { const t = links.map(l => l.text).join(' | ').slice(0, 300); riftLog(`${kind}: no link at ${npc.Name}: ${t}`); return { ok: false, why: `the "${kind}" link at ${npc.Name} is not confirmed yet - nothing clicked; page saved in Logs/rift_page_${kind}_${Me.Name}.html (links: ${t}). Add the right text to Scripts/data/rift_links.json "${kind}"` }; }
   riftLog(`${kind}: ${npc.Name} -> "${link.text}"`);
-  const res = await dlgTpOrPage(link, 10000, npc.Name, { reclick: kind === 'waiting' });
+  const portBefore = Number(state.portAt) || 0, htmlBefore = lastNpcHtml;
+  let res = await dlgTpOrPage(link, kind === 'waiting' ? 25000 : 10000, npc.Name, { reclick: kind === 'waiting' });   // RIFTENTRY: the Ziggurat answered after ~23 s (try 1 "null" 2026-12-16 20:36): wait for the page, do not fail
+  if (!res && kind === 'waiting') { for (let w = 0; w < 10 && lastNpcHtml === htmlBefore && !riftHere(); w++) await sleep(1000); if (lastNpcHtml !== htmlBefore) { res = 'page'; riftLog(`waiting: ${npc.Name} answered late`); } }
   if (res === 'page') riftSavePage(kind + '_after', lastNpcHtml);
+  if (kind === 'waiting' && res === 'page' && !riftRefusal(lastNpcHtml)) {   // RIFTENTRY step 2: the contract page "I'll do it!" (24,500 adena at 70+) is no refusal: click it, wait for the real teleport
+    const confirm = riftConfirmPick(npcLinks(lastNpcHtml || ''), LC);
+    if (confirm) {
+      const price = riftContractPrice(lastNpcHtml, num(Me.Level)), have = itemCount(57);
+      riftLog(`waiting: contract page at ${npc.Name}: price ${price === null ? '?' : price} adena (level ${num(Me.Level)}), I have ${have} -> "${confirm.text}"`);
+      if (price !== null && have < price) return { ok: false, refused: true, why: `the Rift contract costs ${price} adena (level ${num(Me.Level)}) and ${Me.Name} has only ${have}`, r: 'page' };
+      const r3 = await dlgTpOrPage(confirm, 25000, npc.Name, { reclick: false });   // an action that costs adena: never clicked twice
+      if (r3 === 'page') riftSavePage('waiting_confirm_after', lastNpcHtml);
+      for (let w = 0; w < 12 && !(riftHere() && (Number(state.portAt) || 0) > portBefore); w++) await sleep(1000);   // state.portAt moved AND the position is in the waiting room
+      const moved = riftHere() && (Number(state.portAt) || 0) > portBefore;
+      riftLog(`waiting: "${confirm.text}" -> ${moved ? 'teleported to the waiting room' : 'no teleport (' + String(r3) + (r3 === 'page' ? ': ' + String(lastNpcHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : '') + ')'}`);
+      return { ok: moved, why: moved ? '' : `"${confirm.text}" at ${npc.Name}: no teleport to the waiting room`, r: moved ? 'tp' : r3 };
+    }
+  }
+  if (kind === 'waiting' && res === 'page' && riftRefusal(lastNpcHtml)) { riftLog(`waiting: ${npc.Name} refused - ${String(lastNpcHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}`); return { ok: false, refused: true, why: `the ${npc.Name} would not let me in without the Dimensional Fragments (page saved in Logs/rift_page_waiting_after_${Me.Name}.html)`, r: res }; }
   return { ok: res === 'tp', why: res === 'tp' ? '' : `"${link.text}" at ${npc.Name}: ${res}${res === 'page' ? ' (' + String(lastNpcHtml || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160) + ')' : ''}`, r: res };
 }
 /** member side (and the leader): from the outer Ziggurat to the waiting room. -> true when there */
 async function riftToWaiting() {
   if (riftHere()) return true;
+  RIFTS.refused = '';
   stopCombatG(); followHold(120000);
   try {
     for (let i = 0; i < 2 && !riftHere() && !Me.IsDead; i++) {
-      let r = await riftClick(/Dimensional Gate Keeper/i, 'waiting', '', 1800);
-      if (!r.ok && !riftHere()) r = await riftClick(/Ziggurat/i, 'waiting', '', 1800);
+      // RIFTORDER (WORKPLAN P7.3): the OUTER Gatekeeper Ziggurat first (at the dungeon door); the inner Dimensional Gate Keeper behind the wall only when no Ziggurat stands near
+      const near = []; try { snapNpcs().forEach(n => { if (Math.hypot(n.X - Me.X, n.Y - Me.Y) < 1800 && Math.abs(n.Z - meSnap().Z) < 500) near.push(String(n.Name)); }); } catch (e) { }
+      const order = riftWaitingNpcOrder(near), kinds = riftWaitingKinds(order);   // RIFTENTRY: a Ziggurat near = only the Ziggurat
+      let r = { ok: false, why: 'no Gatekeeper Ziggurat / Dimensional Gate Keeper within 1800' };
+      for (const k of kinds) { if (riftHere() || Me.IsDead) break; r = await riftClick(k === 'z' ? /Ziggurat/i : /Dimensional Gate Keeper/i, 'waiting', '', 1800); if (r.ok || r.refused) break; }
+      if (r.refused) { RIFTS.refused = r.why; riftLog(`to the waiting room: ${r.why}`); break; }   // the refusal page is the end of the trip: no second try, no walk on
       await sleep(2500);
       if (!riftHere()) riftLog(`to the waiting room: try ${i + 1} failed (${r.why})`);
     }
@@ -24619,7 +25451,9 @@ async function riftToWaiting() {
 }
 App.on('swarm.riftwait', async (e) => {
   try { if (e.source.characterName !== CONFIG.leader || isLeader()) return;
+    if (Array.isArray(e.data.only) && !e.data.only.includes(Me.Name)) return;   // RIFTENTRY: only the members the server left behind
     await sleep(((e.data.order || {})[Me.Name] || 0) * 3000 + 500);
+    if (riftHere()) return;
     const ok = await riftToWaiting(); note(`rift: ${ok ? 'in the waiting room' : 'could NOT get into the waiting room'}`, true);
   } catch (er) { logError('riftwait', er); }
 });
@@ -24637,6 +25471,9 @@ function riftSeenIds() { const ids = []; try { snapMobs().forEach(m => { if (!m.
 // RIFTFRAG-PURE-BEGIN (no host calls: docs/plan/tools/test_riftfrag.js)
 const FRAGQ = { id: 634, steps: [/^\s*quest\s*$/i, /in search of fragments of dimension/i, /i'?ll do it/i] };
 /** the one link of a quest page step (exactly one match, else null) */
+/** RIFTFRAG (WORKPLAN P7.4, 121x "no step 2 link" in the tester logs): after "Quest" the Dimensional Gate Keeper often shows the quest page itself (only "I'll do it!"),
+ *  not a quest list. From step 1 on, the next step's link is taken at once when this step has none. -> { step, link } (link null = nothing clear) */
+function fragNext(links, step) { let link = fragLinkPick(links, step), s = step; for (let k = step + 1; !link && step >= 1 && k < FRAGQ.steps.length; k++) { link = fragLinkPick(links, k); if (link) s = k; } return { step: s, link }; }
 function fragLinkPick(links, step) { const re = FRAGQ.steps[step]; if (!re) return null; const m = (links || []).filter(l => l && re.test(String(l.text || '').replace(/&#39;|&apos;|’/g, "'"))); return m.length === 1 ? m[0] : null; }
 /** the catacomb / necropolis for a fragment farm: has a Dimensional Gate Keeper (gkDungeons), its level range starts at or below the
  *  lowest member; of those the highest range (the best drops and exp), then the name. list = catacombs.json [{ name, lvl: [a, b] }] */
@@ -24656,8 +25493,9 @@ function fragLog(msg) { try { appendShared(SWARM_ROOT + '\\Logs\\rift.log', `${n
 /** this character: accept quest 634 at the Dimensional Gate Keeper near me. -> 'had' | 'accepted' | reason text */
 async function fragAccept() {
   if (fragHasQuest()) return 'had';
+  if (RIFTS.run) return 'had';   // RIFTENTRY: a rift order is running - the fragment quest is not part of it
   if (num(Me.Level) < 20) return 'below level 20';
-  const npc = riftNpcNear(/Dimensional Gate Keeper|Gatekeeper Ziggurat/i, 2500); if (!npc) return 'no Gatekeeper Ziggurat / Dimensional Gate Keeper within 2500';   // live 12-12: the client calls it Gatekeeper Ziggurat (page: Teleport | Enter the Dimensional Rift | Quest)
+  const npc = riftNpcNear(/Dimensional Gate Keeper/i, 2500) || riftNpcNear(/Gatekeeper Ziggurat/i, 2500); if (!npc) return 'no Gatekeeper Ziggurat / Dimensional Gate Keeper within 2500';   // P7.4: quest 634 is the inner Dimensional Gate Keeper's (datapack 31494-31507); the Ziggurat's quest list only has 635 "Into the Dimensional Rift"   // live 12-12: the client calls it Gatekeeper Ziggurat (page: Teleport | Enter the Dimensional Rift | Quest)
   stopCombatG(); followHold(90000);
   try {
     if (Distance(npc) > 120) { try { await walkDirect(npc.X, npc.Y, npc.Z, 90, 20000); } catch (e) { } }
@@ -24667,6 +25505,7 @@ async function fragAccept() {
       const links = npcLinks(html);
       let link = fragLinkPick(links, step);
       if (!link && step === 0) { link = fragLinkPick(links, 1); if (link) step = 1; }   // the Gate Keeper may list the quest on its first page
+      if (!link && step >= 1) { const nx = fragNext(links, step); link = nx.link; if (link) step = nx.step; }   // P7.4: the quest page ("I'll do it!") straight away
       if (!link) { fragLog(`no step ${step + 1} link at ${npc.Name}: ${links.map(l => l.text).join(' | ').slice(0, 200)}`); return `step ${step + 1}: no clear link (page saved)`; }
       const r = await dlgTpOrPage(link, 8000, npc.Name, {});
       html = r === 'page' ? lastNpcHtml : '';
@@ -24684,8 +25523,10 @@ App.on('swarm.fragaccept', async (e) => {
 });
 /** leader, on the inner landing of a catacomb / necropolis: the whole team takes quest 634 (party setting, default ON) */
 async function fragTeamAccept(d) {
-  if (!fragQuestOn() || !d || !d.name) return;
+  if (!fragQuestOn() || !d || !d.name || RIFTS.run) return;   // RIFTENTRY: never during a rift order (capture included)
   const R = riftData(); if (!R || !(R.gateKeepers || []).some(g => g.dungeon === d.name)) return;
+  // ZIGTEAM-2026-12-17: never start the quest (a walk of its own) before the whole party stands inside and within 600 of me
+  { const g = zigTeamGate(zigMates(), 600); if (!g.ok) { fragLog(`not starting the quest: ${g.missing.join(', ')} not within 600`); note(`fragment quest: not now - ${g.missing.join(', ')} not within 600 of me`, true); return; } }
   const order = {}; teamNames().filter(n => n !== Me.Name).forEach((n, i) => { order[n] = i; });
   setTask(`fragments: the team takes the Dimensional Fragment quest in ${d.name}`);
   App.emit('swarm.fragaccept', { order });
@@ -24730,6 +25571,7 @@ setInterval(() => {
 async function riftRun(runId, arg) {
   const R = riftData(); if (!R) return 'no Scripts/data/rift.json';
   const rules = riftRules(CONFIG.leader), mates = riftMates();
+  RIFTS.run = true;   // RIFTENTRY: while a rift order runs, nobody takes the fragment quest (cleared in the mission branch)
   // CAPTURE (hunting.md RIFTDAILY step 1): no fragments needed - to the waiting room, open the Rift Post, save its page, never enter
   const capture = /^capture$/i.test(String(arg || '').trim());
   const tier = riftTierFor(mates.map(m => m.lvl), R.tiers, arg && arg !== 'auto' && !capture ? arg : rules.tier);
@@ -24743,6 +25585,20 @@ async function riftRun(runId, arg) {
   const riftB = () => { try { rb.frags = riftMates().map(m => ({ name: m.name, frags: m.frags, lvl: m.lvl })); rb.inWaiting = riftHere(); instBoard({ rift: rb }); instWrite(); } catch (e) { } };
   instStart('rift', {}); instPhase('travel', `${tier.name}: to the Dimensional Gate Keeper`); riftB();
   riftLog(`start ${tier.name} rooms=${rules.rooms.join(',') || 'any'} reenter=${rules.reenter} runs=${rules.runs}`);
+  // RIFTSILENT: a line at least every 30 s for the whole run (the live run 2026-12-16 was silent for 106 s inside the fight)
+  RIFTS.beatAt = now(); RIFTS.roomAt = now();
+  if (RIFTS.beatTimer) { try { clearInterval(RIFTS.beatTimer); } catch (e) { } }
+  RIFTS.beatTimer = setInterval(() => {
+    try {
+      if (!RIFTS.run) { clearInterval(RIFTS.beatTimer); RIFTS.beatTimer = null; return; }
+      if (!riftBeatDue(RIFTS.beatAt, now(), 30000)) return;
+      RIFTS.beatAt = now();
+      let mobs = 0; try { snapMobs().forEach(m => { if (!m.IsDead && Math.hypot(m.X - Me.X, m.Y - Me.Y) < 1500) mobs++; }); } catch (e) { }
+      const names = teamNames().concat([Me.Name]).filter((n, i, a) => a.indexOf(n) === i);
+      const alive = names.filter(n => { if (n === Me.Name) return !Me.IsDead; const lp = livePos[n]; return lp && !lp.IsDead; }).length;
+      riftLog(riftBeatText({ phase: rb.rooms.length ? 'fight / hold' : 'waiting room / entry', task: state.task, room: rb.room, roomSecs: (now() - RIFTS.roomAt) / 1000, mobs, alive, total: names.length, inWaiting: riftHere(), x: Me.X, y: Me.Y, z: Me.Z }));
+    } catch (e) { }
+  }, 5000);
   // 1) to the outer Ziggurat of the nearest dungeon that has a Gate Keeper
   if (!riftHere()) {
     const gks = (R.gateKeepers || []).filter(g => g.dungeon && findDungeon(g.dungeon));
@@ -24755,10 +25611,10 @@ async function riftRun(runId, arg) {
     }
     if (!regroupAlive(runId)) return 'stopped';
     await waitForTeamHere(`rift: ${d.name}`);
-    const order = {}; teamNames().filter(n => n !== Me.Name).forEach((n, i) => { order[n] = i; });
-    App.emit('swarm.riftwait', { order });
-    await sleep(Object.keys(order).length * 3000 + 4000);
-    if (!(await riftToWaiting())) return 'could not get into the Rift waiting room (pages in Logs/rift_page_waiting_*.html)';
+    // RIFTENTRY (live 2026-12-16 19:35): the LEADER goes first and alone; the server takes the party along, only the members left behind click themselves
+    if (!(await riftToWaiting())) return capture && RIFTS.refused ? `capture: ${RIFTS.refused} - the page is saved, the team stays at the Ziggurat (a party with fragments is needed to see the waiting room)` : (RIFTS.refused ? `not entered: ${RIFTS.refused}` : 'could not get into the Rift waiting room (pages in Logs/rift_page_waiting_*.html)');
+    { await sleep(6000); const R2 = riftData(), left = riftLeftBehind(teamNames().filter(n => n !== Me.Name && !benched(n)).map(n => { const lp = livePos[n]; return { name: n, inWaiting: !!(lp && !lp.IsDead && R2 && riftInWaiting(lp.X, lp.Y, R2.waiting)) }; }));
+      if (left.length) { riftLog(`left behind: ${left.join(', ')} - they click the Ziggurat themselves`); const order = {}; left.forEach((n, i) => { order[n] = i; }); App.emit('swarm.riftwait', { order, only: left }); await sleep(left.length * 3000 + 4000); } }
   }
   instPhase('waiting', 'in the waiting room'); riftB();
   if (capture) {
@@ -24771,7 +25627,7 @@ async function riftRun(runId, arg) {
     riftLog(`capture: ${post.Name} links: ${t}`);
     return html ? `capture done: ${post.Name} page saved (Logs/rift_page_enter_${Me.Name}.html), links: ${t}` : `capture: ${post.Name} did not answer`;
   }
-  let runs = 0, entries = 0, result = '';
+  let runs = 0, entries = 0, result = '', riftDone = false;
   while (runs < rules.runs && regroupAlive(runId) && !Me.IsDead) {
     // 2) the waiting room: the whole team, then the Rift Post of the tier
     await instPauseGate(runId);
@@ -24783,16 +25639,16 @@ async function riftRun(runId, arg) {
     if (!f2.ok) { result = (entries ? `${entries} entr${entries === 1 ? 'y' : 'ies'} done, ` : '') + `out of fragments (${f2.short.join(', ')})`; break; }
     if (tier.postAt && Math.hypot(tier.postAt.x - Me.X, tier.postAt.y - Me.Y) > 200) await leadTeamWalk(tier.postAt.x, tier.postAt.y, tier.postAt.z, 150, 60000);
     { const t0 = now(); let w = wholeTeamHere(900); while (!w.ok && now() - t0 < 60000) { await sleep(2000); w = wholeTeamHere(900); } }
-    let en = null;
+    let en = null; const portBefore = state.portAt || 0;   // RIFTORDER: "entered" = a real teleport since this click
     for (let tr = 0; tr < 3 && regroupAlive(runId); tr++) {
       en = await riftClick(new RegExp('Rift Post|' + tier.name, 'i'), 'enter', tier.name, 900);
       if (en.ok || !riftHere()) break;
       if (/full|capacity|too many|already/i.test(en.why)) { setTask('rift: the tier is full - waiting 60 s'); await sleep(60000); continue; }
       break;
     }
-    await sleep(2000);
-    if (riftHere()) {
-      const why = en ? en.why : '?';
+    { const w0 = now(); while (now() - w0 < 8000 && !riftEntered({ inWaiting: riftHere(), portBefore, portAfter: state.portAt || 0 })) await sleep(500); }
+    if (!riftEntered({ inWaiting: riftHere(), portBefore, portAfter: state.portAt || 0 })) {   // RIFTORDER: no teleport = not entered (the old check only looked at the waiting-room box)
+      const why = en ? (en.why || (en.r ? 'the click gave: ' + en.r : '')) : '?';
       const pick = await instAsk({ id: 'rift-post', text: `The Rift Post did not let us in`, why: String(why).slice(0, 200), fixes: [{ label: 'Try again', fix: 'answer rift-post Try again' }, { label: 'Stop the run', fix: 'answer rift-post Stop the run' }], def: 'Stop the run', waitMs: 120000 }, runId);
       if (pick === 'Try again') { runs = runs; continue; }
       result = `the Rift Post did not let us in: ${why}`; break;
@@ -24806,9 +25662,9 @@ async function riftRun(runId, arg) {
       setTask('rift: new room - the team gathers'); App.emit('swarm.appear', { why: 'rift room' });
       await sleep(R.spawnMs || RIFTDEF.spawnMs);
       let room = 0; for (let i = 0; i < 10 && !room; i++) { room = riftRoomOf(R.rooms[tier.n], riftSeenIds()); if (!room) await sleep(2000); }
-      rooms++;
+      rooms++; RIFTS.roomAt = now(); RIFTS.roomN = rooms;
       const boss = !!(room && R.rooms[tier.n][room] && R.rooms[tier.n][room].boss);
-      let dec = riftRoomDecide({ room, wanted: rules.rooms, jumpUsed, reenter: rules.reenter, fragsOk: riftFragShort(riftMates(), tier.cost).ok });
+      let dec = riftRoomDecide({ room, boss, bossKill: rules.bossKill, wanted: rules.rooms, jumpUsed, reenter: rules.reenter, fragsOk: riftFragShort(riftMates(), tier.cost).ok });
       { const f = instTake(['jump', 'exit', 'stay']); if (f) { dec = f.verb === 'stay' ? 'fight' : f.verb; riftLog(`owner: ${f.verb} in room ${room || '?'}`); } }   // INSTLIVE: the owner's call wins
       rb.room = room; rb.boss = boss; rb.rooms.push({ entry: entries, n: room, boss, dec, at: new Date().toISOString() }); if (rb.rooms.length > 30) rb.rooms.shift();
       instPhase('room', `room ${room || '?'}${boss ? ' (Anakazel)' : ''}: ${dec === 'fight' ? 'fighting' : dec === 'jump' ? 'jumping to another room' : 'out and in again'}`); riftB();
@@ -24822,14 +25678,30 @@ async function riftRun(runId, arg) {
       }
       // INSTLIVE: Jump / Exit pressed during the fight = the leader clicks it at once (the rift moves us, the hold step ends on the port)
       INST.onFix = (f) => { if ((f.verb === 'jump' || f.verb === 'exit') && !INST.fixBusy) { INST.fixBusy = true; instTake([f.verb]); riftClick(/./, f.verb, tier.name, 1500).then(c => { riftLog(`owner ${f.verb}: ${c.ok ? 'ok' : c.why}`); instEvent(`${f.verb}: ${c.ok ? 'done' : 'failed - ' + c.why}`); if (c.ok && f.verb === 'jump') { jumpUsed = true; rb.jumpUsed = true; } }).catch(() => { }).then(() => { INST.fixBusy = false; }); } };
-      const fight = await teamStep(runId, 'riftfight', (R.roomMaxMs || RIFTDEF.roomMaxMs) + 60000, { boss: 'Anakazel', portAt });
+      const fight = await teamStep(runId, 'riftfight', (R.roomMaxMs || RIFTDEF.roomMaxMs) + 60000, { boss: 'Anakazel', portAt, bossEnd: boss && rules.bossKill, bossRoom: boss });
       INST.onFix = null;
       const res = (fight.got[Me.Name] || {}).msg || '?';
       { const last = rb.rooms[rb.rooms.length - 1]; if (last) { last.result = res; last.min = Math.round((now() - t0) / 6000) / 10; } } riftB();
       riftLog(`room ${room || '?'} ended: ${res} after ${Math.round((now() - t0) / 60000)} min`);
       if (res === 'wiped' || Me.IsDead) { result = `wiped in room ${room || '?'}`; break; }
+      if (res === 'bossdone') {   // RIFTDONE: the boss room is cleared and the server does not send us out - the run ends itself with the leader's normal town return for everyone
+        riftLog(`room ${room || '?'}: boss room cleared (${state.riftDoneWhy === 'waited' ? 'waited > 3 min in the cleared room, no server move' : 'no monster near for 30 s'}), all members alive`);
+        setTask('rift: boss room cleared - looting, then back to town'); await sleep(8000);   // brief loot: the characters' own pickup runs meanwhile
+        riftLog('rift: done - boss room cleared, back to town'); note('rift: done - boss room cleared, back to town', true); SayToParty('[rift] done - boss room cleared, back to town');
+        riftDone = true; result = `${entries} entr${entries === 1 ? 'y' : 'ies'}, boss room cleared in room ${room || '?'}`;
+        try { lastTownCmd = 0; await townCommand('rift: done - boss room cleared', 'Giran'); } catch (e) { logError('rift done town', e); }
+        break;
+      }
       if (res === 'timeout' && !riftHere()) { const c = await riftClick(/./, 'exit', tier.name, 1500); riftLog(`room took too long - exit: ${c.ok ? 'ok' : c.why}`); await sleep(3000); }
+      // RIFTBOSS: Anakazel is dead - the party leaves with the exit link when it is known, else it waits for the rift to send it back (never starts a new fight loop on the dead boss)
+      if (res === 'cleared' && boss && rules.bossKill && !riftHere()) {
+        riftLog('Anakazel dead - leaving the boss room'); SayToParty('[rift] Anakazel is dead - leaving the boss room');
+        const c = await riftClick(/./, 'exit', tier.name, 1500); if (!c.ok) riftLog(`boss room exit: ${c.why} - waiting for the rift to send us back`);
+        const w0 = now(); while (!riftHere() && (state.portAt || 0) <= portAt && now() - w0 < 600000 && regroupAlive(runId) && !Me.IsDead) await sleep(3000);
+      }
     }
+    riftLog(`rift ended: ${riftHere() ? 'back in the waiting room' : (Me.IsDead ? 'I died' : 'run stopped')} after ${rooms} room${rooms === 1 ? '' : 's'} (entry ${entries})`);   // RIFTSILENT
+    if (riftDone) break;   // RIFTDONE: result already set, the team is on its way to town
     result = `${entries} entr${entries === 1 ? 'y' : 'ies'}, last one ${rooms} room${rooms === 1 ? '' : 's'}`;
     instPhase('waiting', `back in the waiting room after entry ${entries}`); riftB();
     if (Me.IsDead) break;
@@ -24852,6 +25724,186 @@ async function dungeonToZiggurat(d) {
   } finally { state.walkOnly = false; }
   return near();
 }
+
+// ===== CHAMBER OF DELUSION DAILIES (owner 2026-12-16 "build ALL", LuckyStrikz DM 12-12 20:32 "daily Great Seal (Square) + Tower of Seal (one completion per day)";
+// hunting.md DELUSION; WORKPLAN P7.21). Facts ONLY from the datapack (Scripts/data/delusion.json): Pathfinder Worker in 6 towns -> the hall -> the
+// Guardian of the Great Seal / Tower of Seal (party LEADER enters, every member within 1000, level 80+) -> 9 rooms, the room changes every 8-10 min,
+// the last room is the raid room (Aenkinel); the daily lock resets 06:30. Party setting (Daily section): Logs/daily_enabled.json
+// <leader>.delusionSquare / .delusionTower, default OFF. The link texts are the datapack's, NOT confirmed on L2Toggle: until delusion.json
+// live.confirmed is true the daily only says "due, texts not confirmed" and clicks nothing; '!delusionprobe <name>' (read-only, like !ssprobe) saves the
+// live Pathfinder / Guardian pages to Logs/delusionprobe.json so the owner can confirm them.
+// DELUSION-PURE-BEGIN
+const DELDEF = { minLevel: 80, minParty: 2 };
+/** which chamber is due: o = { cfg (delusion.json), on: { square, tower }, levels: [..], done: { 'delusion-square': ts }, tries: { 'delusion-square': n } }
+ *  -> { pick: { key, ... } | null, status: 'ok' | 'open' | 'none', why }  ('open' = due, but the live link texts are not confirmed yet: nothing is clicked) */
+function delusionDue(o) {
+  o = o || {}; const cfg = o.cfg || {}, ch = cfg.chambers || {}, minL = Number(cfg.minLevel) || DELDEF.minLevel, minP = Number(cfg.minParty) || DELDEF.minParty;
+  const lv = (o.levels || []).map(Number).filter(n => n > 0), none = (why) => ({ pick: null, status: 'none', why });
+  const want = ['square', 'tower'].filter(k => ch[k] && o.on && o.on[k]);
+  if (!want.length) return none('switched off');
+  if (lv.length < minP) return none(`a party of ${minP} or more is needed (${lv.length})`);
+  const lo = Math.min(...lv); if (lo < minL) return none(`the lowest level is ${lo}, the Chamber of Delusion needs ${minL}`);
+  const free = want.filter(k => !(o.done && o.done['delusion-' + k]) && (((o.tries && o.tries['delusion-' + k]) || 0) < 2));
+  if (!free.length) return none('done for today');
+  const k = free[0], pick = Object.assign({ key: k }, ch[k]);
+  if (!(cfg.live && cfg.live.confirmed === true)) return { pick, status: 'open', why: 'the entry link texts are not confirmed on L2Toggle yet (run !delusionprobe <name>, then set live.confirmed in Scripts/data/delusion.json)' };
+  return { pick, status: 'ok', why: '' };
+}
+/** the probe only opens information pages: "Ask about ..." (never Challenge / Enter / Wake up / a multisell) */
+function delusionInfoLink(text) { const t = String(text || ''); return /^\s*ask about/i.test(t) && !/challenge|enter the|wake up|tea leaves/i.test(t); }
+/** am I in the hall / out of it: hall = { x, y, z, r } */
+function delusionInHall(x, y, z, hall) { return !!hall && Math.hypot(Number(x) - hall.x, Number(y) - hall.y) < (hall.r || 1800) && Math.abs(Number(z) - hall.z) < 600; }
+/** the result text of a run -> 'done' (counts for today) | 'failed' */
+function delusionVerdict(msg) { return /cleared|boss (is )?dead|may not re-enter|#2100/i.test(String(msg || '')) ? 'done' : 'failed'; }
+// DELUSION-PURE-END
+let delusionCache = { at: 0, v: {} };
+function delusionCfg() { if (now() - delusionCache.at > 20000) { delusionCache.at = now(); try { delusionCache.v = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\delusion.json`)).replace(/^﻿/, '')); } catch (e) { delusionCache.v = {}; } } return delusionCache.v; }
+function delLog(msg) { try { appendShared(SWARM_ROOT + '\\Logs\\delusion.log', `${new Date().toISOString()}\t${Me.Name}\t${msg}\r\n`); } catch (e) { } }
+function delHere() { const c = delusionCfg(); return delusionInHall(Me.X, Me.Y, Me.Z, c.hall); }
+/** talk to the nearest NPC of re, walk steps of link texts (one clear match each), the last click should teleport -> { ok, why } (every page saved) */
+async function delClick(re, steps, label, radius) {
+  let npc = null, bd = radius || 1800; try { snapNpcs().forEach(n => { if (!re.test(String(n.Name))) return; const d = Math.hypot(n.X - Me.X, n.Y - Me.Y); if (d < bd && Math.abs(n.Z - meSnap().Z) < 500) { bd = d; npc = n.ref; } }); } catch (e) { }
+  if (!npc) return { ok: false, why: `no ${re.source} near me` };
+  if (Distance(npc) > 120) { try { await walkDirect(npc.X, npc.Y, npc.Z, 90, 20000); } catch (e) { } }
+  let html = await openNpc(npc); if (!html) return { ok: false, why: `${npc.Name} did not answer` };
+  let res = 'page';
+  for (let i = 0; i < steps.length && html; i++) {
+    try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\delusion_page_${label}${i}_${Me.Name}.html`, String(html)); } catch (e) { }
+    const links = npcLinks(String(html)), want = (steps[i] || []).map(x => String(x).toLowerCase());
+    const hit = links.filter(l => want.some(w => String(l.text || '').replace(/&#39;|&apos;|’/g, "'").toLowerCase().includes(w)));
+    if (hit.length !== 1) { const t = links.map(l => l.text).join(' | ').slice(0, 240); delLog(`${label} step ${i + 1}: ${hit.length} matches at ${npc.Name}: ${t}`); return { ok: false, why: `step ${i + 1} at ${npc.Name}: ${hit.length ? 'two links match' : 'no confirmed link'} (${t})` }; }
+    delLog(`${label}: ${npc.Name} -> "${hit[0].text}"`);
+    res = await dlgTpOrPage(hit[0], 10000, npc.Name, {}); html = res === 'page' ? lastNpcHtml : '';
+  }
+  return { ok: res === 'tp', why: res === 'tp' ? '' : `the last click at ${npc.Name} gave: ${res}` };
+}
+function delMates() { const out = [{ name: Me.Name, lv: num(Me.Level) }]; try { teamNames().forEach(n => { if (n === Me.Name || benched(n)) return; const p = partyMember(n), lp = livePos[n] || {}; out.push({ name: n, lv: Number(p && p.Level) || Number(lp.lvl) || 0 }); }); } catch (e) { } return out; }
+function delBossName(ch) { let nm = ''; try { snapMobs().forEach(m => { if (!nm && (ch.boss.names || []).some(x => String(m.Name).toLowerCase() === String(x).toLowerCase())) nm = String(m.Name); }); } catch (e) { } return nm || ((ch.boss && ch.boss.names) || ['Aenkinel'])[0]; }
+// member side: the Pathfinder Worker's "Challenge" click (it teleports only the clicker)
+async function delusionToHall() {
+  const c = delusionCfg(); if (delHere()) return true;
+  stopCombatG(); followHold(120000);
+  try { for (let i = 0; i < 2 && !delHere() && !Me.IsDead; i++) { const r = await delClick(/Pathfinder Worker/i, (c.links || {}).pathfinderSteps || [], 'pathfinder', 1800); await sleep(2500); if (!delHere()) delLog(`to the hall: try ${i + 1} failed (${r.why})`); } }
+  finally { state.followHoldUntil = 0; }
+  if (delHere()) { appearBurst('delusion hall'); return true; } return false;
+}
+App.on('swarm.delhall', async (e) => {
+  try { if (e.source.characterName !== CONFIG.leader || isLeader()) return;
+    await sleep(((e.data.order || {})[Me.Name] || 0) * 3000 + 500);
+    const ok = await delusionToHall(); note(`delusion: ${ok ? 'in the hall' : 'could NOT get into the hall'}`, true);
+  } catch (er) { logError('delhall', er); }
+});
+/** the leader's whole run (leaderMission 'delusion'). -> result text */
+async function delusionRun(runId, key) {
+  const c = delusionCfg(), ch = (c.chambers || {})[key]; if (!ch) return `no such chamber "${key}" (square | tower)`;
+  const mates = delMates(), due = delusionDue({ cfg: c, on: { [key]: true }, levels: mates.map(m => m.lv), done: {}, tries: {} });
+  if (!due.pick) return `not started: ${due.why}`;
+  if (due.status === 'open') return `not started: ${due.why}`;
+  SayToParty(`[delusion] ${ch.short}: to the Pathfinder Worker, the hall, the Guardian`);
+  delLog(`start ${key} (${mates.map(m => m.name + ' ' + m.lv).join(', ')})`);
+  if (!delHere()) {
+    const pf = (c.pathfinders || []).filter(p => townKeyFor(p.town)).sort((a, b) => Math.hypot(a.x - Me.X, a.y - Me.Y) - Math.hypot(b.x - Me.X, b.y - Me.Y))[0];
+    if (!pf) return 'no town with a Pathfinder Worker in the data';
+    setTask(`delusion: travelling to ${pf.town} (Pathfinder Worker)`);
+    if (Math.hypot(pf.x - Me.X, pf.y - Me.Y) > 1500) { if (currentTownKey() !== townKeyFor(pf.town) && !(await teamTeleport(pf.town, 'delusion'))) return `could not get to ${pf.town}: ${gkFail || '?'}`; await waitForTeamHere(`delusion: ${pf.town}`); await leadTeamWalk(pf.x, pf.y, pf.z, 300, 180000); }
+    if (!regroupAlive(runId)) return 'stopped';
+    const order = {}; teamNames().filter(n => n !== Me.Name).forEach((n, i) => { order[n] = i; });
+    App.emit('swarm.delhall', { order }); await sleep(Object.keys(order).length * 3000 + 4000);
+    if (!(await delusionToHall())) return 'could not get into the hall (pages in Logs/delusion_page_pathfinder*.html)';
+  }
+  { const t0 = now(); let w = wholeTeamHere(900); while (!w.ok && now() - t0 < 120000 && regroupAlive(runId)) { await sleep(2000); w = wholeTeamHere(900); } if (!w.ok) return 'not entered: the team is not together in the hall'; }
+  const g = ch.guardian; if (Math.hypot(g.x - Me.X, g.y - Me.Y) > 400) await leadTeamWalk(g.x, g.y, g.z, 150, 120000);
+  const portBefore = state.portAt || 0;
+  const en = await delClick(key === 'tower' ? /Guardian of (the )?Tower/i : /Guardian of (the )?Great/i, [ch.enter], 'enter', 900);
+  { const w0 = now(); while (now() - w0 < 10000 && !(!delHere() && (state.portAt || 0) > portBefore)) await sleep(500); }
+  if (delHere() || (state.portAt || 0) <= portBefore) return `not entered: ${en.why || 'no teleport after the click'}`;
+  delLog(`entered ${key}`); SayToParty(`[delusion] in the ${ch.short} - fighting room by room`);
+  let rooms = 0, result = '', bossDead = false; const t0 = now();
+  while (!delHere() && regroupAlive(runId) && !Me.IsDead && now() - t0 < (Number(c.durationMin) + 25) * 60000) {
+    const portAt = state.portAt || 0; rooms++; setTask('delusion: new room - the team gathers'); App.emit('swarm.appear', { why: 'delusion room' }); await sleep(8000);
+    const fight = await teamStep(runId, 'riftfight', 50 * 60000, { boss: delBossName(ch), portAt, bossEnd: true });
+    const res = (fight.got[Me.Name] || {}).msg || '?'; delLog(`room ${rooms} ended: ${res}`);
+    if (res === 'wiped' || Me.IsDead) { result = `wiped in room ${rooms}`; break; }
+    if (res === 'cleared') { bossDead = true; break; }
+    if (res === 'timeout') { result = `room ${rooms} timed out`; break; }
+  }
+  if (bossDead) { result = `cleared: the boss is dead after ${rooms} room${rooms === 1 ? '' : 's'}`; SayToParty('[delusion] the boss is dead'); }
+  else if (!result) result = `left after ${rooms} room${rooms === 1 ? '' : 's'} (the chamber ended)`;
+  // out again: the server sends everyone to the hall when the time is up; else the town command (never idles in the chamber)
+  { const w0 = now(); while (!delHere() && now() - w0 < 120000 && !Me.IsDead) await sleep(3000); }
+  if (!delHere() && !Me.IsDead) { try { lastTownCmd = 0; await townCommand('delusion: done', 'Giran'); } catch (e) { } }
+  return result;
+}
+// '!delusionprobe <name>' (READ-ONLY, like !ssprobe): the named character opens the Pathfinder Worker (and a Guardian when it stands in the hall) of the place
+// it stands in, clicks ONLY "Ask about ..." information links, saves every page to Logs/delusionprobe_<name>_<n>.html and the link texts to Logs/delusionprobe.json.
+let delProbeBusy = false;
+async function delusionProbe() {
+  if (delProbeBusy) { note('delusionprobe: a probe runs already', true); return; }
+  if (inRaid() || state.mode === 'mission') { note('delusionprobe: not now, a raid / mission runs', true); return; }
+  const c = delusionCfg(), want = /Pathfinder Worker|Guardian of (Great|Tower)/i;
+  const live = () => { const out = []; try { snapNpcs().forEach(x => { if (want.test(String(x.Name)) && Math.hypot(x.X - Me.X, x.Y - Me.Y) < 1500) out.push(x.ref); }); } catch (e) { } return out; };
+  let npcs = live();
+  if (!npcs.length) { const p = (c.pathfinders || []).filter(q => Math.hypot(q.x - Me.X, q.y - Me.Y) < 4000 && Math.abs(q.z - Me.Z) < 1500)[0]; if (p) { delProbeBusy = true; errandStart('delprobe', 120000); try { followHold(120000); standUp(); await walkTo(p.x, p.y - 90, p.z, 120, 60000); } finally { delProbeBusy = false; errandEnd('delprobe'); } npcs = live(); } }
+  if (!npcs.length) { note('delusionprobe: no Pathfinder Worker / Guardian near me - stand in Gludio, Dion, Rune, Schuttgart, Oren or Heine (the probe never travels)', true); return; }
+  delProbeBusy = true; errandStart('delprobe', 300000);
+  const pages = [], out = { at: new Date().toISOString(), by: Me.Name, npcs: [], pages };
+  try {
+    for (const npc of npcs.slice(0, 3)) {
+      out.npc = String(npc.Name || ''); out.npcs.push(out.npc);
+      const seen = {}, queue = [[]]; let clicks = 0;
+      while (queue.length && clicks < 6 && !Me.IsDead) {
+        const path = queue.shift(); let html = await openNpc(npc); if (!html) break; let ok = true;
+        for (const w of path) { const l = npcLinks(String(html)).find(x => x.text === w); if (!l || !delusionInfoLink(l.text)) { ok = false; break; } clicks++; html = await dlgPage(l, 8000, npc.Name, { reclick: false }); await sleep(400); if (!html) { ok = false; break; } }
+        if (!ok) continue;
+        const n = pages.length; try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\delusionprobe_${Me.Name}_${n}.html`, String(html)); } catch (e) { }
+        const links = npcLinks(String(html)).map(l => l.text);
+        pages.push({ n, npc: out.npc, path, text: htmlText(String(html)).slice(0, 400), links, notClicked: links.filter(x => !delusionInfoLink(x)) });
+        if (path.length < 2) links.forEach(x => { if (delusionInfoLink(x) && !seen[x]) { seen[x] = 1; queue.push(path.concat([x])); } });
+      }
+    }
+    try { File.WriteAllText(`${SWARM_ROOT}\\Logs\\delusionprobe.json`, JSON.stringify(out, null, 1)); } catch (e) { }
+    delLog(`probe: ${pages.length} pages at ${out.npcs.join(', ')} - Logs/delusionprobe.json`);
+    note(`delusionprobe: ${pages.length} pages saved (Logs/delusionprobe.json) - nothing was entered or clicked except "Ask about" pages`, true);
+  } catch (e) { logError('delusionprobe', e); }
+  finally { delProbeBusy = false; errandEnd('delprobe'); followHold(180000); }
+}
+// the daily check (the leader, every minute) - same guards as the daily Kamaloka; OFF unless the party switch is on
+const delDaily = { busy: false, told: {} };
+setInterval(() => {
+  try {
+    if (!leadMode() || !state.role || !isLeader() || daily.busy || delDaily.busy || !IsCharacterReady() || Me.IsDead) return;
+    const on = { square: dailyEnabled('delusionSquare'), tower: dailyEnabled('delusionTower') };
+    if (!on.square && !on.tower) return;
+    if (leadPaused() || inRaid() || (regroupRun && !raidHunt.active) || leadRunBusy || state.mode === 'raidclear') return;
+    try { if (oqActive(orderState.seq) || now() - (daily.orderAt || 0) < DAILY_ORDER_GAP_MS) return; } catch (e) { }
+    try { if (nonstopOn()) return; } catch (e) { }
+    try { if (htHolds('daily Delusion')) return; } catch (e) { }
+    try { if (!rcAuto('delusion')) return; } catch (e) { }
+    const mates = delMates(); if (mates.length < rosterTeam().filter(n => !oopMember(n)).length + 1) return;   // the whole team must be in the party
+    const j = dailyLoad(), d = delusionDue({ cfg: delusionCfg(), on, levels: mates.map(m => m.lv), done: j.done, tries: j.tries });
+    if (!d.pick) return;
+    if (d.status === 'open') { const tk = dailyDay() + d.pick.key; if (!delDaily.told[tk]) { delDaily.told[tk] = 1; delLog(`daily ${d.pick.key}: due, but ${d.why}`); note(`daily: ${d.pick.short} is due - ${d.why}`, true); try { appendShared(SWARM_ROOT + '\\Logs\\daily.log', `${new Date().toISOString()}\t${Me.Name}\tdelusion-${d.pick.key}\topen\t${d.why}\r\n`); } catch (e) { } } return; }
+    if (!runAuto('daily Delusion')) return;
+    delDaily.busy = true; daily.busy = true;
+    (async () => {
+      const k = d.pick, id = 'delusion-' + k.key, wasHunt = raidHunt.active, wasLevel = autoLvl.active;
+      note(`daily: ${k.short} is due today - the team steps aside after the current fight`, true); SayToParty(`[daily] ${k.short} next`);
+      if (raidHunt.active) { raidHunt.stop = true; const t0 = now(); while (raidHunt.active && now() - t0 < 1800000) await sleep(3000); }
+      if (autoLvl.active) { autoLvl.stop = true; const t0 = now(); while (autoLvl.active && now() - t0 < 60000) await sleep(1000); }
+      { const t0 = now(); while ((regroupRun || leadRunBusy || inRaid()) && now() - t0 < 900000) await sleep(3000); }
+      daily.lastResult = null;
+      if (!dailyEnabled(k.key === 'square' ? 'delusionSquare' : 'delusionTower') || leadPaused() || now() - (daily.orderAt || 0) < 600000) { note(`daily: ${k.short} cancelled (switched off or a new order)`, true); return; }
+      try { if (!regroupRun) await leaderMission('delusion', k.key, { auto: true }); } catch (e) { logError('daily delusion', e); }
+      const r = daily.lastResult, j2 = dailyLoad(); j2.tries[id] = (j2.tries[id] || 0) + 1;
+      if (r && delusionVerdict(r.msg) === 'done') j2.done[id] = new Date().toISOString() + ' ' + (r.msg || '');
+      dailySave(j2);
+      note(`daily: ${k.short} - ${r ? (r.ok ? 'done: ' : 'failed: ') + r.msg : 'no result'}`, true);
+      try { appendShared(SWARM_ROOT + '\\Logs\\daily.log', `${new Date().toISOString()}\t${Me.Name}\t${id}\t${r ? (r.ok ? 'ok' : 'fail') : '?'}\t${r ? r.msg : ''}\r\n`); } catch (e) { }
+      if (wasHunt && !leadPaused()) raidHuntLoop(1, 99).catch(e => logError('raidhunt after delusion', e));
+      else if (wasLevel && !leadPaused()) autoLevelLoop(false).catch(e => logError('autolevel after delusion', e));
+    })().catch(e => logError('daily delusion', e)).finally(() => { delDaily.busy = false; daily.busy = false; });
+  } catch (e) { logError('delusion daily tick', e); }
+}, 60000);
 
 async function leaderMission(kind, arg, opt) {
   if (!isLeader()) return;
@@ -24977,13 +26029,34 @@ async function leaderMission(kind, arg, opt) {
       return;
     } else if (kind === 'rift') {
       // RIFT-2026-12-12: the Dimensional Rift (riftRun above); the team's mission mode keeps the watchdogs off while it runs
+      const wasHunt = raidHunt.active, wasLevel = autoLvl.active || (() => { try { const a0 = getActivity(); return !!(a0 && a0.type === 'autolevel'); } catch (e) { return false; } })();   // RIFTORDER: back to the previous activity afterwards
       await teamStep(runId, 'pause', 15000);
       let res = '?';
       try { res = await riftRun(runId, arg); } catch (e) { logError('rift', e); res = 'error: ' + String(e && e.message || e).slice(0, 120); }
+      RIFTS.run = false;
       try { INST.onFix = null; if (instActive('rift')) instEnd(res); } catch (e) { }   // INSTLIVE
       riftLog('end: ' + res); SayToParty(`[rift] ${res}`); note(`rift: ${res}`, true);
       daily.lastResult = { id: 'rift', ok: !/^(no |not |could not|the Rift|wiped|error)/i.test(res), msg: res };
       if (riftHere()) { try { lastTownCmd = 0; await townCommand('rift: done - out of the waiting room', 'Giran'); } catch (e) { } }
+      await teamStep(runId, 'home', g.homeTimeoutMs);
+      await teamStep(runId, 'resume', 15000);
+      // RIFTORDER (WORKPLAN P7.3, Grigory 12-14 "after farming rooms they stand AFK in Giran ~3 h"): the team never idles in town after the run - the activity from before comes back (same as the daily Kamaloka)
+      try {
+        const seq0 = orderState.seq;   // started after this mission has let go of the team (regroupRun is cleared when leaderMission returns); a newer order wins
+        setTimeout(() => { try {
+          if (orderState.seq !== seq0 || leadPaused() || regroupRun || !runAuto('rift back')) return;
+          if (wasHunt && !raidHunt.active) { note('rift: done - back to the raid hunt', true); raidHuntLoop(1, 99).catch(e => logError('raidhunt after rift', e)); }
+          else if (wasLevel && !autoLvl.active) { note('rift: done - back to leveling', true); autoLevelLoop(false).catch(e => logError('autolevel after rift', e)); }
+        } catch (e) { logError('rift back', e); } }, 6000);
+      } catch (e) { logError('rift back', e); }
+      return;
+    } else if (kind === 'delusion') {
+      // DELUSION-2026-12-16: the Chamber of Delusion (Great Seal / Tower of Seal) - the daily or '!mission delusion square|tower'
+      await teamStep(runId, 'pause', 15000);
+      let res = '?';
+      try { res = await delusionRun(runId, /tower/i.test(String(arg || '')) ? 'tower' : 'square'); } catch (e) { logError('delusion', e); res = 'error: ' + String(e && e.message || e).slice(0, 120); }
+      delLog('end: ' + res); SayToParty(`[delusion] ${res}`); note(`delusion: ${res}`, true);
+      daily.lastResult = { id: 'delusion', ok: delusionVerdict(res) === 'done', msg: res };
       await teamStep(runId, 'home', g.homeTimeoutMs);
       await teamStep(runId, 'resume', 15000);
       return;
@@ -25161,7 +26234,7 @@ function huntingSpots() {
 }
 
 const autoLvl = { active: false, stop: false, spot: null, solo: false, since: 0, bad: {}, killTimes: [], expMark: null, mobLevels: [] };
-const spotBad = (name) => autoLvl.bad[name] && autoLvl.bad[name] > now();
+const spotBad = (name) => (autoLvl.bad[name] && autoLvl.bad[name] > now()) || spotBadMatch(autoLvl.bad, name, now());   // SPOTPLACE-2026-12-16: the same place under another label ("(Lv61-65)" vs "(Lv60-65)") is banned too
 // skipped spots survive script reloads (every deploy reset them, so Tank1 went back to the dead Necropolis, 2026-10-04)
 const spotBadFile = () => `${SWARM_ROOT}\\Logs\\spot_bad_${Me.Name}.json`;
 setTimeout(() => { try { Object.assign(autoLvl.bad, JSON.parse(File.ReadAllText(spotBadFile()))); } catch (e) { } }, 3000);
@@ -25280,12 +26353,37 @@ function foreignClaims(fresh) {
   Object.keys(claimCache.j || {}).forEach(k => { const c = claimCache.j[k]; if (k.charAt(0) === '_' || !c || c.team === mine || now() - num(c.at) > ttl) return; out.push(Object.assign({ key: k }, c)); });
   return out;
 }
+// CLAIMBORDER-PURE-BEGIN  CLAIMBORDER-2026-12-16 (WORKPLAN P7.11, tester LuckyStrikz: Keith and Ralf hunted two NEIGHBOURING Primeval Isle areas and fought over the
+// mobs at the shared border; claimOverlaps said two different field areas never share ground): two field areas whose polygons touch (field_areas.json
+// neighbours[].touching) count as overlapping; rooms stay exclusive. nbTouch(a, b) = are field areas a and b neighbours that touch?
+function claimBorderOverlap(key, ckey, nbTouch) {
+  const ka = /^area:(.+)$/.exec(String(key || '')), kb = /^area:(.+)$/.exec(String(ckey || ''));
+  if (!ka || !kb || ka[1] === kb[1]) return false;
+  try { return !!nbTouch(ka[1], kb[1]); } catch (e) { return false; }
+}
+/** the name the party card shows as "claimed": my claimed spot while I lead a hunt (not only after the file write finished), else my team's claim in the file */
+function claimedName(o) {
+  const x = o || {};
+  if (x.spotName && (x.had || x.active) && !x.assist) return String(x.spotName);
+  return x.fileName ? String(x.fileName) : '';
+}
+// CLAIMBORDER-PURE-END
+let faTouchIdx = null, faTouchStamp = '';
+/** host: do field areas a and b touch (neighbours[].touching, either direction)? */
+function faTouching(a, b) {
+  const FA = fieldAreas(); if (!FA || !Array.isArray(FA.regions)) return false;
+  if (!faTouchIdx || faTouchStamp !== fareasStamp) {
+    faTouchIdx = {}; faTouchStamp = fareasStamp;
+    FA.regions.forEach(R => (R.areas || []).forEach(ar => (ar.neighbours || []).forEach(n => { if (n && n.touching) { (faTouchIdx[ar.id] || (faTouchIdx[ar.id] = {}))[n.id] = 1; (faTouchIdx[n.id] || (faTouchIdx[n.id] = {}))[ar.id] = 1; } })));
+  }
+  return !!(faTouchIdx[a] && faTouchIdx[a][b]);
+}
 /** A claim c overlaps (key, centre, radius): same key, or centres within max(claimRadius, the smaller radius) on the same floor. */
 function claimOverlaps(c, center, radius, key) {
   if (key && c.key === key) return true;
   // two FIELD AREAS (or an area and a room) never share ground (field_areas.js cells are exclusive): only the same key overlaps (2026-10-08 22:45)
   { const isA = (k) => /^area:/.test(String(k || '')), isAR = (k) => /^(area|room):/.test(String(k || ''));
-    if (key && c.key && isAR(key) && isAR(c.key)) return false; }   // ROOMCLAIM-2026-10-14: two different ROOMS never share ground either (Spoiler3 yielded the 'straight' Lith Guard room to Spoiler2's 'left' one 1,366 times in 90 min)
+    if (key && c.key && isAR(key) && isAR(c.key)) return claimBorderOverlap(key, c.key, faTouching); }   // CLAIMBORDER-2026-12-16: neighbouring areas that touch share a border = overlap   // ROOMCLAIM-2026-10-14: two different ROOMS never share ground either (Spoiler3 yielded the 'straight' Lith Guard room to Spoiler2's 'left' one 1,366 times in 90 min)
   const cc = c.center; if (!center || !cc || !isFinite(cc.x) || !isFinite(cc.y)) return false;
   if (isFinite(center.z) && isFinite(cc.z) && center.z !== null && cc.z !== null && Math.abs(center.z - cc.z) > 1000) return false;   // another floor
   return Math.hypot(center.x - cc.x, center.y - cc.y) < Math.max(leadNum('claimRadius', 1500), Math.min(num(radius) || 0, num(c.radius) || 0));
@@ -26099,30 +27197,42 @@ const huntSkip = { at: 0, ids: {}, ok: {} };
 // that is hitting one of us when the current target is hitting nobody: the one on a healer first, then the one on me, then the nearest.
 // Every member reports its attacker (swarm.attacked -> inst.attackers {id: {at, on}}); my own hits are lastAttackerOnMe.
 // ATTACKFIRST-PURE-BEGIN
-var ATTACKFIRST = { freshMs: 5000, reach: 1500 };
-/** o = { cur: current target id | 0, me, team: [names], healers: [names], hits: [{ id, on, at, d }] (d = distance from me, alive monsters only), now }
- *  -> null (keep the current target) | { id, on, why } */
+// PROTECTHEALER-2026-12-16 (owner: "Inspector is not actively killing monsters that are attacking the healer, so the healer out of party is dying
+// from aggressive mobs while the main character just leaves the healer to die"; port of Hive PROTECTHEALER R5.9 / ProtectConfig): o.protect =
+// { on, names: [the protected characters, default = the healers], dist } -> a monster on a protected character (in the party or out of it, not me)
+// beats finishing my own target, unless my target is one of those; its hit counts for 12 s (Hive threats) within dist (1500). protect false /
+// { on: false } (the party switch) = the old rule: finish my target when it hits one of us.
+var ATTACKFIRST = { freshMs: 5000, reach: 1500, protectMs: 12000, protectDist: 1500 };
+/** o = { cur: current target id | 0, me, team: [names], healers: [names], hits: [{ id, on, at, d }] (d = distance from me, alive monsters only), now,
+ *  protect: { on, names, dist } | false } -> null (keep the current target) | { id, on, why } */
 function attackFirstPick(o) {
   const x = o || {}, tn = x.now || 0, team = {}; (x.team || []).concat([x.me]).forEach(n => { if (n) team[n] = 1; });
   const heal = {}; (x.healers || []).forEach(n => { if (n) heal[n] = 1; });
-  const live = (x.hits || []).filter(h => h && h.id && team[h.on] && tn - (h.at || 0) <= ATTACKFIRST.freshMs && isFinite(h.d) && h.d <= ATTACKFIRST.reach);
+  const pr = x.protect && typeof x.protect === 'object' && x.protect.on !== false ? x.protect : null;
+  const prot = {}; if (pr) (Array.isArray(pr.names) && pr.names.length ? pr.names : (x.healers || [])).forEach(n => { if (n && n !== x.me) { prot[n] = 1; team[n] = 1; } });
+  const pMs = (pr && Number(pr.ms) > 0) ? Number(pr.ms) : ATTACKFIRST.protectMs, pDist = (pr && Number(pr.dist) > 0) ? Number(pr.dist) : ATTACKFIRST.protectDist;
+  const onProt = (h) => !!prot[h.on];
+  const live = (x.hits || []).filter(h => h && h.id && team[h.on] && isFinite(h.d) && (onProt(h) ? tn - (h.at || 0) <= pMs && h.d <= pDist : tn - (h.at || 0) <= ATTACKFIRST.freshMs && h.d <= ATTACKFIRST.reach));
   if (!live.length) return null;
-  if (x.cur && live.some(h => String(h.id) === String(x.cur))) return null;          // my target is hitting one of us: finish it
-  const rank = (h) => (heal[h.on] && h.on !== x.me ? 0 : h.on === x.me ? 1 : 2);
+  const protHit = live.some(onProt);
+  if (x.cur && live.some(h => String(h.id) === String(x.cur) && (!protHit || onProt(h)))) return null;   // my target is hitting one of us (no protected one is hit): finish it
+  const rank = (h) => (onProt(h) || (heal[h.on] && h.on !== x.me) ? 0 : h.on === x.me ? 1 : 2);
   live.sort((a, b) => rank(a) - rank(b) || a.d - b.d);
   const p = live[0];
-  return { id: p.id, on: p.on, why: rank(p) === 0 ? `it is hitting our healer ${p.on}` : rank(p) === 1 ? 'it is hitting me' : `it is hitting ${p.on}` };
+  return { id: p.id, on: p.on, why: rank(p) === 0 ? (heal[p.on] ? `it is hitting our healer ${p.on}` : `it is hitting ${p.on} (protected)`) : rank(p) === 1 ? 'it is hitting me' : `it is hitting ${p.on}` };
 }
 // ATTACKFIRST-PURE-END
 /** host: the switch target for the hunting loop (a live monster object) or null */
 function attackFirstNow(curId) {
   try {
     if (isHealerRole()) return null;
-    const team = (() => { try { return teamNames(); } catch (e) { return []; } })();
+    const team = (() => { try { return teamNamesAll(); } catch (e) { return []; } })();   // OOPMEMBER-2026-12-16: my out-of-party teammates count too
     const healers = team.concat([Me.Name]).filter(n => { try { const r = CONFIG.roster[n]; return !!r && (CONFIG.healer.roles.includes(r) || /heal|bishop|elder|saint|oracle/i.test(String(r))); } catch (e) { return false; } });
     // PLPROTECT-2026-11-12 (owner: "inspector1 should protect Healer1" - a Lilim Seer hit Healer1 while Inspector1 stood mid room): the power-level
     // pair's healer is not in my party, but a monster on her comes first like one on any healer of mine
     try { const pm = plMine(); if (pm && pm.role === 'leveler' && pm.pair && pm.pair.healer && !team.includes(pm.pair.healer)) { team.push(pm.pair.healer); healers.push(pm.pair.healer); } } catch (e) { }
+    // PROTECTHEALER-2026-12-16: party_auto.json parties.<leader>.protect (missing = ON with a healer; the party switch turns it off)
+    let protect = false; try { protect = protectResolve({ cfg: ((pautoData().parties || {})[CONFIG.leader] || {}).protect, team: team.concat([Me.Name]).map(n => ({ name: n, healer: healers.includes(n) || memberType(n) === 'puller' /* PULLER-2026-12-16: the party kills what hits the puller first */ })), me: Me.Name }); } catch (e) { protect = false; }
     const hits = [], seen = {};
     const add = (id, on, at) => { const k = String(id); if (seen[k]) return; const m = mobById(id); if (!m || m.IsDead || ignoredMob(m) || huntBlacklisted(m.objId)) return; if (huntPolyHas(m) === false && !canSee(m)) return; /* ROOMTARGET: a monster in the next room behind the wall never pulls us out of ours */ if (Math.abs(num(m.Z) - num(Me.Z)) > CONFIG.rest.zLimit) return; seen[k] = 1; hits.push({ id: num(m.objId), on, at, d: Math.hypot(num(m.X) - num(Me.X), num(m.Y) - num(Me.Y)), m }); };
     if (lastAttackerOnMe && lastAttackerOnMe.id) add(lastAttackerOnMe.id, Me.Name, lastAttackerOnMe.at);
@@ -26130,7 +27240,7 @@ function attackFirstNow(curId) {
     // every 0.4 s - Taik Orc 37 -> 43 -> 39 %, no cast landed): every monster that hit ME in the last 5 s counts, so my target that hits me is kept
     try { Object.keys(HITME).forEach(id => { if (now() - num(HITME[id]) <= ATTACKFIRST.freshMs) add(id, Me.Name, num(HITME[id])); }); } catch (e) { }
     Object.keys(inst.attackers || {}).forEach(id => { const a = inst.attackers[id]; if (a) add(id, a.on, a.at); });
-    const p = attackFirstPick({ cur: curId, me: Me.Name, team, healers, hits, now: now() });
+    const p = attackFirstPick({ cur: curId, me: Me.Name, team, healers, hits, now: now(), protect });
     if (!p) return null;
     const h = hits.find(z => String(z.id) === String(p.id));
     if (h && now() - (ATTACKFIRST.saidAt || 0) > 20000) { ATTACKFIRST.saidAt = now(); note(`attack first: switching to ${h.m.Name} — ${p.why}`); }
@@ -26405,7 +27515,9 @@ function huntTarget(cx, cy, radius) {
 function teamSpread() {
   // each teammate's OWN position report (swarm.pos, every 2 s) first: an in-game hooked leader's PartyList holds stale positions
   // (2026-10-05 22:35: Tank1 "saw" the team next to him in Dion while all 8 stood in Giran, and entered Kamaloka alone and died)
-  return teamNames().filter(n => !(state.rescueTrip && state.rescueTrip.name === n && now() < state.rescueTrip.until)).map(n => {   // rescue trip: not a 'missing' teammate
+  // OOPFOLLOW-2026-12-16 (Hive HEALERNEAR / GATHER): the leader waits for its out-of-party healers like for a party member (before a trip, at a checkpoint, before the next fight)
+  const oopW = oopWaitNames();
+  return teamNames().concat(oopW.filter(n => !teamNames().includes(n))).filter(n => !(state.rescueTrip && state.rescueTrip.name === n && now() < state.rescueTrip.until)).map(n => {   // rescue trip: not a 'missing' teammate
     const lp = livePos[n], fresh = lp && now() - lp.at < 6000 && lp.X != null;
     const p = fresh ? { Name: n, X: lp.X, Y: lp.Y, Z: Me.Z, IsDead: !!lp.IsDead } : partyMember(n);
     return { name: n, p, d: p ? Math.hypot(p.X - Me.X, p.Y - Me.Y) : 1e9, dead: p ? !!p.IsDead : false, fresh: !!fresh };
@@ -26464,7 +27576,7 @@ function teamToWaitFor() {
 }
 const gFarSince = {};                                // gatherTeam: since when a teammate is > 15000 away (hub regroup only after 60 s)
 async function gatherTeam(why) {
-  if (!isLeader() || !teamNames().length) return true;
+  if (!isLeader() || !(teamNames().length || oopWaitNames().length)) return true;   // OOPFOLLOW: a duo with an out-of-party healer waits for it too
   return pairsTravel(`gather: ${why}`, () => gatherTeamInner(why));   // PAIRSGATE (2026-10-09 17:55): no pairs while the team gathers
 }
 async function gatherTeamInner(why) {
@@ -27515,11 +28627,28 @@ async function stashOpenList(npc, kind) {
   return { ok: false, msg: `no ${kind} deposit link at ${npc.Name}: ${lastLinks.map(l => l.text).join(' | ').slice(0, 200) || '(no links)'} — page saved Logs/stash_npc_${Me.Name}.html` };
 }
 /** Deposit `rows` at `npc` in batches (re-opening the list before each batch; a refused batch is retried one item at a time). */
+// STASHLOCK-2026-12-16 (Vykaax / ImpFaber #28: "no clan deposit link at Taurin" - the page it clicked was the OTHER warehouse's page; every log line twice):
+// two callers (a clan take / the bank's store-the-bag / an item job) ran the keeper's dialog at the same time and clicked each other's pages. One at a time.
+// STASHREFUSE-PURE-BEGIN
+const STASH_REFUSE_MS = 6 * 3600000;
+/** rec.refuse = { "<item id>": ms }: a kind the server refused with #347 */
+function stashRefuseMark(rec, id, nowMs) { if (!rec || !id) return; rec.refuse = rec.refuse || {}; rec.refuse[String(id)] = nowMs; Object.keys(rec.refuse).forEach(k => { if (nowMs - Number(rec.refuse[k]) > STASH_REFUSE_MS) delete rec.refuse[k]; }); }
+/** the item ids in rows the server refused less than 6 h ago -> [id] */
+function stashRefuseBanned(rec, rows, nowMs) { const R = (rec && rec.refuse) || {}, out = []; (rows || []).forEach(r => { const id = Number(r && r.id), t = Number(R[String(id)]); if (id && t && nowMs - t < STASH_REFUSE_MS && out.indexOf(id) < 0) out.push(id); }); return out; }
+// STASHREFUSE-PURE-END
+const STASHLOCK = { q: Promise.resolve(), waiting: 0 };
 async function stashDepositAt(npc, rows, kind) {
+  STASHLOCK.waiting++;
+  const prev = STASHLOCK.q; let release; STASHLOCK.q = new Promise(r => { release = r; });
+  try { await prev; return await stashDepositAtInner(npc, rows, kind); } finally { STASHLOCK.waiting--; release(); }
+}
+async function stashDepositAtInner(npc, rows, kind) {
   const S = CONFIG.stash, rec = stashRec(), res = { done: [], refused: [], fee: 0, why: '', link: '', batches: 0 };
   STASH.kind = kind;   // WHKIND-2026-11-22: the warehouse this deposit really goes to (fullSys: the server's #130 belongs to THIS one)
   rec.kinds = rec.kinds || {};
   let todo = stashOrder(rows, rec.kinds), singles = 0;
+  // STASHREFUSE-2026-12-17 (tester #28/#29, Crafter1 log: the same 11 Life Stone kinds were offered every 10 min and refused with #347 "Incorrect item count" each time, 0 deposited, a keeper dialog per try): a kind the server refused is not offered again for 6 h
+  { const ban = stashRefuseBanned(rec, todo, Date.now()); if (ban.length) { todo = todo.filter(r => !ban.some(b => b === num(r.id))); res.refused.push(`${ban.length} kind(s) the warehouse refused in the last 6 h are not offered again`); } }
   for (let round = 0; round < S.maxRounds && todo.length; round++) {
     const ol = await stashOpenList(npc, kind);
     if (!ol.ok) { res.why = ol.msg; break; }
@@ -27557,6 +28686,7 @@ async function stashDepositAt(npc, rows, kind) {
     if (!ok.length) {
       if (batch.length > 1) { singles = batch.length; continue; }                     // one bad item drops the whole packet: find it
       res.refused.push(`${batch[0].name}${sm ? ' (' + String(sm.text).slice(0, 60) + ')' : ''}`); todo = todo.filter(r => r.objId !== batch[0].objId);
+      if (verdict === 'bad') stashRefuseMark(rec, num(batch[0].id), Date.now());   // STASHREFUSE-2026-12-17
     }
   }
   if (res.done.length && rec.full && !res.why) rec.full = false;
@@ -27574,10 +28704,10 @@ async function stashRun(why, opts) {
   if (!S.on) return { ok: true, msg: 'stash off (CONFIG.stash.on)' };
   if (STASH.busy) return { ok: false, msg: 'already at the warehouse' };
   const set = stashSettingsMine(), here = currentTownKey();   // STORAGE-2026-10-13: per-character settings (dashboard Storage page)
-  if (set.mode === 'off') return { ok: true, msg: 'storing is off for me (dashboard Storage page)' };
+  if (set.mode === 'off' && !opts.hoffRows) return { ok: true, msg: 'storing is off for me (dashboard Storage page)' };   // RUNNERHOFF-2026-12-16: the runner's hands-off fallback ignores its own storing switch
   if (here !== 'Giran' && !(here && here === set.town)) return { ok: false, msg: `not in Giran${set.town !== 'Giran' ? ' or ' + set.town : ''}` };
   if (!opts.force) { const d = stashDueMine({ inSupply: !!opts.inSupply, inTown: !!opts.inTown }); if (!d.due) return { ok: true, msg: `not due: ${d.why}` }; }
-  const plan = stashPlanMine(why);
+  const plan = opts.hoffRows ? { deposit: opts.hoffRows.map(r => ({ objId: r.objId, id: r.id, name: r.name, count: r.count })), keep: [], sell: [], byCat: {} } : stashPlanMine(why);
   if (!plan.deposit.length) return { ok: true, msg: `nothing to deposit (${stashPlanLine(plan)})` };
   const kind = (opts.dest || stashDest()) === 'clan' && myClanName() ? 'clan' : 'private';   // CMDFIX2-SUPPLY-2026-10-12: order override > stash_rules.json
   if (opts.dest === 'clan' && kind !== 'clan') note('stash: not in a clan — using my private warehouse', true);
@@ -27604,7 +28734,7 @@ async function stashRun(why, opts) {
     let r = await stashDepositAt(npc, plan.deposit, kind);
     // WHENFULL 2026-10-14: clan warehouse full -> warn (default "keep") or the rest into my own warehouse ("whenFull": "private" in stash_rules.json)
     if (kind === 'clan' && r && r.why === 'warehouse full') {
-      const R0 = stashRules() || {}, wf = String(((R0.chars || {})[Me.Name] || {}).whenFull || (R0.defaults || {}).whenFull || 'keep');
+      const R0 = stashRules() || {}; let wf = String(((R0.chars || {})[Me.Name] || {}).whenFull || (R0.defaults || {}).whenFull || 'keep'); if (opts.hoffRows) wf = 'private';
       const left = plan.deposit.filter(d => !(r.done || []).some(x => x.objId === d.objId));
       if (wf === 'private' && left.length) {
         note(`stash: the CLAN warehouse is full — the other ${left.length} kinds go into my private warehouse (whenFull: private)`, true);
@@ -28511,7 +29641,13 @@ function hovCommand(parts) {
     return;
   }
   if (o.sameTown) { crinGiver(o, false).catch(e => logError('!handover crafter', e)); return; }   // CRAFTITEMS-2026-10-15: waits for the crafter's town unless goNow
-  hovGive(o).catch(e => logError('!handover', e));
+  return hovGive(o).catch(e => logError('!handover', e));   // BUSYHOLD-2026-12-17: the promise is returned so the order journal can hold a busy refusal
+}
+/** BUSYHOLD-2026-12-17: the journal result of a giver's hovGive: a busy refusal ("busy ... send it again", "kept control") = { ok: false, hold } (held, run once later), anything else = finished */
+function hovHoldResult(r) {
+  const m = String((r && r.msg) || '');
+  if (r && r.state === 'failed' && /send (?:it|this one) again|kept control/i.test(m)) return { ok: false, msg: m, hold: bhBlocker(m) || (/kept control/i.test(m) ? 'the other task' : m.split(/\s*[—-]+\s*/)[0]) };
+  return { ok: true, msg: m || 'finished (handover)' };
 }
 
 // --- CLAN LEVEL ITEM TO THE CLAN LEADER (CLANHAND, user 2026-10-13: "Some of the clan members have the required item to level up the clan, they
@@ -29075,15 +30211,15 @@ function cwhWhoDecide(me, clanLeader, worker, leaderIsRunner, leaderIdleInGiran)
 /** pure: a clan warehouse take that failed because the keeper did not answer is tried once more at the GIRAN keeper */
 function cwhRetryGiran(msg, wasGiran) { return !wasGiran && /did not answer|no warehouse keeper|not next to a warehouse/i.test(String(msg || '')); }
 const CWHASK = { pending: [] };
-async function whClanFor(name, items, src) {
+async function whClanFor(name, items, src, jid) {   // jid = the journal id of the queued order (ORDERKEEP); returns { ok, msg } when it ran
   const key = name + '|' + JSON.stringify(items);
-  if (WH.askSeen[key] && now() - WH.askSeen[key] < 120000) return;   // heard twice (party chat + the member's ask)
+  if (WH.askSeen[key] && now() - WH.askSeen[key] < 120000) return { ok: true, msg: 'the same ask is already running here - that one reports it' };   // heard twice (party chat + the member's ask)
   // CWHASKKEEP-2026-11-04 (Destroyer4 / Destroyer5 / Destroyer6 waited 50+ min "asking Crafter1 for 1x Sealed Tallum ..." while the bank sold junk and took
   // academy hand-overs; the ask waited max 3 min, then was dropped, and a reload lost it): the member re-asks every ~2.5 min until served
   // (ijGet), the same ask never runs twice at once (askFlight), and a busy bank waits up to 15 min for its turn instead of 3
   WH.askFlight = WH.askFlight || {}; if (WH.askFlight[key]) return;
   WH.askSeen[key] = now(); WH.askFlight[key] = now();
-  try { return await whClanForRun(name, items, src); } finally { delete WH.askFlight[key]; }
+  try { return await whClanForRun(name, items, src, jid); } finally { delete WH.askFlight[key]; }
 }
 /** CWHNOTTHERE: the item ids a whTake answer says are "not in the warehouse" ("missing: item 5293 x1 (not in the warehouse), item 864 ...") */
 function cwhNotThere(msg) { const out = [], re = /item (\d+)(?: x\d+)? \(not in the warehouse\)/g; let m; while ((m = re.exec(String(msg || '')))) out.push(Number(m[1])); return out; }
@@ -29091,13 +30227,24 @@ function cwhNotThere(msg) { const out = [], re = /item (\d+)(?: x\d+)? \(not in 
 const CWHNT = { ids: {} };
 App.on('swarm.whtake.result', (e) => { try { const d = e.data || {}; if (d.to !== Me.Name || !Array.isArray(d.notThere)) return; d.notThere.forEach(id => { CWHNT.ids[Number(id)] = now(); }); } catch (er) { } });
 function cwhNotThereNow(id) { const t = CWHNT.ids[Number(id)]; return !!(t && now() - t < 600000); }
-async function whClanForRun(name, items, src) {
+async function whClanForRun(name, items, src, jid) {
   // WHASKQUEUE-2026-10-31 (owner's Get it for Nuker18: the Stockings were asked 0.3 s after the Tunic's hand-over started -> "!handover (P4)
   // comes first — send it again afterwards", nobody sent it again, Nuker18 waited 20 min for nothing): a request that finds me busy (another
   // hand-over / warehouse visit holds control) WAITS for its turn (max 3 min), it is never dropped
   let r = null; const tq = now();
-  for (;;) {
+  // ORDERKEEP-2026-12-16: a re-run after a reload skips what the journal says is done: the hand-over is only waited for / started again, a take
+  // whose pieces are already in the bag is not taken twice
+  const je = oqEntry(jid); let step = 'take';
+  if (je && Number(je.resumes) > 0) {
+    const bm = {}; try { whBag().forEach(b => { bm[Number(b.id)] = (bm[Number(b.id)] || 0) + Math.max(1, Number(b.count) || 1); }); } catch (e) { }
+    step = okWhStep(je, items, bm);
+    note(`[whtake] re-run after the reload: ${step === 'take' ? 'nothing was taken out yet - taking it now' : step === 'handover' ? 'the items are already in my bag - not taken again' : 'the hand-over ' + je.hov + ' was already made'}`, true);
+  }
+  if (step === 'wait-handover') return await whHovWait(je.hov, name, true);
+  if (step === 'handover') { r = { ok: true, msg: 'the items were already taken out before the reload', got: (je.took || []).map(x => ({ id: x.id, got: x.count })), bag0: je.bag0Rows || [] }; }
+  else for (;;) {
     const bag0w = whBag();
+    if (jid) { const m0 = {}; bag0w.forEach(b => { m0[Number(b.id)] = (m0[Number(b.id)] || 0) + Math.max(1, Number(b.count) || 1); }); oqStep(jid, { bag0: m0, step: 'taking' }); }
     const inG = currentTownKey() === 'Giran';
     r = await whTake('clan', items, 'for ' + name + ' (' + src + ')');
     if (!r.ok && cwhRetryGiran(r.msg, inG)) { note(`[whtake] for ${name}: ${r.msg} - trying the Giran keeper`, true); r = await whTake('clan', items, 'for ' + name + ' (' + src + ', Giran keeper)', { giran: true }); }   // BANKCWH
@@ -29110,15 +30257,32 @@ async function whClanForRun(name, items, src) {
   // CWHNOTTHERE-2026-11-04 (coordinator: Destroyer4 / Destroyer5 / Destroyer6 re-asked for 50 min for pieces the clan warehouse did not have): the asker hears
   // at once which ids are not in the clan warehouse, so its job stops waiting and buys them instead (when buying is allowed)
   try { const miss = cwhNotThere(r.msg); if (miss.length && name !== Me.Name) App.emit('swarm.whtake.result', { to: name, ok: false, notThere: miss, msg: String(r.msg || '').slice(0, 200) }); } catch (e) { }
-  if (!r.ok || name === Me.Name) return;
-  const rows = whHandRows(bag0, whBag(), r.got);
-  if (!rows.length) { note('[whtake] took it, but could not tell the new pieces in my bag — hand them to ' + name + ' on the Trade page', true); return; }
+  if (!r.ok || name === Me.Name) return { ok: !!r.ok, msg: String(r.msg || '').slice(0, 200) };
+  let rows = step === 'handover' ? ((je && Array.isArray(je.took)) ? je.took : []) : whHandRows(bag0, whBag(), r.got);   // a re-run never guesses which bag pieces are new (never touches own gear)
+  if (!rows.length) { note('[whtake] took it, but could not tell the new pieces in my bag — hand them to ' + name + ' on the Trade page', true); return { ok: false, msg: 'took it, but could not tell the new pieces in my bag - hand them over on the Trade page' }; }
+  if (jid) oqStep(jid, { took: rows, step: 'took' });
   const id = 'wht_' + String(name).toLowerCase() + '_' + Date.now().toString(36);
   try { File.WriteAllText(HOV_DIR + '\\' + id + '.json', JSON.stringify({ id, receiver: name, batch: HOV_CFG.batch, givers: { [Me.Name]: { items: rows, adena: 0 } }, by: Me.Name, why: 'clan warehouse take (' + src + ')', created: new Date().toISOString() }, null, 1)); }
   catch (e) { logError('whtake order', e); }
   note('[whtake] bringing ' + rows.length + ' kinds to ' + name + ' (hand-over ' + id + ')', true);
+  if (jid) oqStep(jid, { hov: id, step: 'handover' });
   try { App.emit('swarm.hovcall', { id }); } catch (e) { }
   hovCommand(['!handover', id]);
+  return await whHovWait(id, name, false);
+}
+/** ORDERKEEP: wait (max 25 min) for MY side of a hand-over to end (Logs/handover/<id>_<me>.json state done | failed | stopped) -> { ok, msg }; again = re-start it when its file says it is open */
+async function whHovWait(id, name, again) {
+  const rd = () => { try { return JSON.parse(String(File.ReadAllText(`${HOV_DIR}\\${id}_${Me.Name}.json`)).replace(/^\uFEFF/, '')); } catch (e) { return null; } };
+  let g = rd();
+  if (again && (!g || !/^(done|failed|stopped)$/.test(String(g.state || '')))) { try { hovCommand(['!handover', id]); } catch (e) { } }
+  const t0 = now();
+  for (;;) {
+    g = rd(); const s = g ? String(g.state || '') : '';
+    if (s === 'done') return { ok: true, msg: `taken out of the clan warehouse and handed over to ${name} (${id})` };
+    if (s === 'failed' || s === 'stopped') return { ok: false, msg: `the hand-over ${id} to ${name} ${s}: ${String((g && (g.msg || g.step)) || '').slice(0, 120)}` };
+    if (now() - t0 > 25 * 60000) return { ok: true, msg: `taken out; the hand-over ${id} to ${name} still runs after 25 min (it reports itself)` };
+    await sleep(3000);
+  }
 }
 // a member asks the clan leader for clan-warehouse items (only our own characters)
 App.on('swarm.whtake.ask', (e) => {
@@ -29236,7 +30400,7 @@ async function whsYield(gen, ctlName, sg0) {
 }
 const WHS_RUN = { on: false, at: 0 };   // WHSELL-ONE 2026-10-14 (19:24: the resume after a restart + a resent order = two sale loops at once)
 async function whSellLoop(items, pendingOnly) {
-  if (WHS_RUN.on) { note(`[whsell] a clan warehouse sale is already running (since ${new Date(WHS_RUN.at).toTimeString().slice(0, 5)}) — not starting a second one`, true); return; }
+  if (WHS_RUN.on) { note(`[whsell] a clan warehouse sale is already running (since ${new Date(WHS_RUN.at).toTimeString().slice(0, 5)}) — not starting a second one`, true); return { ok: false, msg: 'a clan warehouse sale is already running \u2014 send it again afterwards' }; }   // BUSYHOLD
   WHS_RUN.on = true; WHS_RUN.at = now();
   try { return await whSellLoopInner(items, pendingOnly); } finally { WHS_RUN.on = false; }
 }
@@ -29554,9 +30718,9 @@ function marketStores(range) {
   return out;
 }
 async function marketScan(why) {
-  if (MKT.busy) return { ok: false, msg: 'already scanning' };
+  if (MKT.busy) return { ok: false, msg: 'already scanning \u2014 send it again afterwards' };   // BUSYHOLD
   const town = currentTownKey(); if (!town) return { ok: false, msg: 'not in a town' };
-  if (!takeControl('!market', PRIO.ORDER)) return { ok: false, msg: control.owner + ' comes first' };
+  if (!takeControl('!market', PRIO.ORDER)) return { ok: false, msg: control.owner + ' (P' + control.level + ') comes first \u2014 send it again afterwards' };   // BUSYHOLD
   try { return await marketScanRun(town, why); }
   finally { releaseControl('!market'); }
 }
@@ -29599,7 +30763,7 @@ async function pshopOrder(parts) {
     note('[pshop] ' + txt, true); pshopLog(txt); return;
   }
   if (!cfg.on) { note('[pshop] buying from player shops is switched OFF for this party (party card -> Settings -> Supplies) — nothing bought', true); return; }
-  if (!takeControl('!pshop', PRIO.ORDER)) { note(`[pshop] ${control.owner} comes first — try again after it`, true); return; }
+  if (!takeControl('!pshop', PRIO.ORDER)) { note(`[pshop] ${control.owner} comes first — held, runs right after it`, true); return { ok: false, msg: `${control.owner} (P${control.level}) comes first \u2014 send it again afterwards` }; }   // BUSYHOLD
   try {
     const r = await pshopBuyRun([{ id, target: itemCount(id) + cnt }], '!pshop', { direct: true });
     note(`[pshop] ${r ? r.text : 'nothing to buy'}${r && r.warn.length ? ' — ' + r.warn.join('; ') : ''}`.slice(0, 600), true);
@@ -29742,7 +30906,8 @@ function craftCfgOf(j, name) {
   const parties = Array.isArray(c.parties) ? [...new Set(c.parties.map(x => String(x || '').trim()).filter(x => x === '*' || /^[A-Za-z0-9_\-]{1,40}$/.test(x)))] : [];
   const mb = n(c.maxBatches);
   return { name: String(name || ''), on: c.on === true, town: CRAFT_TOWNS.includes(c.town) ? c.town : CRAFT_DEF.town, parties, stock, daily,
-    learn: c.learn === true, maxBatches: mb >= 1 && mb <= 200 ? mb : CRAFT_DEF.maxBatches, exists: Object.keys(c).length > 0 };
+    learn: c.learn === true, maxBatches: mb >= 1 && mb <= 200 ? mb : CRAFT_DEF.maxBatches, exists: Object.keys(c).length > 0,
+    oreBuy: { on: o(c.oreBuy).on === true, soulMin: n(o(c.oreBuy).soulMin), soulTo: n(o(c.oreBuy).soulTo), spiritMin: n(o(c.oreBuy).spiritMin), spiritTo: n(o(c.oreBuy).spiritTo), maxPrice: n(o(c.oreBuy).maxPrice), keepAdena: n(o(c.oreBuy).keepAdena) } };   // OREBUY-2026-12-16: default OFF
 }
 /** the crafter that supplies this party (switched on, the party on its list or '*'); '' = none. A crafter never supplies itself through this. */
 function craftCrafterFor(j, leader) {
@@ -29956,7 +31121,7 @@ const CRUN_HAND_ALWAYS_RE = /^Recipe:|^(Blessed )?Scroll: Enchant /i;
 const KITKEEP = { wornMs: 3600000 };
 /** pure: the rows the hand-over must keep. keep = { ids: Set (item ids), objs: Set (object ids) } */
 function crunKeepFilter(rows, keep) { if (!keep) return rows; return (rows || []).filter(b => !(keep.ids && keep.ids.has(Number(b.id))) && !(keep.objs && keep.objs.has(Number(b.objId)))); }
-function crunHandRows(bag) { if (typeof crunKeepNow === 'function') { try { bag = crunKeepFilter(bag, crunKeepNow()); } catch (e) { } } return (bag || []).filter(b => b && Number(b.id) !== 57 && !b.equipped && !b.quest && !(Number(b.enchant) >= 1) /* PLUSLOCK-2026-11-13: never a plused piece to the runner */ && !(Number(b.id) === 5125 || /^Harvester$|^Seed: |^Mature |\b(Coda|Cobol|Codran)\b/i.test(String(b.name || ''))) /* MANORKEEP-2026-11-17 */ && (CRUN_HAND_ALWAYS_RE.test(String(b.name || '')) || !CRUN_KEEP_RE.test(String(b.name || '')))); }
+function crunHandRows(bag, marked) { if (typeof crunKeepNow === 'function') { try { bag = crunKeepFilter(bag, crunKeepNow()); } catch (e) { } } return (bag || []).filter(b => b && Number(b.id) !== 57 && !b.equipped && !b.quest && !(Number(b.enchant) >= 1) /* PLUSLOCK-2026-11-13: never a plused piece to the runner */ && !(Number(b.id) === 5125 || /^Harvester$|^Seed: |^Mature |\b(Coda|Cobol|Codran)\b/i.test(String(b.name || ''))) /* MANORKEEP-2026-11-17 */ && (CRUN_HAND_ALWAYS_RE.test(String(b.name || '')) || !CRUN_KEEP_RE.test(String(b.name || '')) || (marked && marked.length && typeof lootListMatch === 'function' && !!lootListMatch(marked, b) && !/^Spirit Ore$|^Soul Ore$/.test(String(b.name || '')) /* MARKCOLL-2026-12-17: the owner's 'give to collector' mark beats the consumable keep list (not worn / quest / plused / kit: those filters are above) */))); }
 // RUNNERMODE-2026-11-03 (owner: "Why is dagger1 not acting like a runner?" - 3 calls waited for hours while Dagger1 levelled himself at Forest
 // of Mirrors: the hive resume / watchdog / plan restarted his own leveling, and the runner tick waits while busy() = leveling)
 /** the runner (crafter.json runner + runnerOn) is in runner mode: never automatic leveling / plans / supply runs for itself - it serves calls */
@@ -30046,6 +31211,8 @@ function crunRaidHoldDecide(o) {
   return { hold: true, why: `the runner is ${Number(o.hereAt) >= Number(o.comingAt || 0) && o.hereAt ? 'handing over' : 'on its way'} - waiting before the next boss`, gaveUp: false };
 }
 // CRAFTRUN-PURE-END
+/** MARKCOLL-2026-12-17: my party's 'give to the collector' marks (loot_rules.json parties.<leader>.always) -> list for crunHandRows */
+function crunMarkedList() { try { const r = lootRuleRaw(String(CONFIG.leader || Me.Name)); return r && Array.isArray(r.always) ? lootList(r.always) : []; } catch (e) { return []; } }
 // RUNNERSNEAK-2026-12-11 host part (moved out of the CRAFTRUN pure block)
 const RSNEAK = { lastPot: 0 };
 setInterval(() => {
@@ -30083,7 +31250,10 @@ function crafterSet() {
   CRUNS.chk = now();
   let j = {}; try { j = JSON.parse(String(File.ReadAllText(`${__DIR__}\\Scripts\\data\\crafter.json`)).replace(/^﻿/, '')) || {}; } catch (e) { }
   const nm = (x) => /^[A-Za-z0-9_.-]{1,40}$/.test(String(x || '')) ? String(x) : '';
-  CRUNS.j = { crafter: nm(j.crafter), bank: nm(j.bank) || nm(j.crafter), runner: nm(j.runner), runnerOn: j.runnerOn === true, pays: j.pays && typeof j.pays === 'object' ? j.pays : {}, prices: j.prices && typeof j.prices === 'object' ? j.prices : {}, cwhWithdraw: j.cwhWithdraw !== false, townRole: (Array.isArray(j.townRole) ? j.townRole : []).map(nm).filter(Boolean), rotateOn: j.rotateOn !== false, rotateMin: Math.max(10, Math.min(1440, Number(j.rotateMin) || 60)), stealth: j.runnerStealth !== false };   // RUNNERSTEALTH-2026-11-03
+  // RUNNERS-2026-12-16 (owner 2026-12-16 answer (c): several runners, the owner assigns one per party; a party without one uses the main runner):
+  // crafter.json runnerFor = { "<party leader>": "<runner name>" } (written by the Runner page / POST /api/crafterpage)
+  const rf = {}; if (j.runnerFor && typeof j.runnerFor === 'object' && !Array.isArray(j.runnerFor)) Object.keys(j.runnerFor).forEach(k => { const v = nm(j.runnerFor[k]); if (nm(k) && v) rf[k] = v; });
+  CRUNS.j = { runnerFor: rf, crafter: nm(j.crafter), bank: nm(j.bank) || nm(j.crafter), runner: nm(j.runner), runnerOn: j.runnerOn === true, pays: j.pays && typeof j.pays === 'object' ? j.pays : {}, prices: j.prices && typeof j.prices === 'object' ? j.prices : {}, cwhWithdraw: j.cwhWithdraw !== false, townRole: (Array.isArray(j.townRole) ? j.townRole : []).map(nm).filter(Boolean), rotateOn: j.rotateOn !== false, rotateMin: Math.max(10, Math.min(1440, Number(j.rotateMin) || 60)), stealth: j.runnerStealth !== false };   // RUNNERSTEALTH-2026-11-03
   return CRUNS.j;
 }
 /** the clan warehouse worker (A) */
@@ -30098,7 +31268,17 @@ function cwhActorName() { const S = crafterSet(); return cwhActorPick(S.bank, S.
 function crunOnTrip() { try { const j = JSON.parse(File.ReadAllText(SWARM_ROOT + '\\Logs\\runner_state.json')); return !!(j && j.cur); } catch (e) { return false; } }
 /** am I the crafter in crafter mode (B)? */
 /** RUNNERMODE: am I the runner while the runner is switched on? */
-function runnerModeMe() { try { const S = crafterSet(); return crunRunnerMode(String(Me.Name), S.runner, S.runnerOn); } catch (e) { return false; } }
+function runnerModeMe() { try { const S = crafterSet(); return crunRunnerMode(String(Me.Name), crunIsRunner(S, Me.Name) ? String(Me.Name) : S.runner, S.runnerOn); } catch (e) { return false; } }
+// RUNNERS-PURE-BEGIN
+/** S = { runner, runnerFor } -> the runner serving party leader `leader` (the assigned one, else the main runner) */
+function crunRunnerOf(S, leader) { const x = S || {}; return (x.runnerFor && x.runnerFor[leader]) || x.runner || ''; }
+/** is `name` a runner at all (the main one or one assigned to a party)? */
+function crunIsRunner(S, name) { const x = S || {}; return !!name && (x.runner === name || Object.keys(x.runnerFor || {}).some(k => x.runnerFor[k] === name)); }
+/** every runner name (main + assigned) */
+function crunRunnerNames(S) { const x = S || {}, a = []; if (x.runner) a.push(x.runner); Object.keys(x.runnerFor || {}).forEach(k => { if (a.indexOf(x.runnerFor[k]) < 0) a.push(x.runnerFor[k]); }); return a; }
+/** should runner `me` take party `leader` in its rotation? the assigned runner always; the main runner only for parties without an assigned one */
+function crunServesParty(S, me, leader) { return crunRunnerOf(S, leader) === me; }
+// RUNNERS-PURE-END
 function crafterModeMe() { try { const S = crafterSet(), c = craftMineCfg(); return crunCrafterMode(String(Me.Name), S.crafter, !!(c && c.on)); } catch (e) { return false; } }
 /** TOWNROLE-2026-11-17 (Vykaax: "shot crafters: if I set them to Stop they don't craft, if I set them to Start they try to go level"; "my distributors are all
  *  stopped because otherwise they try to go farm"): crafter.json townRole = characters that never level / supply-run / follow out of town by themselves -
@@ -30150,20 +31330,20 @@ function crunCallRunner(low, own) {
     if (crit && now() - CRUNS.outSince > 40 * 60000) { CRUNS.outSince = now(); note('supply: the runner did not bring shots in 40 min - our own supply run', true); return false; }
   }
   if (runnerSkipsHere()) { if (now() - (CRUNS.skipSaidAt || 0) > 600000) { CRUNS.skipSaidAt = now(); note('supply: the runner cannot enter this dungeon at its level and "Runner meets us at the dungeon door" is off - our own supply run', true); } return false; }   // TACTSW-2026-12-12
-  const S = crafterSet(), lp = livePos[S.runner];
+  const S = crafterSet(), myRunner = crunRunnerOf(S, CONFIG.leader || Me.Name), lp = livePos[myRunner];   // RUNNERS-2026-12-16: the runner assigned to my party
   let full100 = false; try { let c = 0; Inventory.forEach(() => { c++; }); full100 = crunFull100({ count: c, limit: num(Me.InventoryLimit), refusedN: FULLW.refused ? num(FULLW.refused.n) : 0, load: num(Me.Load), maxLoad: num(Me.MaxLoad) }); } catch (e) { }
-  const d = crunCallDecide({ runner: S.runner, runnerOn: S.runnerOn, runnerFresh: !!(lp && now() - lp.at < 60000), me: Me.Name, isCrafter: Me.Name === S.crafter, lastCallAt: CRUNS.lastCallAt, now: now(), low, full100 });
+  const d = crunCallDecide({ runner: myRunner, runnerOn: S.runnerOn, runnerFresh: !!(lp && now() - lp.at < 60000), me: Me.Name, isCrafter: Me.Name === S.crafter, lastCallAt: CRUNS.lastCallAt, now: now(), low, full100 });
   if (!d.call) return /called less than/.test(d.why);   // a pending call also holds the supply run
   CRUNS.lastCallAt = now();
   const needs = crunPartyNeeds(), out = Object.values(needs).some(L => L.some(r => r.n > 0)) && low.some(l => /shot[^|]*\b0\b/i.test(l));
-  App.emit('swarm.runner.call', { party: Me.Name, needs, out, x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), at: now() });
-  note(`supply: the runner ${S.runner} was called (${d.why}) - we keep hunting here`, true);
+  App.emit('swarm.runner.call', { runner: myRunner, party: Me.Name, needs, out, x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), at: now() });
+  note(`supply: the runner ${myRunner} was called (${d.why}) - we keep hunting here`, true);
   return true;
 }
 // D, runner side: the queue of calls, one party at a time
 App.on('swarm.runner.call', (e) => {
   try {
-    const d = e.data || {}; if (String(Me.Name) !== crafterSet().runner || !d.party) return;
+    const d = e.data || {}; if (!d.party || String(Me.Name) !== crunRunnerOf(crafterSet(), d.party)) return;   // RUNNERS-2026-12-16: only the runner assigned to that party
     CRUNS.q = CRUNS.q.filter(c => c.party !== d.party).concat([Object.assign({}, d, { at: now() })]); crunQueueSave();
     note(`runner: ${d.party} called me (${CRUNS.q.length} in my queue)`, true);
   } catch (er) { }
@@ -30198,7 +31378,7 @@ App.on('swarm.runner.here', (e) => {
     (async () => {
       const capSt = await crunCapOut(d);
       if (d.meet === Me.Name && d.x) { note(`runner: walking to ${d.runner} at the landing`, true); try { await walkTo(d.x, d.y, d.z, 300, 240000); } catch (er) { } }
-      const rows = crunHandRows(hovBag()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 }));
+      const rows = crunHandRows(hovBag(), crunMarkedList()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 }));
       const pay = Me.Name === d.payer ? num(d.pay) : 0;
       if (rows.length || pay > 0) {
         const id = crunOrder(d.runner, rows, Math.min(pay, itemCount(57)), `the runner collects (${rows.length} kinds${pay ? ', shots ' + pay + ' adena' : ''})`);
@@ -30214,7 +31394,7 @@ function crunLoadMe() {
   let c = 0; try { Inventory.forEach(() => { c++; }); } catch (e) { }
   let lim = 0; try { lim = num(Me.InventoryLimit); } catch (e) { }
   const mw = num(Me.MaxLoad), slots = lim > 0 ? Math.round(100 * c / lim) : 0, wt = mw > 0 ? Math.round(100 * num(Me.Load) / mw) : 0;
-  return { k: crunHandRows(hovBag()).length, b: Math.max(slots, wt) };
+  return { k: crunHandRows(hovBag(), crunMarkedList()).length, b: Math.max(slots, wt) };
 }
 /** am I (a party leader) hunting at my spot right now? (not in town / raid / instance / Kamaloka / travelling) */
 function crunHuntingNow() {
@@ -30246,7 +31426,7 @@ function crunIdleWindowMe() {
 async function rcBankHandMe(why) {
   const S = crafterSet(); if (!S.bank) return 'no bank'; if (Me.Name === S.bank) return 'I am the bank';
   const lp = livePos[S.bank]; if (!(lp && now() - lp.at < 60000)) return 'bank offline';
-  const rows = crunHandRows(hovBag()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 })); if (!rows.length) return 'nothing';
+  const rows = crunHandRows(hovBag(), crunMarkedList()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 })); if (!rows.length) return 'nothing';
   const id = crunOrder(S.bank, rows, 0, `raid circuit town visit: my loot to the bank (${rows.length} kinds)`);
   note(`circuit: town visit - handing loot to ${S.bank} (${rows.length} kinds, ${why})`, true);
   const st = await crunWaitOrder(id, Me.Name, 300000);
@@ -30261,12 +31441,12 @@ setInterval(() => {
   try {
     if (!state.role || !IsCharacterReady() || Me.IsDead) return;
     if (handsOffMe()) return;                                          // AUDIT-2026-11-17: a hands-off character never hands its loot away
-    const S = crafterSet(); if (!S.bank || Me.Name === S.bank || Me.Name === S.runner || Me.Name === S.crafter || (typeof runnerModeMe === 'function' && runnerModeMe())) return;
+    const S = crafterSet(); if (!S.bank || Me.Name === S.bank || crunIsRunner(S, Me.Name) || Me.Name === S.crafter || (typeof runnerModeMe === 'function' && runnerModeMe())) return;
     if (now() - CIDLE.at < 20 * 60000) return;
     const w = crunIdleWindowMe(); if (!w.ok || w.mode !== 'self') return;
     const lp = livePos[S.bank]; if (!(lp && now() - lp.at < 60000)) return;           // the bank is online
     let bag = 0; try { bag = num(crunLoadMe().b); } catch (er) { } if (bag < 80) return;
-    const rows = crunHandRows(hovBag()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 })); if (!rows.length) return;
+    const rows = crunHandRows(hovBag(), crunMarkedList()).map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: b.count > 1 })); if (!rows.length) return;
     CIDLE.at = now();
     const id = crunOrder(S.bank, rows, 0, `idle in Giran: my loot to the bank (${rows.length} kinds)`);
     note(`bank: idle in Giran with a ${bag} % bag - ${rows.length} kinds straight to ${S.bank} (hand-over ${id})`, true);
@@ -30301,13 +31481,15 @@ setInterval(() => {
 }, 60000);
 App.on('swarm.runner.rotask', (e) => {
   try {
-    const d = e.data || {}, S = crafterSet(); if (!isLeader() || d.runner !== S.runner || Me.Name === S.runner || Me.Name === S.bank || Me.Name === S.crafter) return;
-    const R = runMine(); const on = !!(R && R.on && !R.held && !handsOffMe());
+    const d = e.data || {}, S = crafterSet(); if (!isLeader() || d.runner !== crunRunnerOf(S, Me.Name) || crunIsRunner(S, Me.Name) || Me.Name === S.bank || Me.Name === S.crafter) return;   // RUNNERS-2026-12-16: only a runner assigned to my party asks
+    const R = runMine(); let on = !!(R && R.on && !R.held && !handsOffMe());
+    const skipMeet = runnerSkipsHere();   // RUNNERMEETOFF-2026-12-16: meeting switched off in a capped dungeon = no offer for rotation
+    if (skipMeet) on = false;
     let kinds = 0, bagPct = 0; const add = (L) => { if (!L) return; kinds = Math.max(kinds, num(L.k)); bagPct = Math.max(bagPct, num(L.b)); };
     add(crunLoadMe()); teamNames().forEach(n => { const lp = livePos[n]; if (lp && now() - lp.at < 90000) add(lp.rl); });
     const rw = crunRaidWindowMe();   // RUNNERRAID: a raid / circuit party between bosses counts as 'hunting'; the page shows why (or why later)
     const iw = crunIdleWindowMe();   // RUNNERIDLE: idle outside the bank's town = the runner comes; idle in Giran = it hands over itself (no visit)
-    App.emit('swarm.runner.offer', { runner: S.runner, party: Me.Name, on: on || iw.ok, hunting: crunHuntingNow() || (rw.raid && rw.ok) || (iw.ok && iw.mode === 'runner'), raid: rw.raid ? rw.why : (iw.idle ? iw.why : ''), kinds, bagPct, needs: crunPartyNeeds(), x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), at: now() });
+    App.emit('swarm.runner.offer', { runner: crunRunnerOf(S, Me.Name), party: Me.Name, on: on || iw.ok, hunting: !skipMeet && (crunHuntingNow() || (rw.raid && rw.ok) || (iw.ok && iw.mode === 'runner')), raid: rw.raid ? rw.why : (iw.idle ? iw.why : ''), kinds, bagPct, needs: crunPartyNeeds(), x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), at: now() });
   } catch (er) { }
 });
 // RUNNERPAGE-2026-11-03: files under Logs (written tmp + copy = never a half file): runner_trip.json (the trip now), runner_trips.json (last 50)
@@ -30344,7 +31526,7 @@ function crunRotateTick(S) {
   if (!crunRotateNow(CRUNS.q.length, S.rotateOn)) return false;
   if (now() - CROT.askAt > 180000) { CROT.askAt = now(); CROT.offers = {}; App.emit('swarm.runner.rotask', { runner: Me.Name, at: now() }); return false; }
   if (now() - CROT.askAt < 20000) return false;                      // the leaders answer within a few seconds
-  const ex = [S.runner, S.bank, S.crafter].filter(Boolean);
+  const ex = crunRunnerNames(S).concat([S.bank, S.crafter]).filter(Boolean);   // RUNNERS-2026-12-16
   const r = crunRotatePick(Object.values(CROT.offers), crotVisited(), now(), S.rotateMin, ex);
   if (!r.pick) { CRUNS.state = `waiting for calls - ${r.why}`; if (r.why !== CROT.said) { CROT.said = r.why; note(`runner: ${r.why}`, true); } return false; }
   const o = r.pick; crotMark(o.party); CROT.said = ''; CROT.askAt = 0;
@@ -30361,16 +31543,44 @@ const RUNNER_REACH = 2500;   // RUNNERREACH-2026-11-22: the runner is "at the pa
  *  to the storage toon after a run - pack rat"): also called by the idle runner in Giran (crunRedeliverDue), not only after a party call */
 async function crunDeliver(S, party) {
   let NTp = new Set(); try { NTp = hovNotrade(); } catch (e) { }
-  const rows = rolePackage((hovBag() || []).map(b => Object.assign({}, b, { notrade: NTp.has(num(b.id)) })), 'runner').give.map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: true }));
+  let rows = rolePackage((hovBag() || []).map(b => Object.assign({}, b, { notrade: NTp.has(num(b.id)) })), 'runner').give.map(b => ({ objId: b.objId, id: b.id, name: b.name, count: b.count, stack: true }));
+  // RUNNERLETTERS-2026-12-16 (LuckyStrikz #30: "doesn't pass letters to the clan leader"): with the letters hand-over switched on (Storage page) the event letters
+  // the runner collected go to the LETTERS receiver (clan leader / chosen name) - not to the bank; a failed / hands-off receiver leaves them in the normal delivery
+  let letterText = '';
+  try {
+    const LR = stashRules(), lc = stashLettersCfg(LR), lto = lc && lc.on ? stashLetterTo(LR) : '';
+    if (lto && lto !== Me.Name && !handsOffOf(lto)) {
+      const lids = new Set((lc.ids || []).map(Number)), lrows = rows.filter(r => lids.has(num(r.id)));
+      if (lrows.length) {
+        const lid = crunOrder(lto, lrows, 0, `the runner brings event letters (${lrows.length} kinds)`), lst = await crunWaitOrder(lid, Me.Name, 600000);
+        if (lst && lst.state === 'done') { rows = rows.filter(r => !lids.has(num(r.id))); letterText = `${lrows.length} letter kinds to ${lto}; `; }
+      }
+    }
+  } catch (e) { logError('runner letters', e); }
   const B = crunBankTo(S), keepAdena = 10000000, give = B.bank ? Math.max(0, itemCount(57) - keepAdena) : 0;
   let text = !rows.length && !(give > 0) ? 'nothing to deliver' : !B.name || B.name === Me.Name ? 'NOT delivered: no bank and no collector set (Runner page -> Change bank)' : '', ok = !rows.length && !(give > 0);
+  // RUNNERHOFF-2026-12-16 (Zax -> clan leader Renri on Hands off, #28: "busy (hands off)" for 10 min per try, then NOT delivered, again and again): a receiver on
+  // Hands off takes no hand-over, so do not wait for it - the load goes into the warehouse by my own store plan, and the owner is told
+  if (!text && rows.length && crunDeliverMode({ receiver: B.name, me: Me.Name, handsOff: (() => { try { return !!B.name && handsOffOf(B.name); } catch (e) { return false; } })() }) === 'warehouse') {
+    const msg = `the runner's receiver ${B.name} is on Hands off and takes no hand-over - ${rows.length} kinds go into the CLAN warehouse instead (my own warehouse if I am not in the clan or it is full; Hands off OFF for ${B.name}, or pick another bank / collector on the Runner page, to hand over again)`;
+    note(`runner: ${msg}`, true); try { SayToParty(`[runner] ${msg}`.slice(0, 250)); } catch (e) { }
+    let r = null; try { r = await stashRun('runner: receiver on Hands off', { force: true, dest: 'clan', hoffRows: rows }); } catch (e) { logError('runner hoff stash', e); }
+    CRUNP.redAt = now(); CRUNP.redOk = !!(r && r.ok);
+    return { rows, give: 0, ok: !!(r && r.ok), text: `${B.name} is on Hands off - warehouse instead: ${r ? r.msg : 'no answer'}` };
+  }
   if (!text) { const id = crunOrder(B.name, rows, give, party ? `the runner brings ${party}'s loot${give ? ' + payment' : ''}` : `the runner delivers what it still carries${give ? ' + payment' : ''}`); const st = await crunWaitOrder(id, Me.Name, 600000);
     ok = !!(st && st.state === 'done');
     text = ok ? `${rows.length} kinds + ${give} adena to ${B.name}` : `NOT delivered to ${B.name} (${st ? st.state : 'no answer'}) - it stays in my bag, tried again in 10 min while I wait in Giran`;
     if (B.bank && rows.length && ok) App.emit('swarm.runner.delivered', { bank: S.bank, party: party || '', ids: [...new Set(rows.map(r => num(r.id)))] }); }   // BANKSTORE-2026-11-03
   CRUNP.redAt = now(); CRUNP.redOk = ok;
-  return { rows, give, ok, text };
+  return { rows, give, ok, text: letterText + text };
 }
+// RUNNERHOFF-PURE-BEGIN
+/** o = { receiver, me, handsOff } -> 'order' (hand over to the receiver) | 'warehouse' (a hands-off receiver takes nothing: store it myself) */
+function crunDeliverMode(o) { const x = o || {}; return x.receiver && x.receiver !== x.me && x.handsOff ? 'warehouse' : 'order'; }
+/** owner 2026-12-16 "Clan warehouse": where the hands-off load goes. o = { member (in a clan), clanFull } -> { first, rest } (rest = what does not fit) */
+function crunHoffDest(o) { const x = o || {}; return x.member ? { first: 'clan', rest: 'private' } : { first: 'private', rest: '' }; }
+// RUNNERHOFF-PURE-END
 // RUNNERREDELIVER-PURE-BEGIN
 /** o = { go, giran, call, carry (kinds outside the package), adenaOver, last, nowMs, everyMs } -> true = deliver now (idle in Giran, no call) */
 function crunRedeliverDue(o) { const x = o || {}; return !!(x.go && x.giran && !x.call && (Number(x.carry) > 0 || Number(x.adenaOver) > 0) && !(Number(x.nowMs) - (Number(x.last) || 0) < (Number(x.everyMs) || 600000))); }
@@ -30399,6 +31609,9 @@ async function crunServe(c) {
     // RUNNERCAP-2026-12-11: the party hunts inside a dungeon that will not let me in at my level -> meet ONE member at its entrance
     let capD = null; try { const w = dzFloor(dungeonRooms(), num(c.x), num(c.y), num(c.z)); if (w && w.d && w.fi >= 0) capD = w.d; } catch (e) { }
     const cap = capD ? crunCapFor(capD.key, num(Me.Level)) : 0;
+    // RUNNERMEETOFF-2026-12-16 (Vykaax #27: "Runner meet is OFF but the runner still waits at the Cruma gatekeeper"): the party switched the meeting off -> a call /
+    // rotation visit / queued call to a capped dungeon is dropped here, the runner never walks to the gatekeeper (the party makes its own supply trip)
+    if (runnerMeetSkip(cap, c.party)) { crotMark(c.party); return say(`${c.party} hunts in ${capD.name} (I may not enter at my level) and its "Runner meets us at the dungeon door" switch is OFF - skipped, it makes its own supply trip`); }
     if (cap) m = crunMeetDecideCap(m, capD.name, cap, num(Me.Level));
     const meetWho = m.walkIn ? '' : crunMeetMember(c.party);
     say(`to ${c.party} (${m.why})`);
@@ -30513,7 +31726,7 @@ function crunDpDue(o) { return !!(o && o.go && !o.lvl && o.dp > 0 && !(o.scrolls
 setInterval(() => {
   try {
     if (!state.role || !IsCharacterReady() || CRUNS.busy) return;
-    const S = crafterSet(); if (Me.Name !== S.runner) return;
+    const S = crafterSet(); if (!crunIsRunner(S, Me.Name)) return;   // RUNNERS-2026-12-16: the main runner or one assigned to a party
     if (!S.runnerOn) { rsafeClear(); return; }                        // RUNNERSAFE-2026-12-10: switching the runner off ends a safety stop
     if (handsOffMe()) { CRUNS.state = 'hands off'; return; }
     { const H = rsafeRead().hold; if (H) {                            // RUNNERSAFE-2026-12-10 (safety.md S2): died twice within an hour = no rotation, no calls, waits in Giran
@@ -30596,7 +31809,7 @@ setInterval(() => {
     const S = crafterSet(), BT = crunBankTo(S); if (!BT.name) return;   // RUNNERBANK-2026-11-22
     const inGiran = currentTownKey() === 'Giran', lvl = (typeof FULLW !== 'undefined' && FULLW.lvl) || '';
     const busy = !!tradeState || (typeof HOV !== 'undefined' && HOV.busy) || (typeof STASH !== 'undefined' && STASH.busy) || !!IsInCombat || Me.IsDead;
-    if (S.runnerOn && Me.Name === S.runner && BT.name !== Me.Name) {
+    if (S.runnerOn && crunIsRunner(S, Me.Name) && BT.name !== Me.Name) {
       let NT = new Set(); try { NT = hovNotrade(); } catch (e) { }
       const rows = rolePackage((hovBag() || []).map(b => Object.assign({}, b, { notrade: NT.has(num(b.id)) })), 'runner').give;   // ROLEPACKAGE
       if (!crunSweepDue({ role: 'runner', inGiran, busy: busy || CRUNS.busy || !!CRUNS.cur || (CRUNS.q.length > 0 && !lvl) /* RUNNERBANK: a nearly full bag is emptied before the next call */, lvl, kinds: rows.length, lastAt: CRSW.runnerAt, now: now() })) return;
@@ -30666,7 +31879,7 @@ async function crunBankStore(ids, party) {
   } finally { STASH.busy = false; state.gkBusy = false; try { await giranGo('start'); } catch (e) { } }
 }
 // the runner's state for the Crafter page
-setInterval(() => { try { const S = crafterSet(); if (Me.Name !== S.runner) return; File.WriteAllText(SWARM_ROOT + '\\Logs\\runner_state.json', JSON.stringify({ name: Me.Name, on: S.runnerOn, at: new Date(now()).toISOString(), state: CRUNS.state, cur: CRUNS.cur, queue: CRUNS.q.map(c => ({ party: c.party, out: !!c.out, at: new Date(c.at).toISOString(), why: c.rotate ? 'rotation' : c.manual ? 'button' : c.resumed ? 'resumed after a restart' : c.out ? 'out of shots' : 'bag / low supplies' })), x: Math.round(Me.X), y: Math.round(Me.Y), town: currentTownKey() || '',
+setInterval(() => { try { const S = crafterSet(); if (!crunIsRunner(S, Me.Name)) return; File.WriteAllText(SWARM_ROOT + '\\Logs\\' + (Me.Name === S.runner ? 'runner_state.json' : 'runner_state_' + Me.Name + '.json'), JSON.stringify({ name: Me.Name, on: S.runnerOn, at: new Date(now()).toISOString(), state: CRUNS.state, cur: CRUNS.cur, queue: CRUNS.q.map(c => ({ party: c.party, out: !!c.out, at: new Date(c.at).toISOString(), why: c.rotate ? 'rotation' : c.manual ? 'button' : c.resumed ? 'resumed after a restart' : c.out ? 'out of shots' : 'bag / low supplies' })), x: Math.round(Me.X), y: Math.round(Me.Y), town: currentTownKey() || '',
   // RUNNERPAGE-2026-11-03: the trip now + the rotation picture (offers of the last ask, last visits) for the runner page
   trip: CRUNS.trip ? { party: CRUNS.trip.party, rotate: CRUNS.trip.rotate, step: CRUNS.trip.step, text: CRUNS.trip.text || '', startedAt: CRUNS.trip.startedAt } : null,
   rotateOn: S.rotateOn, rotateMin: S.rotateMin, visited: (() => { try { return crotVisited(); } catch (e) { return {}; } })(),
@@ -30801,6 +32014,72 @@ setInterval(() => {
     craftTick(false).then(r => { if (r && /stuck|waiting|blocked/.test(r.act) && now() - (CRAFTX.said[r.msg] || 0) > 1800000) { CRAFTX.said[r.msg] = now(); craftLog(`${r.act}: ${r.msg}`); } }).catch(e => logError('craft tick', e));
   } catch (e) { }
 }, 30000);
+// OREBUY-PURE-BEGIN  OREBUY-2026-12-16 (owner-approved NEW feature #32, Vykaax 2026-12-15: "crafters auto-buy Soul Ore and Spirit Ore when low"):
+// per crafter (crafter_rules.json crafters.<name>.oreBuy), DEFAULT OFF; buys below `min` up to `to`, never above `maxPrice` per piece, never below the keep adena
+/** o = { have, min, to, price, maxPrice, adena, keep } -> { count, why } (count 0 = buy nothing) */
+function oreBuyDecide(o) {
+  const x = o || {}, have = Number(x.have) || 0, min = Number(x.min) || 0, to = Number(x.to) || 0, price = Number(x.price) || 0, adena = Number(x.adena) || 0, keep = Number(x.keep) || 0, maxPrice = Number(x.maxPrice) || 0;
+  if (!min && !to) return { count: 0, why: 'not set' };
+  if (have >= (min || to)) return { count: 0, why: 'enough' };
+  const target = Math.max(to, min), want = target - have;
+  if (!(price > 0)) return { count: 0, why: 'not sold here' };
+  if (maxPrice > 0 && price > maxPrice) return { count: 0, why: `price ${price} is above my max ${maxPrice}` };
+  const afford = Math.floor((adena - keep) / (price * 1.2));   // +20 %: the castle tax is added on top (buyAt)
+  const count = Math.min(want, afford);
+  return count > 0 ? { count, why: `${have} of ${min || to}: buying ${count} at ${price}` } : { count: 0, why: `adena ${adena} minus the ${keep} I keep buys nothing at ${price}` };
+}
+// OREBUY-PURE-END
+const OREBUY = { busy: false, nextAt: 0, said: {} };
+/** one ore round: only while the crafter's own switch is on, in its town, idle (never a trip) */
+async function oreBuyTick() {
+  if (OREBUY.busy) return;
+  const cfg = craftMineCfg(); if (!cfg || !cfg.oreBuy || cfg.oreBuy.on !== true) return;
+  if (handsOffMe() || Me.IsDead || IsInCombat || tradeState || CRAFTX.busy || state.gkBusy || STASH.busy) return;
+  if (currentTownKey() !== 'Giran' || cfg.town !== 'Giran') return;
+  if (craftBusyWhy() || (control.owner && control.owner !== 'orebuy')) return;
+  const O = cfg.oreBuy, keep = Math.max(O.keepAdena || 0, keepAdenaFor(num(Me.Level)));
+  const todo = [{ id: 1785, name: 'Soul Ore', min: O.soulMin, to: O.soulTo }, { id: 3031, name: 'Spirit Ore', min: O.spiritMin, to: O.spiritTo }].filter(r => (r.min || r.to) && itemCount(r.id) < (r.min || r.to));
+  if (!todo.length) return;
+  if (itemCount(57) <= keep) { if (now() - (OREBUY.said.keep || 0) > 3600000) { OREBUY.said.keep = now(); craftLog(`ore: below my ${keep} keep adena - no ore bought`); } return; }
+  if (!takeControl('orebuy', PRIO.UPKEEP)) return;
+  OREBUY.busy = true;
+  const out = [];
+  try {
+    standUp(); intent('orebuy', `buying ${todo.map(r => r.name).join(' + ')} (below my minimum)`);
+    for (const [place, npcName] of [['grocer', 'Helvetia'], ['weapons', 'Graham'], ['weapons', 'Stanford'], ['armor', 'Radia']]) {
+      if (!todo.some(r => !r.done)) break;
+      if (Me.IsDead || IsInCombat) break;
+      if (!(await giranGo(place))) continue;
+      let npc = null; try { snapNpcs().forEach(n => { if (n.Name === npcName) npc = n.ref; }); } catch (e) { }
+      if (!npc) continue;
+      for (const r of todo.filter(t => !t.done)) {
+        const sh = await openShop(npc); if (!sh.ok) break;
+        const price = Number((sh.prices || {})[r.id]) || 0;
+        const d = oreBuyDecide({ have: itemCount(r.id), min: r.min, to: r.to, price, maxPrice: O.maxPrice, adena: itemCount(57), keep });
+        if (!d.count) { if (price) { r.done = true; out.push(`${r.name}: ${d.why}`); } try { Send.RequestBuySellUIClose(); } catch (e) { } continue; }
+        const before = itemCount(r.id);
+        try { BuyItem(r.id, d.count); } catch (e) { }
+        await sleep(1500);
+        if (itemCount(r.id) === before && sh.shopId !== undefined && sh.shopId !== null) { try { buyPacket(sh.shopId, [{ id: r.id, count: d.count }]); } catch (e) { } await sleep(1500); }
+        const got = itemCount(r.id) - before; r.done = true; out.push(got > 0 ? `${r.name}: bought ${got} at ${price} at ${npcName}` : `${r.name}: the shop refused (${npcName})`);
+        try { Send.RequestBuySellUIClose(); } catch (e) { }
+        await sleep(400);
+      }
+    }
+    if (todo.some(r => !r.done)) out.push(`${todo.filter(r => !r.done).map(r => r.name).join(', ')}: not sold at the Giran shops I tried`);
+    try { await giranGo('start'); } catch (e) { }
+  } catch (e) { logError('ore buy', e); out.push('error: ' + e.message); }
+  finally { OREBUY.busy = false; releaseControl('orebuy'); try { intentDone('orebuy', true, out.join(' | ').slice(0, 200)); } catch (e) { } }
+  craftLog(`ore: ${out.join(' | ')}`); note(`[ore] ${out.join(' | ')}`.slice(0, 400), true);
+}
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || !Me.Name || now() - scriptStartAt < 180000 || now() < OREBUY.nextAt) return;
+    const cfg = craftMineCfg(); if (!cfg || !cfg.oreBuy || cfg.oreBuy.on !== true || !(runOnOrCollector() || townRoleMe())) return;
+    OREBUY.nextAt = now() + 10 * 60000;
+    oreBuyTick().catch(e => logError('ore buy tick', e));
+  } catch (e) { }
+}, 60000);
 /** !craft [name] | !craft book [name] | !craft one <kind:grade> [name] */
 function craftCommand(parts) {
   const a = String(parts[1] || '').toLowerCase();
@@ -31057,15 +32336,18 @@ async function cryRun(p) {
   // CRYHUNT-2026-10-22 (owner: crystallize from the character's inventory while a dwarf hunts): a fight = wait for a quiet moment (max 3 min), not a refusal
   const quiet = async (ms) => { const t0 = now(); while (now() - t0 < ms && !Me.IsDead && now() - lastAttackerOnMe.at < 6000) await sleep(1000); return !Me.IsDead && now() - lastAttackerOnMe.at >= 6000; };
   { let busy = cryBusyWhy(); if (busy === 'fighting') { setTask('crystallize: waiting for a quiet moment (a monster hits me)'); await quiet(180000); busy = cryBusyWhy(); }
-    if (busy) return { ok: false, msg: `not now: ${busy} — send it again afterwards` }; }
+    if (busy) return { ok: false, msg: `not now: ${busy} — send it again afterwards`, hold: bhBlocker(`not now: ${busy} — send it again afterwards`) }; }   // BUSYHOLD-2026-12-16: a queued order is held, not lost
   CRY.busy = true;
   const res = { done: [], failed: [], skipped: [], got: {} };
+  // BUSYHOLD: pieces that are already gone (the marked path crystallized them while the order was held) are said so and never done twice
+  const bhSplit = bhCryTodo(p.ids, (id) => !!cryFind(id));
+  bhSplit.gone.forEach(id => res.skipped.push({ name: 'object ' + id, why: 'already gone (crystallized or moved earlier) - not done twice' }));
   const D = cryData(), skill = stashSkillLvl(248), NT = hovNotrade(), t = { enchanted: !!p.enchanted, special: !!p.special };
   intent('crystallize', `crystallizing ${p.ids.length} piece(s) — owner order${t.enchanted ? ', enchanted allowed' : ''}${t.special ? ', special items allowed' : ''}`);
   setTask('crystallizing (owner order)');
   cryLog(`order: ${p.ids.length} piece(s) [${p.ids.join(',')}]${t.enchanted ? ' +enchanted' : ''}${t.special ? ' +special' : ''}; Crystallize level ${skill}`);
   try {
-    for (const objId of p.ids) {
+    for (const objId of bhSplit.todo) {
       if (!Me.IsDead && now() - lastAttackerOnMe.at < 6000) { setTask('crystallize: paused — a monster hits me'); await quiet(120000); setTask('crystallizing (owner order)'); }   // CRYHUNT
       if (Me.IsDead || now() - lastAttackerOnMe.at < 6000) { res.failed.push({ name: 'object ' + objId, why: Me.IsDead ? 'I died' : 'the fight did not end in 2 min — stopped' }); break; }
       const it = cryFind(objId);
@@ -31101,14 +32383,16 @@ async function cryRun(p) {
   CRY.last.push({ at: new Date().toISOString(), kind: 'crystallize', msg: msg.slice(0, 300), done: res.done.length, failed: res.failed.length, skipped: res.skipped.length, got: res.got });
   cryLog(msg); intentDone('crystallize', res.done.length > 0 && !res.failed.length, msg);
   cryReport(true);
-  return Object.assign({ ok: res.done.length > 0, msg }, res);
+  return Object.assign({ ok: res.done.length > 0 || (bhSplit.gone.length > 0 && bhSplit.gone.length === p.ids.length && !res.failed.length), msg }, res);   // BUSYHOLD: all of them already gone = nothing left to do, not a failure
 }
 /** !crystallize <name> <objId,...> [enchanted] [special] */
 function cryCommand(parts) {
   const p = cryParseOrder(parts);
   if (!p.name || p.name.toLowerCase() !== String(Me.Name).toLowerCase()) return;
   if (p.err) { note(`[crystallize] ${p.err} — use "!crystallize <name> <objId,objId,...> [enchanted] [special]" (the Storage page sends it)`, true); return; }
-  cryRun(p).then(r => note(`[crystallize] ${r.msg}`.slice(0, 400), true)).catch(e => logError('!crystallize', e));
+  const queued = !!oq.running;   // BUSYHOLD: from the order queue the journal tracks the real end (and holds a refusal)
+  const pr = cryRun(p).then(r => { note(`[crystallize] ${r.hold && queued ? bhNote(r.hold) : r.msg}`.slice(0, 400), true); return r; }).catch(e => { logError('!crystallize', e); return { ok: false, msg: 'error: ' + String(e && e.message || e).slice(0, 160) }; });
+  oqWrap(pr, 'crystallize', '!crystallize');
 }
 // CRYMARK-2026-11-01 (owner: "if I'm on a Bounty Hunter that has the crystallize ability I can't select items from its inventory to auto crystallize.
 // There is no reason for them to keep it, it should be crystallized"): every character WITH Crystallize (248) crystallizes the item kinds marked for
@@ -31266,17 +32550,26 @@ function crinPendStop(id) {
 function whCommand(parts) {
   const p = whParse(parts.slice(1));
   const forMe = !p.name || p.name.toLowerCase() === String(Me.Name).toLowerCase(), iAmCL = Me.Name === cwhActorName();   // CRAFTRUN A + BANKCWH
-  if (p.err) { if (forMe) note('whtake: ' + p.err + ' — use "!whtake <id>[:count],<id>[:count] [private|clan] [name]"', true); return; }
+  if (p.err) { if (forMe) { note('whtake: ' + p.err + ' — use "!whtake <id>[:count],<id>[:count] [private|clan] [name]"', true); oqRefuse('bad order: ' + p.err); } else oqRefuse('not for me and: ' + p.err); return; }
   if (p.kind === 'clan') {
-    if (iAmCL && Me.Name === cwhActorName()) { whClanFor(p.name || Me.Name, p.items, 'order').catch(e => logError('!whtake', e)); return; }   // BANKCWH: only the clan warehouse actor (the bank) takes out
-    if (!forMe) return;
+    if (iAmCL && Me.Name === cwhActorName()) { oqTrack(whClanFor(p.name || Me.Name, p.items, 'order', oq.running).catch(e => { logError('!whtake', e); return { ok: false, msg: 'error: ' + String(e && e.message || e).slice(0, 160) }; })); return; }   // BANKCWH: only the clan warehouse actor (the bank) takes out
+    // ORDERKEEP-2026-12-16 (!whtake 7079:264 clan Tank1 sent to Dagger1: he is the clan leader but NOT the actor, returned silently, the journal said "done"):
+    // the clan leader forwards it to the actor; any other window says failed + why
+    if (!forMe && Me.Name === clanLeaderName()) {
+      const actor = cwhActorName();
+      try { App.emit('swarm.whtake.ask', { from: p.name || Me.Name, items: p.items, at: now() }); } catch (e) { }
+      note(`whtake: I am the clan leader, but the clan warehouse actor is ${actor} - forwarded the order to ${actor} (he takes it out and hands it to ${p.name || Me.Name})`, true);
+      intent('whtake', `forwarded clan warehouse items ${p.items.map(i => i.id).join(',')} to ${actor}`);
+      return;
+    }
+    if (!forMe) { oqRefuse(`the clan warehouse actor is ${cwhActorName()}, not ${Me.Name} - send the order to ${cwhActorName()}`, true); return; }
     try { App.emit('swarm.whtake.ask', { from: Me.Name, items: p.items, at: now() }); } catch (e) { }
     note('whtake: asked ' + cwhActorName() + ' for ' + p.items.map(i => i.id + (i.count === 1 ? '' : ':' + i.count)).join(',') + ' from the clan warehouse (takes it and trades it to me)', true);
     intent('whtake', 'asked ' + cwhActorName() + ' for clan warehouse items ' + p.items.map(i => i.id).join(','));
     return;
   }
-  if (!forMe) return;
-  whTake('private', p.items, '!whtake').then(r => note(('[whtake] ' + r.msg).slice(0, 400), true)).catch(e => logError('!whtake', e));
+  if (!forMe) { oqSkipNotMine(`the order names ${p.name}, not ${Me.Name}`); return; }
+  oqTrack(whTake('private', p.items, '!whtake').then(r => { note(('[whtake] ' + r.msg).slice(0, 400), true); return { ok: !!r.ok, msg: String(r.msg || '').slice(0, 200) }; }).catch(e => { logError('!whtake', e); return { ok: false, msg: 'error: ' + String(e && e.message || e).slice(0, 160) }; }));
 }
 
 // --- CLAN (user 2026-10-07: Clan tab — the clan leader, what he does, his status, the clan warehouse) ---------------------------------
@@ -32205,7 +33498,9 @@ function dawnLog(msg) { try { appendShared(`${__DIR__}\\Logs\\dawn.log`, `${new 
 function ssFile(n) { return `${__DIR__}\\Logs\\sevensigns_${n}.json`; }
 // SSTRIES-2026-10-13: failed Dawn sign-ups counted by the code BEFORE v1.6.0 recognised L2Toggle's priest page ('Participation in the Seven Signs')
 // closed the catacombs for the rest of the cycle (Dagger1/Destroyer3/Destroyer9: 'failed 3 times this cycle'; tester l3tal). Records without v:2 count 0 tries.
-function ssRead(n) { try { const r = JSON.parse(File.ReadAllText(ssFile(n))) || {}; if (r.v !== 2 && r.tries) { r.tries = 0; if (r.status === 'failed' || r.status === 'notown') r.status = ''; } if (/^(failed|notown)$/.test(r.status || '') && r.tries >= 3 && now() - (r.at || 0) > 6 * 3600000) r.tries = 1; return r; } catch (e) { return {}; } }   // DAWNWALK-2026-11-22: three failed tries close the catacombs for 6 h, not for the week
+function ssRead(n) { try { const r = JSON.parse(File.ReadAllText(ssFile(n))) || {}; if (r.v !== 2 && r.tries) { r.tries = 0; if (r.status === 'failed' || r.status === 'notown') r.status = ''; } if (/^(failed|notown)$/.test(r.status || '') && r.tries >= 3 && now() - (r.at || 0) > 6 * 3600000) r.tries = 1;
+  try { if (ssRepairRec(r)) { try { File.WriteAllText(ssFile(n), JSON.stringify(r)); } catch (e) { } dawnLog(`repaired the record of ${n}: status none with a sign-up of this cycle (${new Date(r.signedAt).toISOString()}) = ${r.status} (SSSEAL A)`); } } catch (e) { }   // SSSEAL-2026-12-16: repair on read
+  return r; } catch (e) { return {}; } }   // DAWNWALK-2026-11-22: three failed tries close the catacombs for 6 h, not for the week
 function ssWrite(n, o) { try { File.WriteAllText(ssFile(n), JSON.stringify(o)); } catch (e) { } ssTeamCache.at = 0; }
 function ssState() { try { return JSON.parse(File.ReadAllText(SS_STATE_F)) || {}; } catch (e) { return {}; } }
 // SSOPTIN-2026-10-12 (user: "Priest of Dawn should not be a given; it must be something you sign up for ... such things must never override a
@@ -32290,6 +33585,103 @@ function ssMemberBusy(d, x) {
   return String(x.auto || '');
 }
 // SSIGNUP-PURE-END
+// SSSEAL-2026-12-16 (owner decisions A-E after the 2026-12-16 analysis: Bishop2's sign-up of 12-12 was wiped by the validation page "The Lords of
+// Dawn have once again crushed ..." (read as 'not a member'), a tester's carried-forward period was a week off, the gate only knew "Dawn won",
+// the Catacomb Ziggurat answered nothing for a whole week (Logs/dungeon.log 12-15 12:31 on) and the seal stones link "Contributing seal stones"
+// never matched). A: never wipe a signed record of the cycle, repair wiped ones on read, read the priest again (last read > 1 h) before a
+// "not signed up" / "loser" refusal. B: the seal vote = global shares (seven_signs.json "seals", default 50/50 Avarice / Gnosis), split per
+// character so each party is mixed (sorted party roster, weighted round robin offset by the party), kept until the next cycle, recorded in
+// sevensigns_<name>.json. C: seven_signs.json "sides": { <leader>: 'dusk' } (default dawn); the Dusk sign-up is refused until the probe's link texts
+// are recorded ("duskLinks"). D: 2 silent Ziggurat attempts (no teleport, no refusal) in a validation week close that kind until the Monday change;
+// the seal owners (priest "Seal Status" page) decide per kind (necropolis = Avarice, catacomb = Gnosis). E: /contribut\w* (the )?seal stones/i.
+// SSSEAL-PURE-BEGIN (no host calls in here: docs/plan/tools/test_ss_seals.js runs this block in node)
+const SS_SEALS = ['avarice', 'gnosis', 'strife'];
+const SS_KIND_SEAL = { necropolis: 'avarice', catacomb: 'gnosis' };
+const SS_STONES_RE = /contribut\w* (the )?seal stones/i;                 // SSSEAL E: L2Toggle's link is "Contributing seal stones"
+/** seven_signs.json "seals" -> the shares { avarice, gnosis, strife } (numbers >= 0); none set = 50/50 Avarice / Gnosis */
+function ssSealShares(j) {
+  const s = j && typeof j === 'object' && j.seals && typeof j.seals === 'object' ? j.seals : null, out = {}; let sum = 0;
+  SS_SEALS.forEach(k => { const v = s ? Number(s[k]) : NaN; out[k] = isFinite(v) && v > 0 ? v : 0; sum += out[k]; });
+  return sum > 0 ? out : { avarice: 50, gnosis: 50, strife: 0 };
+}
+function ssHash(s) { let h = 0x811c9dc5; s = String(s || '').toLowerCase(); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h; }
+/** the seal character `name` votes for: its index in the sorted party roster (party = every name of the party, me included), a weighted round
+ *  robin (largest deficit first) started at an offset taken from the party's sorted roster, so every party is mixed and all parties together
+ *  follow the shares. Stable: the same roster always gives the same seal. */
+function ssSealPick(name, party, shares) {
+  const lc = (x) => String(x == null ? '' : x).trim().toLowerCase();
+  const L = [...new Set((party || []).concat([name]).map(lc).filter(Boolean))].sort();
+  const i = Math.max(0, L.indexOf(lc(name))), sh = shares || ssSealShares(null), keys = SS_SEALS.filter(k => sh[k] > 0);
+  if (keys.length <= 1) return keys[0] || 'avarice';
+  const tot = keys.reduce((a, k) => a + sh[k], 0), n = ssHash(L.join(',')) % 100 + i, cnt = {}; keys.forEach(k => { cnt[k] = 0; });
+  let pick = keys[0];
+  for (let p = 0; p <= n; p++) { let best = keys[0], bd = -Infinity; keys.forEach(k => { const d = sh[k] / tot * (p + 1) - cnt[k]; if (d > bd + 1e-9) { bd = d; best = k; } }); cnt[best]++; pick = best; }
+  return pick;
+}
+/** the seal a character fights for this cycle: the one recorded at its sign-up this cycle (kept until the next cycle), else the pick */
+function ssSealOf(rec, cycle, pick) { rec = rec || {}; return rec.cycle === cycle && SS_SEALS.includes(rec.seal) ? rec.seal : pick; }
+/** the side a party signs up for: seven_signs.json "sides": { <leader>: 'dawn' | 'dusk' } (any case); default dawn */
+function ssSideOf(j, party) {
+  const S = j && typeof j === 'object' && j.sides && typeof j.sides === 'object' ? j.sides : {}, p = String(party == null ? '' : party).trim().toLowerCase();
+  const k = Object.keys(S).find(x => x.trim().toLowerCase() === p);
+  return k && String(S[k]).toLowerCase() === 'dusk' ? 'dusk' : 'dawn';
+}
+/** the Dusk link texts the probe recorded (seven_signs.json "duskLinks": the owner-checked texts, in click order); [] = not probed yet */
+function ssDuskLinks(j) { return j && Array.isArray(j.duskLinks) ? j.duskLinks.map(x => String(x == null ? '' : x).trim()).filter(Boolean) : []; }
+/** what a priest page says about me (mine 'dawn' | 'dusk' | 'none' | '') applied to my record of cycle cyc -> the new record, or null = leave it.
+ *  SSSEAL A: 'none' never overwrites a record signed up / a member / Dusk in that cycle (Bishop2 2026-12-15 12:24) */
+function ssMergeMine(rec, mine, cyc, t) {
+  rec = Object.assign({}, rec || {});
+  if (mine === 'dusk') return Object.assign(rec, { cycle: cyc, side: 'dusk', status: 'dusk', at: t });
+  if (mine === 'dawn') return Object.assign(rec, { cycle: cyc, side: 'dawn', status: rec.cycle === cyc && rec.status === 'signed' ? 'signed' : 'member', at: t });
+  if (mine === 'none') { if (rec.cycle === cyc && /^(signed|member|dusk)$/.test(rec.status || '')) return null; return Object.assign(rec, { cycle: cyc, side: '', status: 'none', at: t }); }
+  return null;
+}
+/** SSSEAL A, repair on read: status 'none' with a sign-up time inside the record's cycle (its Monday .. 8 days later) = signed. true = repaired (rec changed) */
+function ssRepairRec(rec) {
+  if (!rec || rec.status !== 'none' || !rec.cycle || !(Number(rec.signedAt) > 0)) return false;
+  const c0 = Date.parse(String(rec.cycle) + 'T00:00:00Z'), t = Number(rec.signedAt);
+  if (!isFinite(c0) || t < c0 || t >= c0 + 8 * 864e5) return false;
+  const dusk = rec.signedSide === 'dusk';
+  Object.assign(rec, { status: dusk ? 'dusk' : 'signed', side: dusk ? 'dusk' : 'dawn', repaired: 'none->' + (dusk ? 'dusk' : 'signed') });
+  return true;
+}
+/** the "Seal Status" page text -> { avarice, gnosis, strife: 'dawn' | 'dusk' | 'none' } (only the seals it names), null = not that page */
+function ssParseSeals(text) {
+  const re = /\[Seal of (Avarice|Gnosis|Strife): ([^\]]+)\]/gi, out = {}; let m, n = 0;
+  while ((m = re.exec(String(text || '')))) { const w = m[2]; out[m[1].toLowerCase()] = /dawn/i.test(w) ? 'dawn' : /dusk|revolutionar/i.test(w) ? 'dusk' : 'none'; n++; }
+  return n ? out : null;
+}
+/** a silent Ziggurat attempt (no teleport, no refusal text) of kind: s = Logs/sevensigns_state.json, cur = ssgNow(). Attempts closer than gapMs
+ *  (default 2 min: the whole team's tries of one entry) count once. -> { s (the new state), n (attempts this period), close (n >= 2 in a validation week) } */
+function ssZigSilentAdd(s, kind, cur, t, o) {
+  o = o || {}; s = Object.assign({}, s || {}); const gap = o.gapMs || 120000, need = o.need || 2;
+  const Z = Object.assign({}, s.zigSilent || {}), z = Z[kind] && Z[kind].cycle === cur.cycle && Z[kind].period === cur.period ? Object.assign({}, Z[kind]) : { cycle: cur.cycle, period: cur.period, at: [] };
+  z.at = (z.at || []).slice(); if (!z.at.length || t - z.at[z.at.length - 1] >= gap) z.at.push(t); else z.at[z.at.length - 1] = t;
+  Z[kind] = z; s.zigSilent = Z;
+  return { s, n: z.at.length, close: cur.period === 'validation' && z.at.length >= need };
+}
+/** the reason a kind closes after the silent Ziggurat (owner's words: "Catacombs closed: Dawn does not hold the Seal of Gnosis (the Ziggurat does not answer)") */
+function ssSilentWhy(kind, side) {
+  const S = SS_KIND_SEAL[kind] || 'gnosis', W = side === 'dusk' ? 'Dusk' : 'Dawn';
+  return `${kind === 'necropolis' ? 'Necropolises' : 'Catacombs'} closed: ${W} does not hold the Seal of ${S[0].toUpperCase() + S.slice(1)} (the Ziggurat does not answer)`;
+}
+/** keep the seal owners / silent attempts / closed kinds of the same cycle when the period state is written again (ssSaveState) */
+function ssCarry(prev, s) {
+  prev = prev || {}; ['seals', 'zigSilent', 'closedKinds'].forEach(k => {
+    const v = prev[k]; if (!v || typeof v !== 'object') return;
+    if (k === 'seals') { if (v.cycle === s.cycle) s.seals = v; return; }
+    const o = {}; Object.keys(v).forEach(x => { if (v[x] && v[x].cycle === s.cycle) o[x] = v[x]; }); if (Object.keys(o).length) s[k] = o;
+  });
+  return s;
+}
+/** links the read-only seal / probe readers may click: info pages only (never a sign-up, a purchase, seal stones, the festival ...) */
+function ssInfoLink(text) {
+  const t = String(text || '').trim();
+  if (/wish|fight for|purchase|buy|contribut|exchange|receive|bonus|oracle|festival|consumable|ancient adena|\bpay|fee|certificate|teleport|i will|accept|confirm|^\W*(yes|ok)\b/i.test(t)) return false;
+  return /status|what is|how do i|participation in the seven signs|^seal of (avarice|gnosis|strife)\W*$|go back|^\W*back\W*$/i.test(t);
+}
+// SSSEAL-PURE-END
 const SSO = { at: 0, stamp: null, cfg: ssoNorm(null) };
 function ssOptFile() { const B = String.fromCharCode(92); return __SCRIPTS__ + B + 'data' + B + 'seven_signs.json'; }
 function ssOpt() {
@@ -32299,8 +33691,15 @@ function ssOpt() {
   if (st === SSO.stamp) return SSO.cfg;
   SSO.stamp = st; let j = null;
   if (st) { try { let t = String(File.ReadAllText(f)); if (t.charCodeAt(0) === 0xFEFF) t = t.slice(1); j = JSON.parse(t); } catch (e) { j = null; logError('seven_signs.json', e); } }
-  SSO.cfg = ssoNorm(j); return SSO.cfg;
+  SSO.cfg = ssoNorm(j); SSO.raw = j; return SSO.cfg;
 }
+/** SSSEAL-2026-12-16: the raw seven_signs.json (seals, sides, duskLinks: SSSEAL-PURE reads them) */
+function ssOptRaw() { try { ssOpt(); } catch (e) { } return SSO.raw || null; }
+/** my party's roster (sorted by SSSEAL-PURE) for the seal split: me + my roster team */
+function ssPartyNames() { try { return [Me.Name].concat(ssSolo() ? [] : rosterTeam()); } catch (e) { return [Me.Name]; } }
+/** the seal I fight for this cycle (SSSEAL B) and the side of my party (SSSEAL C) */
+function ssMySeal(cyc) { return ssSealOf(ssRead(Me.Name), cyc, ssSealPick(Me.Name, ssPartyNames(), ssSealShares(ssOptRaw()))); }
+function ssMySide() { return ssSideOf(ssOptRaw(), ssPartyOf(Me.Name)); }
 // my party = my team leader's name (a solo character = its own name), the same key as the dashboard's parties
 function ssPartyOf(n) { try { if (n === Me.Name && ssSolo()) return Me.Name; } catch (e) { } return CONFIG.leader || Me.Name; }
 function ssEnrolled(n) { try { return ssoEnrolled(ssOpt(), n, ssPartyOf(n)) || ssChosenDungeon(); } catch (e) { return false; } }
@@ -32372,7 +33771,7 @@ function ssgNow(s, t, h, everyMs) {
   else if (k > 0) winner = 'unknown';                                       // a later validation period: its winner is not known yet
   // SSWEEK-2026-11-17: a page that still showed LAST week's period right after the computed change (s.suspect, ssSaveState) is re-read after 30 min
   const rc = k === 0 && !!s.suspect && t - s.checkedAt > 30 * 60000, st = k > 0 || t - s.checkedAt > everyMs || rc;
-  return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h) };
+  return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h), at: t, checkedAt: s.checkedAt, parityAt: s.parityAt || 0, parityUntil: s.parityUntil || 0, seals: s.seals || null, closedKinds: s.closedKinds || null };   // SSSEAL-2026-12-16: parity guard + seal owners + silent-closed kinds
 }
 /** what a character record r (Logs/sevensigns_<name>.json) says for this cycle: 'dawn' | 'dusk' | '' */
 function ssgSide(r, cycle) { r = r || {}; return r.cycle && r.cycle === cycle ? (/^(signed|member)$/.test(r.status || '') ? 'dawn' : r.status === 'dusk' ? 'dusk' : '') : ''; }
@@ -32388,14 +33787,25 @@ function ssgOne(cur, m, kind, o) {
   if (cur.period === 'competition') {
     if (side) return R('enter', `competition period: ${n} is signed up (${side})`, 0, 'signed');
     if (r.cycle === cur.cycle && r.status === 'fee') return R('closed', `${n}: the Priest of Dawn asked for a fee/item this cycle (not paid: Dawn is free on L2Toggle — see Logs/dawn.log)`, cur.nextChange, 'fee');
+    if (r.cycle === cur.cycle && r.status === 'duskprobe') return R('closed', `${n}: the party is set to Dusk — Dusk sign-up needs the probe first: !ssprobe dusk ${n}`, 0, 'duskprobe');   // SSSEAL-2026-12-16 C
     if (r.cycle === cur.cycle && (r.tries || 0) >= (o.maxTries || 3)) return R('closed', `${n}: the Dawn sign-up failed ${r.tries} times this cycle (${r.status || '?'})`, cur.nextChange, 'tries');
     return R('signup', `competition period: ${n} is not signed up yet`);
   }
   // seal validation: nobody can sign up now
+  // SSSEAL-2026-12-16 D: a kind the silent Ziggurat closed this period (2 attempts without a teleport or a refusal) stays closed for everyone
+  const ck = kind && cur.closedKinds ? cur.closedKinds[kind] : null;
+  if (ck && ck.cycle === cur.cycle && ck.period === cur.period) return R('closed', ck.why || `the Ziggurat of the ${kind}s does not answer this week`, cur.nextChange, 'silent');
   // SSWEEK-2026-11-17 (tester LuckyStrikz: "hive thinks cata/necros are closed but reopened today ... when the new week started it wanted to continue
   // to say they were still closed"): a 'closed' read from an OLD / suspect priest page is never a week-long verdict - read the priest again first
   if (cur.recheck && (!side || ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner))) return R('check', `the priest still showed last week's period right after the Monday change — the Priest of Dawn is read again before ${n} is kept out`, 0, 'recheck');
-  if (!side) return R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+  // SSSEAL-2026-12-16 A (parity guard, owner: "before ANY not signed up or loser refusal, read the priest live if not read in the last hour")
+  // (a priest read made FOR this guard counts until the next Monday change - owner 2026-12-16; parityUntil, written by the gate trip)
+  const old = !!(cur.at && cur.checkedAt && cur.at - cur.checkedAt > (o.parityMs || 3600e3) && !(cur.parityUntil ? cur.at < cur.parityUntil : (cur.parityAt && cur.at - cur.parityAt < (o.parityKeepMs || 6 * 3600e3)))), P =(x) => R('check', `the Priest of Dawn was last read more than an hour ago — he is read again before ${n} is kept out (${x})`, 0, 'parity');
+  if (!side) return old ? P('not signed up in the last competition?') : R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+  if ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner && old) return P(`${side}, ${cur.winner} won?`);
+  // SSSEAL-2026-12-16 D: the winners enter only the dungeons of the seals they hold (necropolis = Avarice, catacomb = Gnosis; the priest's Seal Status)
+  { const sl = cur.seals && cur.seals.cycle === cur.cycle ? cur.seals : null, se = kind === 'necropolis' ? 'avarice' : kind === 'catacomb' ? 'gnosis' : '';
+    if (sl && se && sl[se] && (cur.winner === 'dawn' || cur.winner === 'dusk') && side === cur.winner && sl[se] !== cur.winner) return R('closed', `${cur.winner === 'dawn' ? 'Dawn' : 'Dusk'} won but does not hold the Seal of ${se === 'avarice' ? 'Avarice' : 'Gnosis'} (${sl[se] === 'none' ? 'nobody holds it' : (sl[se] === 'dawn' ? 'Dawn' : 'Dusk') + ' holds it'}): no ${kind}s this week`, cur.nextChange, 'seal'); }
   if (cur.winner === 'dawn' || cur.winner === 'dusk') return side === cur.winner ? R('enter', `seal validation period: ${cur.winner} won and ${n} is ${side}`, 0, 'winner') : R('closed', `seal validation period: only the winners (${cur.winner}) may enter — ${n} is ${side}`, cur.nextChange, 'loser');
   return R('enter', `seal validation period (${cur.winner === 'none' ? 'no decisive winner' : 'winner not read yet'}); ${n} is ${side}`, 0, 'nowinner');
 }
@@ -32462,6 +33872,9 @@ function ssgReason(g, cur) {
   if (c === 'denied') return `Closed for ${who(same)} until ${at(g.until || cur.nextChange)}: the Ziggurat refused ${same.length === 1 ? 'it' : 'them'} this period${plus}.`;
   if (c === 'fee') return `Not open for ${who(same)} this week: the Priest of Dawn asked for a fee or an item (not paid) — the next try is after ${nx}${plus}.`;
   if (c === 'tries') return `Not open for ${who(same)} this week: the Dawn sign-up failed 3 times — press Sign up on the 7 Signs tab to try again${plus}.`;
+  if (c === 'parity') return `Checking first: the Priest of Dawn was last read more than an hour ago — the leader reads him again before the party is kept out (the week could be counted wrong).`;   // SSSEAL-2026-12-16
+  if (c === 'silent' || c === 'seal') return `Closed this week: ${String(g.why || '').split(' (+')[0]} — opens again ${nx} (next competition).`;
+  if (c === 'duskprobe') return `Not open for ${who(same)}: the party is set to Dusk, and the Dusk sign-up needs the probe first (!ssprobe dusk <name>, then the link texts go into seven_signs.json)${plus}.`;
   return `Closed: ${g.why || 'the Seven Signs rule'}${g.until ? ' — until ' + at(g.until) : ''}.`;
 }
 // LOCAL FALLBACK (user 2026-10-08 21:50: "I selected a room, but it made a square selecting a HUGE area?" — after a failed trip the party hunted
@@ -32500,6 +33913,19 @@ function manualLevelGate(lvMin, lvMax, landing, teamMax, margin, override, ask) 
   if (ask === false) return { ok: true, needOk: false, above: true, warn: true, why: `hunting above the safe level: your choice, only a warning (${txt})` };   // SPOTLVL-2026-10-23: party setting spotLevelCheck off (default)
   return { ok: false, needOk: true, above: true, why: `needs your OK: too high level (${txt})` };
 }
+/**
+ * LVLGAP-2026-12-16 (safety.md S1, owner 2026-12-16 "Ask first"; Grigory: party III lvl 36-39 chosen into Necropolis of Worship Hallowed Priest
+ * room 42-45, 8 full wipes / 74 deaths - manualLevelGate compares with team MAX + 6 = said nothing): a dashboard choice whose LOWEST monster level
+ * is more than `gap` above the party's LOWEST level needs the owner's explicit "Yes, go anyway" (party_spots override), also with the party's
+ * spotLevelCheck off. -> { ok, needOk, why }
+ */
+function chosenGapGate(lvMin, lvMax, teamMin, override, gap) {
+  const g = Number(gap) >= 0 ? Number(gap) : 3, mon = Number(lvMin) || 0, tmin = Number(teamMin) || 0;
+  if (!mon || !tmin || mon <= tmin + g) return { ok: true, needOk: false, why: '' };
+  const txt = `party lvl ${tmin}+, room / spot lvl ${lvMin}${lvMax && Number(lvMax) !== mon ? '-' + lvMax : ''}: ${mon - tmin} levels above our lowest`;
+  if (override) return { ok: true, needOk: false, why: `going anyway by your Yes (${txt})` };
+  return { ok: false, needOk: true, why: `needs your Yes: too far above the party (${txt})` };
+}
 /** a failed trip: true = take the next spot now; false = too many failures in the window -> hunt locally (fails = timestamps, mutated) */
 function nextSpotAfterFail(fails, t) { const f = (fails || []).filter(x => t - x < LOCAL_FB.failWindowMs); f.push(t); fails.length = 0; f.forEach(x => fails.push(x)); return f.length < LOCAL_FB.failTrips; }
 // SSGATE-PURE-END
@@ -32517,7 +33943,7 @@ function ssParse(html) {
   else if (/initialization period|preparing for the competition/i.test(t)) period = 'recruiting';
   if (/dusk devils|one of those foul revolutionaries/i.test(t)) mine = 'dusk';
   if (period === 'validation') {
-    if (/lords of dawn have once again crushed/i.test(t)) { winner = 'dawn'; mine = mine || 'none'; }
+    if (/lords of dawn have once again crushed/i.test(t)) { winner = 'dawn'; }   // SSSEAL-2026-12-16 A: NOT "not a member" (Bishop2 signed up 12-12 got this page on 12-15): unknown, the record stays
     else if (/lords of dawn have defeated/i.test(t)) { winner = 'dawn'; mine = mine || 'dawn'; }
     else if (/humiliating defeat/i.test(t)) winner = 'dusk';
     else if (/no decisive victory/i.test(t)) winner = 'none';
@@ -32531,16 +33957,12 @@ function ssSaveState(r) {
   // server has not flipped yet (its clock / change hour differs) -> remember it as suspect: ssgNow marks it stale after 30 min (re-read)
   try { const prev = ssState(), h = CONFIG.sevenSigns.changeUtcHour, lastChange = ssgNextChange(now(), h) - 7 * 864e5;
     if (prev && prev.checkedAt && prev.checkedAt < lastChange && now() - lastChange < 12 * 3600e3 && ssgWeek(prev.checkedAt, h) === ssgWeek(now(), h) - 1 && prev.period === r.period) s.suspect = true; } catch (e) { }
+  try { ssCarry(ssState(), s); } catch (e) { }                           // SSSEAL-2026-12-16 D: seal owners / silent Ziggurat / closed kinds of this cycle stay
   try { File.WriteAllText(SS_STATE_F, JSON.stringify(s)); } catch (e) { }
   ssTeamCache.at = 0;
   // what the page says about ME (validation pages differ for a Dawn member / a non-member when Dawn won; a Dusk member is cursed at)
-  if (r.mine) {
-    const rec = ssRead(Me.Name), cyc = s.cycle;
-    if (r.mine === 'dusk') Object.assign(rec, { cycle: cyc, side: 'dusk', status: 'dusk' });
-    else if (r.mine === 'dawn') Object.assign(rec, { cycle: cyc, side: 'dawn', status: rec.cycle === cyc && rec.status === 'signed' ? 'signed' : 'member' });
-    else if (r.mine === 'none') Object.assign(rec, { cycle: cyc, side: '', status: 'none' });
-    rec.at = now(); ssWrite(Me.Name, rec);
-  }
+  // SSSEAL-2026-12-16 A: never 'none' over a record signed up this cycle (ssMergeMine)
+  if (r.mine) { const rec = ssMergeMine(ssRead(Me.Name), r.mine, s.cycle, now()); if (rec) ssWrite(Me.Name, rec); }
 }
 function dawnPriestNear(maxD) {
   let npc = null, bd = maxD || 2500;
@@ -32572,7 +33994,99 @@ async function dawnPeriod(walk) {
   try { File.WriteAllText(`${__DIR__}\\Logs\\dawn_period.html`, String(html)); } catch (e) { }
   const r = ssParse(html); ssSaveState(r);
   dawnLog(`period: ${r.period}${r.winner ? ' (last winner: ' + r.winner + ')' : ''}${r.mine ? ', the page says I am: ' + r.mine : ''}`);
+  if (r.period === 'validation') { try { await ssSealsMaybe(npc); } catch (e) { logError('seal status', e); } }   // SSSEAL-2026-12-16 D
   return r.period;
+}
+// SSSEAL-2026-12-16 D (owner: "read seals"): the seal owners of this validation week from the priest's "Seal Status" page (L2Toggle text, dawn.log
+// 2026-10-13: "[Seal Status][Seal of Avarice: Lords of Dawn][Seal of Gnosis: Lords of Dawn][Seal of Strife: Revolutionaries of Dusk]Go back.").
+// Which link leads there is not verified: a READ-ONLY walk over the priest's info links (ssInfoLink: never a sign-up / purchase / seal stones /
+// festival link), at most 6 clicks, every page saved to Logs/sevensigns_seals_<n>.html. Once per cycle, at most every 6 h.
+const SSSEAL = { at: 0 };
+async function ssSealsMaybe(npc) {
+  const cur = ssNow(), s = ssState();
+  if (cur.period !== 'validation' || (s.seals && s.seals.cycle === cur.cycle) || now() - SSSEAL.at < CONFIG.sevenSigns.checkEveryMs) return null;
+  SSSEAL.at = now(); return await ssReadSeals(npc);
+}
+async function ssReadSeals(npc) {
+  const seen = {}, queue = [[]]; let clicks = 0, pageNo = 0, found = null;
+  while (queue.length && clicks < 6 && !found && !Me.IsDead) {
+    const path = queue.shift();
+    let html = await openNpc(npc); if (!html) break;
+    let ok = true;
+    for (const want of path) {
+      const link = npcLinks(String(html)).find(l => l.text === want); if (!link) { ok = false; break; }
+      clicks++; html = await dlgPage(link, 8000, npc.Name, { reclick: false }); await sleep(400); if (!html) { ok = false; break; }
+    }
+    if (!ok) continue;
+    try { File.WriteAllText(`${__DIR__}\\Logs\\sevensigns_seals_${pageNo++}.html`, String(html)); } catch (e) { }
+    const t = htmlText(String(html)); found = ssParseSeals(t);
+    if (found) { dawnLog(`seal status (path: ${path.join(' > ') || 'front page'}): ${t.slice(0, 160)}`); break; }
+    if (path.length < 2) npcLinks(String(html)).forEach(l => { if (ssInfoLink(l.text) && !/back/i.test(l.text) && !seen[l.text]) { seen[l.text] = 1; queue.push(path.concat([l.text])); } });
+  }
+  if (!found) { dawnLog(`seal status: not found after ${clicks} read-only clicks (pages in Logs/sevensigns_seals_<n>.html)`); return null; }
+  const cur = ssNow(), st = ssState(); st.seals = Object.assign({ cycle: cur.cycle, at: now(), by: Me.Name }, found);
+  try { File.WriteAllText(SS_STATE_F, JSON.stringify(st)); } catch (e) { } ssTeamCache.at = 0;
+  return st.seals;
+}
+/** SSSEAL-2026-12-16 D: a Ziggurat that neither teleported nor refused me (silent). 2 attempts of a kind in a validation week = that kind is
+ *  closed for everyone until the Monday change (shared state), the party hears why once, and the seals are read at the next priest visit. */
+function ssZigSilent(d, tries) {
+  const cur = ssNow(), kind = ssKindOf(d.name);
+  dungeonLog(`Seven Signs: the Ziggurat of ${d.name} stayed silent ${tries} times (no teleport, no refusal) — ${cur.period} period`);
+  if (cur.period !== 'validation') return false;
+  const a = ssZigSilentAdd(ssState(), kind, cur, now());
+  if (a.close && !(a.s.closedKinds && a.s.closedKinds[kind] && a.s.closedKinds[kind].cycle === cur.cycle && a.s.closedKinds[kind].period === cur.period)) {
+    const why = ssSilentWhy(kind, ssMySide());
+    a.s.closedKinds = Object.assign({}, a.s.closedKinds || {}, { [kind]: { cycle: cur.cycle, period: cur.period, until: cur.nextChange, why, dungeon: d.name, by: Me.Name, at: now() } });
+    try { File.WriteAllText(SS_STATE_F, JSON.stringify(a.s)); } catch (e) { } ssTeamCache.at = 0; SSSEAL.at = 0;
+    dawnLog(`${why} — ${kind}s closed until ${ssgUntilText(cur.nextChange)} (2 silent attempts at ${d.name})`);
+    note(`seven signs: ${why} — no ${kind}s until ${ssgUntilText(cur.nextChange)}; the party hunts elsewhere`, true);
+    return true;
+  }
+  try { File.WriteAllText(SS_STATE_F, JSON.stringify(a.s)); } catch (e) { }
+  return false;
+}
+// SSSEAL-2026-12-16 C (owner: "Dusk = an option per party ... a read-only probe order"): '!ssprobe dusk <name>' = that character opens the Dusk
+// Priestess of the town it stands in (never travels: send !town giran first), clicks ONLY info links (ssInfoLink: never "I wish to ..." / a seal
+// vote / a fee), saves every page to Logs/ssprobe_dusk_<name>_<n>.html and every link text to Logs/ssprobe_dusk.json. The owner then puts the
+// sign-up link texts into seven_signs.json "duskLinks"; until then a Dusk party's sign-up is refused ("Dusk sign-up needs the probe first").
+const DUSK_PRIESTS = [   // Scripts/data/spawns_h5.json "Dusk Priestess" / "Priest of Dusk" (docs/plan/catacombs.md)
+  { town: 'Gludin', x: -82368, y: 151618, z: -3120 }, { town: 'Gludio', x: -14748, y: 124045, z: -3112 }, { town: 'Dion', x: 18482, y: 144626, z: -3056 },
+  { town: 'Giran', x: 81623, y: 148606, z: -3464 }, { town: 'Oren', x: 82819, y: 54657, z: -1520 }, { town: 'Aden', x: 147570, y: 28927, z: -2264 },
+  { town: 'Heine', x: 112486, y: 220173, z: -3592 }, { town: 'Goddard', x: 149888, y: -56624, z: -2979 }, { town: 'Rune', x: 44528, y: -48420, z: -800 },
+  { town: 'Schuttgart', x: 85129, y: -142153, z: -1542 }, { town: 'Hunters', x: 116642, y: 77560, z: -2688 } ];
+const DUSK_NPC_RE = /dusk priestess|priest(ess)? of dusk/i;
+let ssProbeBusy = false;
+async function ssProbeDusk() {
+  if (ssProbeBusy) { note('ssprobe: a probe runs already', true); return; }
+  if (inRaid() || state.mode === 'mission') { note('ssprobe: not now, a raid / mission runs', true); return; }
+  let p = null, bd = 6000; DUSK_PRIESTS.forEach(q => { const d = Math.hypot(q.x - Me.X, q.y - Me.Y); if (d < bd && Math.abs(q.z - Me.Z) < 1500) { bd = d; p = q; } });
+  const live = () => { let n = null, b = 1500; try { snapNpcs().forEach(x => { if (DUSK_NPC_RE.test(String(x.Name))) { const d = Math.hypot(x.X - Me.X, x.Y - Me.Y); if (d < b) { b = d; n = x.ref; } } }); } catch (e) { } return n; };
+  let npc = live();
+  if (!npc && !p) { note('ssprobe: no Dusk Priestess in this town — send !town giran first (the probe never travels)', true); return; }
+  ssProbeBusy = true; errandStart('ssprobe', 300000);
+  const pages = [], out = { at: new Date().toISOString(), by: Me.Name, town: p ? p.town : '', npc: '', pages };
+  try {
+    if (!npc) { followHold(180000); standUp(); await walkTo(p.x, p.y - 90, p.z, 120, 90000); npc = live(); }
+    if (!npc) { note('ssprobe: the Dusk Priestess is not in sight', true); return; }
+    out.npc = String(npc.Name || '');
+    const seen = {}, queue = [[]]; let clicks = 0;
+    while (queue.length && clicks < 10 && !Me.IsDead) {
+      const path = queue.shift();
+      let html = await openNpc(npc); if (!html) break;
+      let ok = true;
+      for (const want of path) { const l = npcLinks(String(html)).find(x => x.text === want); if (!l || !ssInfoLink(l.text)) { ok = false; break; } clicks++; html = await dlgPage(l, 8000, npc.Name, { reclick: false }); await sleep(400); if (!html) { ok = false; break; } }
+      if (!ok) continue;
+      const n = pages.length; try { File.WriteAllText(`${__DIR__}\\Logs\\ssprobe_dusk_${Me.Name}_${n}.html`, String(html)); } catch (e) { }
+      const links = npcLinks(String(html)).map(l => l.text);
+      pages.push({ n, path, text: htmlText(String(html)).slice(0, 400), links, notClicked: links.filter(x => !ssInfoLink(x)) });
+      if (path.length < 3) links.forEach(x => { if (ssInfoLink(x) && !/back/i.test(x) && !seen[x]) { seen[x] = 1; queue.push(path.concat([x])); } });
+    }
+    try { File.WriteAllText(`${__DIR__}\\Logs\\ssprobe_dusk.json`, JSON.stringify(out, null, 1)); } catch (e) { }
+    dawnLog(`dusk probe: ${pages.length} pages, ${clicks} read-only clicks at ${out.npc} (${out.town}) — Logs/ssprobe_dusk.json`);
+    note(`ssprobe: ${pages.length} Dusk Priestess pages saved (Logs/ssprobe_dusk.json) — nothing was signed`, true);
+  } catch (e) { logError('ssprobe', e); }
+  finally { ssProbeBusy = false; errandEnd('ssprobe'); followHold(180000); }
 }
 /** DAWNWALK-2026-11-22 (tester EEs: "needs sign-up" for a week; our own log: "not in sight (2089 from his spot)" 11 times with not one step moved): a
  *  plain walkTo only — no streets, and without an errand the follow keepers pulled the member back to its leader. By the town's streets, as an errand. */
@@ -32596,11 +34110,16 @@ async function dawnSignUp() {
   const fin = (msg, status) => {
     const r = ssRead(Me.Name);
     if (r.cycle !== cyc) { r.tries = 0; delete r.denied; }
-    Object.assign(r, { v: 2, cycle: cyc, side: /^(signed|member)$/.test(status) ? 'dawn' : status === 'dusk' ? 'dusk' : '', status, classId: num(Me.ClassId), at: now(), tries: (r.tries || 0) + (/^(signed|member|firstclass)$/.test(status) ? 0 : 1) });
-    if (status === 'signed') r.signedAt = now();
+    Object.assign(r, { v: 2, cycle: cyc, side: /^(signed|member)$/.test(status) ? 'dawn' : status === 'dusk' ? 'dusk' : '', status, classId: num(Me.ClassId), at: now(), tries: (r.tries || 0) + (/^(signed|member|firstclass|duskprobe)$/.test(status) ? 0 : 1) });
+    if (status === 'signed') { r.signedAt = now(); r.signedSide = 'dawn'; r.seal = seal; }   // SSSEAL-2026-12-16 B: the seal is kept until the next cycle
     ssWrite(Me.Name, r); dawnLog(`sign-up: ${status} — ${msg}`); return msg;
   };
   if (BASE_CLASS_IDS.includes(num(Me.ClassId))) return fin('no 1st class transfer yet — the priest only takes characters after it', 'firstclass');
+  // SSSEAL-2026-12-16 C: a party set to Dusk (seven_signs.json "sides") never signs up with Dawn; the Dusk sign-up waits for the probe's link texts
+  if (ssMySide() === 'dusk') return fin(ssDuskLinks(ssOptRaw()).length ? `the party is set to Dusk: the recorded Dusk link texts are not wired into the sign-up yet (WORKPLAN) — not signed` : `Dusk sign-up needs the probe first: !ssprobe dusk ${Me.Name}`, 'duskprobe');
+  // SSSEAL-2026-12-16 B: my seal of the global 50/50 split (seven_signs.json "seals"), mixed inside my party, kept for the cycle
+  const seal = ssMySeal(cyc), sealRe = new RegExp('seal of ' + seal, 'i');
+  dawnLog(`sign-up: my seal this cycle = ${seal} (party split ${ssPartyNames().length} names, shares ${JSON.stringify(ssSealShares(ssOptRaw()))})`);
   if (rec.cycle === cyc && (rec.tries || 0) >= CONFIG.sevenSigns.maxTriesPerCycle && !(now() < ssManualUntil)) return `gave up this cycle after ${rec.tries} tries (${rec.status || '?'})`;
   let followWas = null; try { followWas = Options.ActiveFollow; } catch (e) { } followHold(180000);
   try {
@@ -32622,7 +34141,7 @@ async function dawnSignUp() {
     if (!html) { sendAppearing('Priest of Dawn did not answer'); await sleep(1500); html = await openNpc(npc); }
     if (!html) return fin('the Priest of Dawn did not answer', 'failed');
     // the links, in order: "I want to participate in the Seven Signs." -> "I wish to participate." -> the seal -> (a confirm page on a custom server)
-    const steps = [/participation in the seven signs|participate in the seven signs|take part in the seven signs|join the lords of dawn/i, /wish to participate|i will participate/i, CONFIG.sevenSigns.seal, /seal of (avarice|gnosis|strife)/i, /^\W*(yes|confirm|accept|i agree|ok)\b/i];
+    const steps = [/participation in the seven signs|participate in the seven signs|take part in the seven signs|join the lords of dawn/i, /wish to participate|i will participate/i, sealRe, /^\W*(yes|confirm|accept|i agree|ok)\b/i];   // SSSEAL-2026-12-16 B: MY seal only (no "any seal" fallback: it would break the split)
     const used = {}; const t0 = now();   // DAWNMEMBER-2026-10-13: link text -> clicks (a link may be clicked twice: the first click sometimes only brought the front page back)
     for (let i = 0; i < 7 && html; i++) {
       try { File.WriteAllText(DAWN.file(Me.Name, i), String(html)); } catch (e) { }
@@ -32666,7 +34185,7 @@ async function dawnContribute() {
   if (cur.period !== 'competition' || r.cycle !== cur.cycle || !/^(signed|member)$/.test(r.status || '')) return '';
   const npc = dawnPriestNear(1500); if (!npc) return '';
   let html = await openNpc(npc); if (!html) return 'seal stones: the Priest of Dawn did not answer';
-  const steps = [/contribute (the )?seal stones/i, /all of my seal stones/i];
+  const steps = [SS_STONES_RE, /all of my seal stones/i];   // SSSEAL-2026-12-16 E: L2Toggle's link is "Contributing seal stones" (stonesGiven was always 0)
   for (let i = 0; i < steps.length && html; i++) {
     const link = npcLinks(String(html)).find(l => steps[i].test(l.text) && !/what is/i.test(l.text));
     if (!link) { dawnLog(`seal stones: no "${steps[i].source}" link — ${htmlText(String(html)).slice(0, 160)}`); break; }
@@ -32691,6 +34210,7 @@ function ssNeeds(n) {
   { const cls = n === Me.Name ? num(Me.ClassId) : (r.classId !== undefined ? num(r.classId) : -1); if (cls >= 0 && BASE_CLASS_IDS.includes(cls)) return false; }   // no 1st class: cannot join
   if (r.cycle !== cur.cycle) return true;
   if (/^(signed|member|dusk|fee)$/.test(r.status || '')) return false;
+  if (r.status === 'duskprobe') return ssSideOf(ssOptRaw(), ssPartyOf(n)) !== 'dusk';   // SSSEAL-2026-12-16 C: no automatic retry loop while the party is set to Dusk
   if (r.status === 'firstclass') return n === Me.Name ? !BASE_CLASS_IDS.includes(num(Me.ClassId)) : now() - (r.at || 0) > 6 * 3600e3;
   if (r.status === 'failed' || r.status === 'notown') return (r.tries || 0) < CONFIG.sevenSigns.maxTriesPerCycle && now() - (r.at || 0) > 20 * 60000;
   return (r.tries || 0) < CONFIG.sevenSigns.maxTriesPerCycle;
@@ -32749,8 +34269,15 @@ const ssSkipSaid = {};
 /** pickSpot filter: false = a catacomb/necropolis the Seven Signs rule closes to us right now (said once per 30 min per spot). A team that only
  *  has to SIGN UP (competition) or read the priest first may pick it: the trip does that first (ssGateTrip). */
 function ssSpotOk(s) {
+  // SOLOUNCOVERED-2026-12-16 (Inspector1 died at the Devotion Necropolis): a solo character with no living healer within 2500 never takes a dungeon room / catacomb / necropolis
+  try {
+    if ((s.room || ssDungeonSpot(s)) && soloChar() && soloUncoveredBlocks({ solo: true, dungeonSpot: true, healerAlive: soloHealerNear(), healerDist: 0 })) {
+      const k = String(s.name || ''); if (now() - (ssSkipSaid['solo:' + k] || 0) > 1800000) { ssSkipSaid['solo:' + k] = now(); note(`autolevel: skipping ${k} — I am solo with no healer within ${RFLOOR.plHealerNear} (never into a dungeon / catacomb / necropolis alone)`); }
+      return false;
+    }
+  } catch (e) { }
   const kind = ssSpotKindOf(s); if (!kind) return true;
-  const a = ssTeamAllowed(kind); if (a.state !== 'closed') return true;
+  const a = ssTeamAllowed(kind); if (a.state !== 'closed' && a.code !== 'parity') return true;   // SSSEAL-2026-12-16: no automatic trip only to re-read the priest
   const k = String(s.name || ''); if (now() - (ssSkipSaid[k] || 0) > 1800000) { ssSkipSaid[k] = now(); note(`autolevel: skipping ${k} — ${a.reason || a.why}`); dungeonLog(`spot ${k} skipped: ${a.why}`); }
   return false;
 }
@@ -32772,6 +34299,8 @@ async function ssGateTrip(spotName, kind) {
     else { lastTownCmd = 0; await townCommand('seven signs', 'Giran'); await sleep(4000); giran = !!dawnPriestSpot(4000); }
   }
   if (dawnPriestSpot(4000)) { try { await ssTeamSignup(`before ${spotName}`, g.state === 'check', { gate: true }); } catch (e) { logError('seven signs gate', e); } }
+  // SSSEAL-2026-12-16 A: the read made for the parity guard decides until the Monday change (owner 2026-12-16) (ssgOne parityAt; the dashboard reads the same file)
+  if (g.code === 'parity') { try { const st = ssState(); st.parityAt = now(); st.parityUntil = ssgNextChange(now(), CONFIG.sevenSigns.changeUtcHour); File.WriteAllText(SS_STATE_F, JSON.stringify(st)); } catch (e) { } }
   ssTeamCache.at = 0; g = ssTeamAllowed(kind);
   if (g.ok) { said(`everyone may use the Ziggurat now (${g.why}) — going to ${spotName}`); return { ok: true, giran }; }
   gkFail = `Seven Signs: ${g.why}${g.until ? ' — until ' + ssgUntilText(g.until) : ''}`; said(`still not allowed into ${spotName}: ${g.reason || g.why}`);
@@ -33363,6 +34892,7 @@ function occFastSeen() { return Object.keys(occFast.seen); }
 // chosen spot at once. It waits only for raids, Kamaloka/instances, missions, escapes, rescues, a more important order, and a fight in which
 // a teammate is below 50 % HP (then right after that fight).
 const HOLD_PULLBACK = { max: 3, resetMs: 180000 };
+const KICK_REPEAT_MS = 15000;   // QUICKACT: a kick that was not honoured is repeated this often
 /** The leader's "fight not won in 60 s" pull-backs. pb = one object per leader (state.holdPull), t = now. Returns { go, n, max, first }:
  *  go = pull back now (n/max); go false = the max is reached, fight it out (first = say so once). Reset after resetMs without a request. */
 function holdPullBackStep(pb, t, o) {
@@ -33396,7 +34926,7 @@ function manualSwSync(st, e, sig, t, label) {
   if (st.sig === sig) return false;
   const man = !!(e && e.mode === 'manual');
   Object.assign(st, { sig, mode: man ? 'manual' : 'auto', label: label || (man ? String(e.roomId || e.spot || '') : 'Auto'),
-    chosenAt: (e && Date.parse(e.at)) || t, status: 'pending', detail: 'seen by the leader', since: t, seenAt: t, kicked: 0, pending: false, etaAt: 0, retryAt: 0,
+    chosenAt: (e && Date.parse(e.at)) || t, status: 'pending', detail: 'seen by the leader', since: t, seenAt: t, kicked: 0, kickN: 0, pending: false, etaAt: 0, retryAt: 0,
     room: man && e.kind === 'rooms' && e.roomId && e.roomId !== 'any' ? e.roomId : '', dungeon: man && e.kind === 'rooms' ? String(e.dungeon || e.spot || '') : '', poly: null,
     region: man && e.kind === 'field' ? String(e.region || e.spot || '') : '', area: man && e.kind === 'field' && Array.isArray(e.areaIds) ? String(e.areaIds[0] || '') : '' });
   return true;
@@ -33406,7 +34936,10 @@ function manualSwSync(st, e, sig, t, label) {
 function manualSpotTick(st, io) {
   const t = io.now(), e = io.entry(), sig = io.sig(e), applied = io.applied();
   if (manualSwSync(st, e, sig, t, io.label(e)) && applied && sig !== applied) io.log(`hunting spot chosen on the dashboard: ${st.label} — seen ${Math.max(0, Math.round((t - st.chosenAt) / 1000))} s after the choice`);
-  if (!applied || sig === applied || st.kicked) return '';      // nothing picked yet (the first pick reads it anyway) / already in effect / already kicked
+  if (!applied || sig === applied) return '';                   // nothing picked yet (the first pick reads it anyway) / already in effect
+  // QUICKACT-2026-12-16 (WORKPLAN P7.6, Grigory 12-15 "10-20 min before the party takes the new route"): ONE kick that the running activity did not honour
+  // (a walk / wait loop without an interrupted(gen) check) was the end of it; now the kick repeats every 15 s until the choice is in effect
+  if (st.kicked) { if (t - st.kicked < KICK_REPEAT_MS || (st.kickN || 0) >= 40) return ''; if (manualSpotBlocker(io.ctx())) return ''; st.kickN = (st.kickN || 0) + 1; st.kicked = t; io.kick(st); return 'kick'; }
   const why = manualSpotBlocker(io.ctx());
   if (why) { if (st.detail !== 'waiting: ' + why) io.log(`hunting spot ${st.label}: waiting — ${why}`); st.status = 'pending'; st.detail = 'waiting: ' + why; return 'wait'; }
   st.kicked = t; st.pending = true; st.status = st.mode === 'manual' ? 'travelling' : 'pending'; st.since = t;
@@ -33693,6 +35226,20 @@ function nextRoomWanted(tac) { return !(tac && tac.nextRoom === false); }
 // the solo pack rule become party switches in party_tactics.json; defaults follow the death rule S1)
 /** Provoke (Warlord / Dreadnought row with when.noPull): OFF unless the party switches it on ("great in FoG, probably death in AL, Seed, DV") */
 function provokeOn(tac) { return !!(tac && tac.provoke === true); }
+/** PROVOKEIDLE-2026-12-16 (owner 2026-12-16 answer (a), Grigory 12-12 "Provoke not used"): with the Provoke switch ON, idle monsters near do NOT block it
+ *  (it pulls the pack on purpose). o = { noPull, switchOn, free } -> { ok, check, reason }: check = run the AOENOPULL free-monster test, reason = log text */
+function provokeGate(o) {
+  if (!o || !o.noPull) return { ok: true, check: true, reason: '' };
+  if (!o.switchOn) return { ok: false, check: false, reason: 'Provoke switch is OFF for this party' };
+  return { ok: true, check: false, reason: Number(o.free) > 0 ? 'Provoke fires: ' + o.free + ' idle monster(s) near are ignored (switch ON)' : '' };
+}
+const provokeLogAt = {};
+/** Logs/provoke.log: why a Provoke row did not fire (once per reason per 60 s) */
+function provokeLog(s, reason) {
+  if (!reason) return;
+  const k = String(reason).slice(0, 60); if (now() - num(provokeLogAt[k]) < 60000) return; provokeLogAt[k] = now();
+  appendShared(`${SWARM_ROOT}\\Logs\\provoke.log`, `${new Date().toISOString()} [${Me.Name}] Provoke skipped: ${reason}\r\n`);
+}
 /** AOENOPULL: ON unless the party switches it off */
 function aoeSafeOn(tac) { return !(tac && tac.aoeSafe === false); }
 /** AoE rows the AOENOPULL check never holds back: spoil / sweep skills and AoE stuns (Vykaax: "not a bad thing that Warlords aoe stun") */
@@ -33701,6 +35248,8 @@ function aoeAlwaysOk(name, ab) { return /spoil|sweep/i.test(String(name || '')) 
 function runnerMeetOn(tac) { return !(tac && tac.runnerMeet === false); }
 /** the party hunts where the runner cannot enter at its level and the party switched the meeting off: no runner call, own supply trip */
 function runnerSkipsParty(cap, tac) { return !!cap && !runnerMeetOn(tac); }
+/** RUNNERMEETOFF-2026-12-16: the RUNNER side of the same switch - leader name of the served party */
+function runnerMeetSkip(cap, leader) { let t = null; try { t = partyTactics(leader); } catch (e) { } return runnerSkipsParty(cap, t); }
 /** SOLOSAFE pull rule: ON unless the party switches it off (OFF = a solo character may pull a pack; never next to a raid boss) */
 function soloNoPacksOn(tac) { return !(tac && tac.soloNoPacks === false); }
 /** the solo pull config: the pack count is lifted when the switch is off (the raid boss check stays) */
@@ -34276,10 +35825,18 @@ function manualSpot(level, solo) {
       return null;
     }
   }
+  // WIPESTOP-2026-12-16: a chosen spot banned after a death stop / wipe = the automatic spot for 24 h (Unban on the dashboard ends it)
+  { const sg = partySpotSig(e), bu = spotBanUntil(spotBanRead(), sg, now());
+    if (bu) {
+      manualSw.nullWhy = { kind: 'blocked', detail: `banned after a death stop / wipe here — until ${new Date(bu).toLocaleString()} (Unban on the dashboard). Hunting the automatic spot meanwhile.`, retryAt: bu };
+      if (manualState.banSaid !== sg) { manualState.banSaid = sg; note(`hunting spot chosen on the dashboard: ${label} — banned for 24 h after a death stop / wipe there; the automatic spot meanwhile (Unban on the dashboard)`, true); pickLog(`hunting spot chosen on the dashboard: ${label} — banned (WIPESTOP)`); }
+      return null;
+    }
+  }
   // the chosen spot could not be reached a moment ago: the automatic spot until its retry time (no trip loop, 2026-10-08 21:50)
   // SPOTEDIT 2026-10-22 (Vykaax: edited the spot, still "retry in 4:27"): a zone spot edited on the dashboard after the failed trip ends the 5-min wait
   if (manualSw.failSig && e && e.kind === 'zone' && e.spot) { try { const zn = customZones().find(z => z && z.name === e.spot), up = zn && Date.parse(zn.updated || ''); if (up && up > (manualSw.failUntil || 0) - 300000) { manualSw.failSig = null; manualSw.failUntil = 0; } } catch (er) { } }
-  if (manualSw.failSig && manualSw.failSig === partySpotSig(e) && now() < (manualSw.failUntil || 0)) { manualSw.nullWhy = { kind: manualSw.failKind || 'fallback-auto', detail: manualSw.failWhy || 'could not get there', retryAt: manualSw.failUntil }; return null; }
+  if (manualSw.failSig && manualSw.failSig === partySpotSig(e) && now() < (manualSw.failUntil || 0)) { manualSw.nullWhy = { kind: manualSw.failKind || 'fallback-auto', detail: manualSw.failWhy || 'could not get there', retryAt: manualSw.failUntil, fails: manualSw.failN ? manualSw.failN.n : 0 }; return null; }
   // LEVEL (user 2026-10-08 21:58): above the safe limit only with the user's override; refused landings of this choice are remembered (needOkSig)
   // SPOTLVL-2026-10-23 (public testers Raltru "Send bots to TOI 5 ... they stay in Forsaken", Vykaax "plans ... were all ignored due to 'difficulty'"):
   // the party setting spotLevelCheck (party_auto.json, default OFF) decides: OFF = the choice is used, above the safe level only WARNS (party chat +
@@ -34296,6 +35853,14 @@ function manualSpot(level, solo) {
       return null;
     }
     if (lg.above && manualState.levelSaid !== sg + lg.why) { manualState.levelSaid = sg + lg.why; note(`${label}: ${lg.why}`, true); try { dungeonLog(`${label}: ${lg.why}`); } catch (er) { } }
+    // LVLGAP-2026-12-16: more than 3 above the party's LOWEST level = your explicit Yes first (also with spotLevelCheck off)
+    let tmin = 0; try { tmin = num(teamMinLevel()); } catch (er) { tmin = 0; }
+    const gg = chosenGapGate(num(s.levelMin), num(s.levelMax), tmin, !!e.override, 3);
+    if (gg.needOk) {
+      manualSw.nullWhy = { kind: 'needs-ok', detail: `${gg.why} — choose it again with "Yes, override" on the dashboard; the automatic spot meanwhile`, retryAt: 0 };
+      if (manualState.levelSaid !== sg + gg.why) { manualState.levelSaid = sg + gg.why; note(`hunting spot chosen on the dashboard: ${label} — ${gg.why}; NOT going there without your Yes (dashboard), the automatic spot meanwhile`, true); pickLog(`hunting spot chosen on the dashboard: ${label} — ${gg.why}`); }
+      return null;
+    }
   }
   manualSw.nullWhy = null;
   s = Object.assign({}, s, { manual: true, manualStay: !!e.stay, override: !!e.override || lvlWarnOnly, moveOn: !!e.moveOn });
@@ -34357,7 +35922,7 @@ function manualSpotOnTravel(spot, ok) {
     // MTFIX-2026-10-21 (public tester: "the Validus room is highlighted yellow instead of white"): a trip can return true without reaching the room ("could not
     // reach the centre … hunting here"); 'arrived' hid the chosen white outline while the leader hunted the nearest room. Now 'arrived' only INSIDE it.
     if (ok && !manualSpotInside(spot)) { const nm = spot.room ? spot.room.name : spot.name; manualSwSet('travelling', `hunting nearby instead (could not reach ${nm})`, { etaAt: 0 }); return; }
-    if (ok) manualSwSet('arrived', spot.room ? `in the room ✓ (${spot.room.name})` : `at ${spot.name} ✓`, { etaAt: 0 });
+    if (ok) { manualSw.failN = null; manualSwSet('arrived', spot.room ? `in the room ✓ (${spot.room.name})` : `at ${spot.name} ✓`, { etaAt: 0 }); }
     else if (!manualSw.pending) {
       // MANUALFAIL-2026-10-17 (owner: "Char1 keeps saying Cruma is not reachable"): the owner chose Cruma while the leader was walking to a room of
       // the Catacomb of the Heretic; the choice stopped that walk, and the STOPPED walk to the OLD place was counted as "could not get to Cruma".
@@ -34374,7 +35939,12 @@ function manualSpotOnTravel(spot, ok) {
         return;
       }
       // PLANREACH-2026-11-22: a plan step's place beyond the walk limit = the automatic spot for 12 h (it was refused again every 5 min for days)
-      const pe0 = partySpotEntry(), never = !!(pe0 && pe0.by === 'plan' && !pe0.stay && planSpotUnreachable(gkFail)), waitMs = never ? 12 * 3600000 : 300000;
+      // REACHBACKOFF-2026-12-16 (WORKPLAN P7.10, RustyOne: "did not get to Ant Nest" 310x, the plan's spot tried again every 5 min for days): every failed
+      // trip to the same chosen / plan spot waits longer (5 min, 15, 45 min, 2 h 15, 6 h); a PLAN step's spot that failed 3x counts as unreachable for 12 h
+      const pe0 = partySpotEntry(), sg0 = partySpotSig(pe0), planPick = !!(pe0 && pe0.by === 'plan' && !pe0.stay);
+      const fn0 = reachFailCount(manualSw.failN, sg0, now());
+      manualSw.failN = fn0;
+      const never = (planPick && planSpotUnreachable(gkFail)) || (planPick && fn0.n >= REACHFAIL.planGiveUp), waitMs = never ? 12 * 3600000 : reachFailWait(fn0.n);
       manualSwSet(ss ? 'blocked' : 'fallback-auto', `could not get there${gkFail ? ' (' + String(gkFail).slice(0, 180) + ')' : ''} — ${never ? 'the automatic spot for this plan step' : 'the automatic spot meanwhile, trying again within 5 min'}`, { etaAt: 0, retryAt: now() + waitMs });
       Object.assign(manualSw, { failSig: partySpotSig(partySpotEntry()), failUntil: now() + waitMs, failWhy: manualSw.detail, failKind: ss ? 'blocked' : 'fallback-auto' });
     }
@@ -34815,6 +36385,8 @@ function choiceOnlyHold(spot, e, nw, nowMs, forced) {
   // PLANREACH-2026-11-22 (tester: a level 12 party stood 5 days at plan step "Level in Kamael (Lv12-14)"): a plan step's place that no gatekeeper
   // landing reaches can never be reached by trying again: the automatic spot levels on. A place you chose yourself / "stay" still waits (CHOICEONLY).
   if (nw && e.by === 'plan' && !e.stay && planSpotUnreachable(nw.detail)) return null;
+  // REACHBACKOFF-2026-12-16 (P7.10): a plan step's spot that failed 3 trips in a row = the next spot, not town (the automatic spot levels on)
+  if (nw && e.by === 'plan' && !e.stay && Number(nw.fails) >= REACHFAIL.planGiveUp) return null;
   if (nw && nw.kind === 'fallback-auto') return `your chosen spot was not reached (${String(nw.detail || '').slice(0, 120)}) - no automatic spot; trying your choice again${left ? ' in ' + left + ' s' : ' now'} (room by room)`;
   // STAYSTICK-2026-11-10 (public tester LuckyStrikz #4: "I told them to stay in that spot. However Hive still override my order"): a choice with
   // "stay" ticked never turns into an automatic spot by itself - whatever the reason (empty, occupied, a trip that failed, no reason known), the
@@ -34842,6 +36414,13 @@ function deathStopResume(J, o) {
   if (!J || J.ended || !J.hold || !(o.now < J.hold.until) || J.hold.sig !== o.sig) return null;
   return Object.assign({}, J.hold, { seq: o.seq });                                  // the order counter starts again at a restart
 }
+/** REACHBACKOFF-2026-12-16: failed trips to the SAME chosen spot (sig): n counts within 24 h; reset by a new choice (other sig) */
+var REACHFAIL = { baseMs: 300000, factor: 3, maxMs: 6 * 3600000, planGiveUp: 3, memoryMs: 24 * 3600000 };
+function reachFailCount(prev, sig, nowMs) {
+  const p = prev && prev.sig === sig && nowMs - Number(prev.at) < REACHFAIL.memoryMs ? Number(prev.n) || 0 : 0;
+  return { sig, n: p + 1, at: nowMs };
+}
+function reachFailWait(n) { return Math.min(REACHFAIL.maxMs, REACHFAIL.baseMs * Math.pow(REACHFAIL.factor, Math.max(0, (Number(n) || 1) - 1))); }
 /** PLANREACH: the failure text of a trip that can never work (the planned landing lies beyond the walk limit) */
 function planSpotUnreachable(text) { return /REFUSED: .* lands .*walk limit/i.test(String(text || '')); }
 // CHOICEONLY-PURE-END
@@ -35305,6 +36884,10 @@ function navAtlasStartIdx(steps, me) {
       return i;
     }
   }
+  // ZAKENGK2-2026-12-16 (Vykaax 12-15: "ported to Giran Harbor, went back to Giran ... fell back to the old running path"): standing at an NPC teleporter step's
+  // NPC (Giran Harbor: Somulitan) the route goes on AT that step - it fell through to the town's gatekeeper step (Harbor counts as Giran = the click at Clarissa,
+  // back to Giran) and then to the old walk
+  for (let i = steps.length - 1; i >= 0; i--) { const s = steps[i]; if (s.do === 'enter' && s.how === 'npctp' && s.npc && Math.hypot(num(s.npc.x) - me.x, num(s.npc.y) - me.y) < 3000 && Math.abs(num(s.npc.z) - me.z) < 600) return i; }
   // RESUMEIDX-2026-10-18 (party Tank1 in the Tower of Insolence 1 km off the route after a fight -> "50 steps from step 1" = back to Aden):
   // no point within 800 -> the nearest route point on MY floor (height within 600) up to 5000 away, never the town start while inside
   { let bi = -1, bd = 5000; for (let i = 0; i < steps.length; i++) { const s = steps[i]; if (s.do !== 'walk' || !s.points) continue;
@@ -35688,6 +37271,7 @@ async function navAtlasNpc(npc, link, landing, abort, o, st) {
     let l = null;
     if (want) { const w = npcNorm(want); l = L.find(x => npcNorm(x.text) === w) || L.find(x => npcNorm(x.text).includes(w) || w.includes(npcNorm(x.text))); }
     else if (L.length === 1 && !st.match) l = L[0];
+    if (!l && st.how === 'npctp' && !st.links && L.length === 1) l = L[0];   // ZAKENGK2-2026-12-16: the teleporter's page with ONE option = that option (its live text is not known)
     if (!l && st.match) { let re = null; try { re = new RegExp(st.match, 'i'); } catch (e) { } if (re) l = L.find(x => re.test(x.text)) || null; }   // ZAKENGK-2026-12-03: the option by a name match (a live-only teleport text)
     return { l, L };
   };
@@ -36003,6 +37587,13 @@ async function navAtlasTrip(target, o) {
   if (!orig) return await navAtlasRun(r, o);
   const q = await navAtlasRun(r, o);
   if ((q && q.ok) || (o.abort && o.abort()) || Me.IsDead || /stopped/.test(String((q && q.why) || ''))) return q;
+  // ZAKENGK2-2026-12-16: standing at Giran Harbor the "long way" IS the way back to Giran (the old Devil's Isle route starts at Clarissa) - never; the failure is
+  // reported as it is (the teleporter answered / did not answer) and the next attempt asks Somulitan again
+  if (pk.sc.gk && pk.sc.gk.landing && Math.hypot(num(pk.sc.gk.landing[0]) - Me.X, num(pk.sc.gk.landing[1]) - Me.Y) < 4000 && Math.abs(num(pk.sc.gk.landing[2]) - Me.Z) < 600) {
+    navAtlasLog(`${orig.key}: the ${pk.sc.id} teleporter did not work at Giran Harbor (${(q && q.why) || '?'}) - staying at the Harbor, NOT going back to Giran`);
+    if (isLeader() && o.team !== false) SayToParty(`[route] ${orig.name}: the Harbor teleporter did not work (${String((q && q.why) || '?').slice(0, 100)}) - staying here, not going back to Giran`.slice(0, 250));
+    return q;
+  }
   navAtlasLog(`${orig.key}: the ${pk.sc.id} shortcut did not get us there (${(q && q.why) || '?'}) — the long way from here`);
   if (isLeader() && o.team !== false) SayToParty(`[route] ${orig.name}: the ${pk.sc.name} teleport did not work (${String((q && q.why) || '?').slice(0, 80)}) — the long way instead`.slice(0, 250));
   return await navAtlasRun(orig, o);
@@ -37287,6 +38878,25 @@ function findDungeon(name) {
 // Gatekeeper Ziggurat to enter a catacomb or necropolis ... teleport to the Gatekeeper Ziggurat and then ask it to teleport into the dungeon"):
 // the room walk (rgWalk / the hallway follow) took the entry hall for the inside - same height band, 300-500 from the inside landing behind a
 // wall - and planned a straight walk through the wall. The catacomb record (catacombs.json, entranceNpc = the outer Ziggurat) decides.
+// ZIGTEAM-PURE-BEGIN (docs/plan/tools/test_dungeon_never_alone.js)
+/** ZIGTEAM-2026-12-17 (Spoiler16 died alone in Disciple's Necropolis: the healer never got in, the leader went on): the whole party goes through a Ziggurat
+ *  together. mates = [{ name, dead, d (distance to me, null = unknown) }]; every living one must be within maxD. -> { ok, missing: [names] } */
+function zigTeamGate(mates, maxD) {
+  const missing = (mates || []).filter(m => m && !m.dead && !(m.d !== null && m.d !== undefined && isFinite(m.d) && Number(m.d) <= Number(maxD))).map(m => m.name);
+  return { ok: !missing.length, missing };
+}
+/** ZIGTEAM pure: what the leader does inside after the retry: 'go' (all in) | 'leave' (someone is still outside / far: nobody works alone in there) */
+function zigInsideVerdict(missingInside) { return (missingInside || []).length ? 'leave' : 'go'; }
+/** DUNGEONGAP pure: the level range the gap gate judges for a dungeon entry: the chosen spot's own range (a room / area of this dungeon) when it names this dungeon, else the dungeon's whole range */
+function zigGapRange(d, spot) {
+  const dl = (d && d.lvl) || [], sp = spot || null;
+  const names = sp ? [sp.dungeon, sp.room && sp.room.dungeon, sp.rooms].filter(x => typeof x === 'string') : [];
+  if (sp && names.includes(d.name) && Number(sp.levelMin) > 0) return [Number(sp.levelMin), Number(sp.levelMax) || Number(sp.levelMin)];
+  return [Number(dl[0]) || 0, Number(dl[1]) || 0];
+}
+// ZIGTEAM-PURE-END
+/** my living teammates with their distance to me (livePos), for zigTeamGate */
+function zigMates() { try { return teamNames().map(n => { const lp = livePos[n]; return { name: n, dead: !!(lp && lp.IsDead), d: lp ? Math.hypot(lp.X - Me.X, lp.Y - Me.Y) : null }; }); } catch (e) { return []; } }
 /** the catacombs.json record of a room-graph dungeon that is entered through a Gatekeeper Ziggurat (catacomb / necropolis), else null */
 function zigDungeonOf(d) { try { if (!d || d.isTown || !/catacomb|necropolis/i.test(String(d.name || ''))) return null; const c = findDungeon(d.name); return c && c.entranceNpc && /Ziggurat/i.test(String(c.entranceNpc.name || '')) && c.inside ? c : null; } catch (e) { return null; } }
 /** true = this point is in a Ziggurat dungeon's entry hall / outside it (not inside), though it may lie in the inside's height band */
@@ -37317,6 +38927,7 @@ async function zigguratEnter(d) {
   if (insideDungeon(d)) return true;
   const E = d.entranceNpc; if (!E) return false;
   let followWas = null; try { followWas = Options.ActiveFollow; } catch (e) { } followHold(180000);
+  let silent = 0;                                                        // SSSEAL-2026-12-16 D: tries without a teleport and without a refusal text
   try {
     stopCombatG(); try { Send.RequestTargetCancel(0); } catch (e) { }
     for (let tryNo = 1; tryNo <= 3 && !insideDungeon(d) && !Me.IsDead; tryNo++) {
@@ -37340,9 +38951,11 @@ async function zigguratEnter(d) {
       if (r !== 'tp' && !insideDungeon(d)) { const no = ssZigRefused(r === 'page' ? lastNpcHtml : '', t1z); if (no) { try { File.WriteAllText(`${__DIR__}\\Logs\\ziggurat_${Me.Name}.html`, String(lastNpcHtml || '')); } catch (e) { } ssMarkDenied(d.name, no); return false; } }   // Seven Signs refusal
       if (r === 'page' && !insideDungeon(d)) { const h2 = lastNpcHtml || ''; try { File.WriteAllText(`${__DIR__}\\Logs\\ziggurat_${Me.Name}.html`, String(h2)); } catch (e) { } dungeonLog('Ziggurat answered with a page instead of a teleport (saved to Logs/ziggurat_<name>.html)' + (lastSysMsg ? ' | ' + String(lastSysMsg.text).slice(0, 140) : '')); }
       await sleep(2500);
+      if (r !== 'tp' && !insideDungeon(d)) silent++;                     // SSSEAL-2026-12-16 D: clicked, no teleport, no refusal
     }
   } finally { state.followHoldUntil = 0; try { if (followWas !== null) Options.ActiveFollow = followOk(followWas); } catch (e) { } }
   const ok = insideDungeon(d); if (ok) appearBurst('Ziggurat entry'); dungeonLog(ok ? 'through the Ziggurat: inside' : `still outside after the Ziggurat (${Math.round(Me.X)},${Math.round(Me.Y)},${Math.round(Me.Z)})`);
+  if (!ok && silent >= 2 && !Me.IsDead) { try { ssZigSilent(d, silent); } catch (e) { logError('silent Ziggurat', e); } }   // SSSEAL-2026-12-16 D
   return ok;
 }
 App.on('swarm.appear', (e) => { try { if (e.source.characterName === CONFIG.leader && !isLeader()) setTimeout(() => appearBurst(e.data.why || 'leader'), Math.random() * 700); } catch (er) { } });   // burst 0.8/3/6 s (audit finding 3)
@@ -37376,6 +38989,11 @@ async function enterDungeon(name) {
   // SEVEN SIGNS = HARD PRECONDITION (user rule 2026-10-08 21:55), checked before any travel: not allowed -> no trip at all (travelToSpot's
   // ssGateTrip already took the team to the Priest of Dawn when a sign-up was possible)
   { const a = ssTeamAllowed(ssKindOf(d.name)); if (!a.ok) { gkFail = `Seven Signs: ${a.why}${a.until ? ' — until ' + ssgUntilText(a.until) : ''}`; dungeonLog(`not going into ${d.name}: ${a.why}`); note(`dungeon: NOT going into ${d.name} — ${a.reason || a.why}`, true); return false; } }
+  // DUNGEONGAP-2026-12-17 (Spoiler16 lvl 61 died in Disciple's Necropolis lvl 70-80): ANY way into a catacomb / necropolis (a plan, a straggler walk, a route) checks the
+  // same level-gap rule as a chosen hunting spot (LVLGAP: more than 3 above the party's LOWEST level = the owner's explicit Yes first, spot.override)
+  { let tmin = 0; try { tmin = num(teamMinLevel()); } catch (e) { tmin = 0; }
+    const gr = zigGapRange(d, autoLvl.spot), gg = chosenGapGate(gr[0], gr[1], tmin, !!(autoLvl.spot && autoLvl.spot.override), 3);
+    if (gg.needOk) { gkFail = `not going into ${d.name}: ${gg.why}`; dungeonLog(gkFail); note('dungeon: ' + gkFail, true); return false; } }
   const ent = d.entranceNpc;
   const nearEntr = () => ent && Math.hypot(ent.x - Me.X, ent.y - Me.Y) < 2500 && Math.abs(ent.z - Me.Z) < 600;
   if (!nearEntr()) {
@@ -37410,6 +39028,9 @@ async function enterDungeon(name) {
   // The ONLY way in: walk to the outer Gatekeeper Ziggurat (above), every member uses it (below), check that we are inside (insideDungeon:
   // position + height), then the room walk (enterRoom). Seven Signs: checked at the top (hard precondition).
   // the outer Ziggurat: EVERY member clicks it himself (user 2026-10-07), the leader last; then everyone has to be inside
+  // ZIGTEAM-2026-12-17: everyone has to stand with me at the Ziggurat; a healer who is far away = nobody goes in (never the leader alone)
+  { const g = zigTeamGate(zigMates(), 1500);
+    if (!g.ok) { gkFail = `not going into ${d.name}: ${g.missing.join(', ')} not with me at the Ziggurat (the whole party goes in together)`; dungeonLog(gkFail); note('dungeon: ' + gkFail, true); return false; } }
   stopCombatG();
   const order = {}; teamNames().forEach((n, i) => { order[n] = i; });
   App.emit('swarm.zig', { name: d.name, order });
@@ -37418,7 +39039,14 @@ async function enterDungeon(name) {
   if (!(await zigguratEnter(d))) { gkFail = gkFail || `the Ziggurat at ${d.name} did not take me inside`; dungeonLog(gkFail); return false; }
   { const t0 = now(); let missing = [];
     while (now() - t0 < 120000) { missing = teamNames().filter(n => { const lp = livePos[n]; return !lp || lp.IsDead || !insideDungeon(d, lp.X, lp.Y, lp.Z || Me.Z); }); if (!missing.length) break; setTask(`dungeon: waiting inside for ${missing.join(', ')}`); await sleep(3000); }
-    if (missing.length) { note(`dungeon: ${missing.join(', ')} did not get inside — they try once more`, true); App.emit('swarm.zig', { name: d.name, order: {} }); await sleep(15000); } }
+    if (missing.length) { note(`dungeon: ${missing.join(', ')} did not get inside — they try once more`, true); App.emit('swarm.zig', { name: d.name, order: {} }); await sleep(15000);
+      // ZIGTEAM-2026-12-17: after the retry still not everyone in = I do NOT go on alone: the whole party leaves to town together
+      const t1 = now(); while (now() - t1 < 30000) { missing = teamNames().filter(n => { const lp = livePos[n]; return !lp || lp.IsDead || !insideDungeon(d, lp.X, lp.Y, lp.Z || Me.Z); }); if (!missing.length) break; await sleep(3000); }
+      if (zigInsideVerdict(missing) === 'leave') {
+        gkFail = `${missing.join(', ')} could not get into ${d.name} — nobody works alone in there: the party leaves together`; dungeonLog(gkFail); note('dungeon: ' + gkFail, true);
+        try { if (isLeader()) await leadGoGiran('dungeon: ' + missing.join(', ') + ' did not get inside'); else await townCommand('dungeon: party not complete'); } catch (e) { logError('dungeon leave', e); }
+        return false;
+      } } }
   if (!insideDungeon(d)) { gkFail = `not inside ${d.name} after the Ziggurat (${Math.round(Me.X)},${Math.round(Me.Y)},${Math.round(Me.Z)})`; dungeonLog(gkFail); return false; }
   note(`dungeon: inside ${d.name}`, true); dungeonLog('inside');
   try { await fragTeamAccept(d); } catch (e) { logError('fragment quest', e); }   // RIFTFRAG-2026-12-12
@@ -37457,6 +39085,9 @@ async function zoneFloorContinue(spot, abort) {
  *  of its drawn polygon */
 function wpArrived(p, spot) {
   if (!p || !spot || !spot.center) return false;
+  // DEVILFLOOR-2026-12-16 (Vykaax 12-12: Devil's Isle "targets the same room ~1000 height above (on the mountain)"): the upper caves lie ~1000 above the lower ones, so
+  // a flat check "arrived" for a room on another floor; with a floor band (room spots) the height must fit too
+  if (spot.floor && p.z !== undefined && isFinite(Number(p.z)) && (Number(p.z) < Number(spot.floor.zMin) - 300 || Number(p.z) > Number(spot.floor.zMax) + 300)) return false;
   const d = Math.hypot(Number(spot.center.x) - p.x, Number(spot.center.y) - p.y);
   if (d < Math.max(1500, Number(spot.radius) || 0)) return true;
   return !!(spot.poly && spot.poly.length >= 3 && (inPolygon(p.x, p.y, spot.poly) || nearPolygon(p.x, p.y, spot.poly, 800)));
@@ -37617,15 +39248,15 @@ async function travelToSpot(spot) {
       // WPEDGE-2026-11-13 (tester Vykaax: "why do they run through the hunting spot when the last waypoint is just on the edge of it. They should be
       // starting combat when they arrive, instead they ... do a full charge all the way across the hunting zone"): the end of YOUR waypoints at the
       // edge of the zone = arrived (hunting starts there); the old rule only took 1500 from the centre / inside, else one long walk to the centre
-      if (wpArrived({ x: num(Me.X), y: num(Me.Y) }, spot)) return true;
+      if (wpArrived({ x: num(Me.X), y: num(Me.Y), z: num(Me.Z) }, spot)) return true;
       // WPLAST-2026-11-22 (Vykaax: "all the way through the zone before finally stopping instead of starting combat when they reached the last waypoint"):
       // a fight near the end stops the route walk early; then only the LAST waypoint is walked on to (never the zone centre) when that one counts as arrived
       { const lw = wp[wp.length - 1];
-        if (lw && wpArrived({ x: num(lw.x), y: num(lw.y) }, spot) && !abort()) {
+        if (lw && wpArrived({ x: num(lw.x), y: num(lw.y), z: lw.z === undefined ? undefined : num(lw.z) }, spot) && !abort()) {
           state.walkOnly = true;
           try { if (leadMode() && !autoLvl.solo && isLeader() && wp.length > 1) await leadRouteWalk(wp.slice(-2), spot.name, abort, '', null); else await routeHop(lw, abort); } catch (e) { logError('spot last waypoint', e); } finally { state.walkOnly = false; }
           if (autoLvl.stop || Me.IsDead) return false;
-          if (wpArrived({ x: num(Me.X), y: num(Me.Y) }, spot) || Math.hypot(num(lw.x) - Me.X, num(lw.y) - Me.Y) < 600) return true;
+          if (wpArrived({ x: num(Me.X), y: num(Me.Y), z: num(Me.Z) }, spot) || Math.hypot(num(lw.x) - Me.X, num(lw.y) - Me.Y) < 600) return true;
         } }
     } else if (wp.length) note(`autolevel: ${spot.name} has user waypoints, but I am not near the landing or the route (${Math.round(Me.X)},${Math.round(Me.Y)}) — walking the normal way`, true);
   }
@@ -37777,6 +39408,21 @@ function huntOnDecide(o) {
   if (far.length) return { keep: false, why: 'the team is not together here (' + far.length + ' far away / dead)' };
   return spotResumeDecide(o);
 }
+// RESUMEFIRST2-2026-12-16 (WORKPLAN P7.15; LuckyStrikz 12-15 "9 of 12 parties stand around", Vykaax 12-15 "after the Swarm 3.14.6 update every group went to town for ~1 h, then all
+// left at once"): after an L2Swarm update the 130 accounts log in 5 s apart (up to ~40 min). The idle watchdog / Start asks "is the team together out here?" and a
+// teammate who has NOT LOGGED IN YET (no position report, no party row) counted as "far away" -> the normal start = a Giran regroup for the whole party.
+// For RESUME_LOGIN_GRACE_MS after the script start a teammate nobody has seen yet is waited for by hunting on; one that IS seen far away / dead still counts.
+const RESUME_LOGIN_GRACE_MS = 2700000;
+/** pure: spread rows [{ d, dead, fresh }] -> without the teammates not seen at all yet, while the post-start login grace runs */
+function spreadWithoutLoggingIn(spread, sinceStartMs) {
+  if (!(sinceStartMs >= 0 && sinceStartMs < RESUME_LOGIN_GRACE_MS)) return spread || [];
+  return (spread || []).filter(m => !(m && Number(m.d) >= 1e9 && !m.fresh && !m.dead));
+}
+/** pure: nearStartOk's teammates [{ seenAt (0 = never), dead, d }] together out here (within 9000, seen < 60 s ago); not-yet-logged-in ones are skipped during the grace */
+function nearStartTogether(rows, nowMs, sinceStartMs) {
+  const grace = sinceStartMs >= 0 && sinceStartMs < RESUME_LOGIN_GRACE_MS;
+  return (rows || []).every(r => { if (!r || !r.seen) return grace; return nowMs - r.seen < 60000 && !r.dead && Number(r.d) < 9000; });
+}
 // SPOTRESUME-PURE-END
 /** armed by resumeActivity: the next autoLevelLoop start may keep the saved spot */
 const spotResumeArm = { on: false, saved: null };
@@ -37787,7 +39433,7 @@ function huntOnHere(why) {
     const f = `${SWARM_ROOT}\\Logs\\lasthunt_${Me.Name}.json`;
     let lh = null; try { if (File.Exists(f)) { lh = JSON.parse(String(File.ReadAllText(f)).replace(/^﻿/, '')); if (!lh || !lh.spot) lh = null; } } catch (e) { lh = null; }
     const lvl = teamMinLevel(); let pick = null; try { pick = pickSpot(lvl, false); } catch (e) { }
-    const base = { inTown: false, spread: teamSpread(), lim: 9000, now: now(), pickKey: pick ? spotRepickKey(pick) : '', pickManual: !!(pick && pick.manual), level: lvl,
+    const base = { inTown: false, spread: spreadWithoutLoggingIn(teamSpread(), now() - scriptStartAt), lim: 9000, now: now(), pickKey: pick ? spotRepickKey(pick) : '', pickManual: !!(pick && pick.manual), level: lvl,
       me: { x: num(Me.X), y: num(Me.Y), z: num(Me.Z) }, bad: (k) => spotBad(k), inside: spotResumeInside };
     let d = lh ? huntOnDecide(Object.assign({}, base, { saved: { spot: lh.spot, at: Number(lh.spotAt) || 0 } })) : { keep: false, why: 'no last hunting spot saved' };
     if (d.keep) return lh;
@@ -37886,6 +39532,20 @@ async function autoLevelLoop(solo) {
   try {
     while (!autoLvl.stop && (!raidHunt.active || raidHunt.waiting) && state.running) {   // raidhunt owns the team (2026-10-05: both ran after a restart)
       if (memberLevelBlock('moved into a party while leveling')) { stopCombatG(); writeClaim(null); autoLvl.spot = null; break; }   // MEMBERNOSOLO-2026-11-02
+      // PLWAIT-2026-12-16 (Inspector1 hunted + died at the Devotion Necropolis while his healer Healer1 was stuck 223k away): a power-level leveler whose healer is not
+      // within 2500 does not hunt - it stops fighting and waits (town or where it stands) until the healer is back
+      try {
+        if (plLevelerOn()) {
+          const pm = plMine(), hv = pm ? plLive(pm.pair.healer) : null, hd = hv ? Math.hypot(hv.x - Me.X, hv.y - Me.Y) : 1e9;
+          const pw = plWaitDecide({ pairOn: true, healerAlive: !!(hv && hv.fresh && !hv.dead) && Math.abs(num(hv.z) - num(Me.Z)) <= 700, healerDist: hd, inTown: !!currentTownKey() });
+          if (pw.wait) {
+            stopCombatG(); setTask('power level: waiting for my healer ' + (pm ? pm.pair.healer : ''));
+            if (now() - PL.waitAt > 120000) { PL.waitAt = now(); note(`power level: my healer is ${hd > 1e8 ? 'not reporting' : Math.round(hd) + ' away'} - I do not hunt without her within ${RFLOOR.plHealerNear}; waiting${pw.toTown ? ' in town' : ''}`, true); try { intent('power level wait', 'healer not within ' + RFLOOR.plHealerNear); } catch (e) { } }
+            if (pw.toTown && !Me.IsDead && !state.escaping && now() - (PL.townAt || 0) > 300000 && !(now() - (lastAttackerOnMe.at || 0) < 8000)) { PL.townAt = now(); try { await useEscape(undefined, 'power level: waiting for my healer'); } catch (e) { logError('pl wait town', e); } }
+            autoLvl.spot = null; lastPick = 0; await sleep(3000); continue;
+          }
+        }
+      } catch (e) { logError('pl wait', e); }
       // PRIORITY: something more important owns the team (regroup, supply, order...): wait, then pick + travel again
       if (outranked(PRIO.LEVEL) && control.owner !== 'leveling') { stopCombatG(); setTask(`leveling paused: ${control.owner} (P${control.level}) first`); await sleep(2000); lastPick = 0; autoLvl.spot = null; continue; }
       takeControl('leveling', PRIO.LEVEL);
@@ -39070,6 +40730,107 @@ function instMateAlive() { return teamNames().some(n => { const p = partyMember(
 // The leader only pulls monsters within INST_PULL of the spot, moves the spot in short steps and waits for the whole team at every new spot
 // before the next pull; melee only hits the focus when it is near the spot; casters/healers back off from monsters but never beyond the leash.
 const INST_TIGHT = 700, INST_PULL = 1100, INST_LEASH = 1000, INST_WAIT_MS = 20000;
+// KAMATOGETHER-PURE-BEGIN  KAMATOGETHER-2026-12-16 (WORKPLAN P7.19, testers Vykaax + Grigory: "the tank runs into the room alone and dies, the DDs follow 10-15 s later, the
+// healers later, the tank pulls the whole room"; Niclas: "single room works, skip the 3-room one"): the tank never goes in ahead of the team (it stops while
+// anyone is more than closeR behind it, until it stands next to the group it pulls; waits at most waitMs per go-in), and a Hall that turned out to have
+// 3 or more rooms is not picked for the DAILY run any more (the owner's own !mission order still runs it).
+var KAMATOG = { closeR: 450, groupNear: 1000, waitMs: 20000, skipRooms: 3 };
+/** may the tank take the next step toward the group? o = { stragglers: n, distToGroup, waited (ms already spent waiting this go-in) } */
+function kamaTankMayStep(o) {
+  if (!o || !(Number(o.stragglers) > 0)) return true;
+  if (Number(o.distToGroup) <= KAMATOG.groupNear) return true;           // next to the group already: the pull happens, the team is on its way
+  return Number(o.waited) >= KAMATOG.waitMs;                              // waited long enough: go (a member that cannot come must not hold the party for ever)
+}
+/** is this Kamaloka a Hall (max 6) whose room count is known to be skipRooms or more? learned = { id: rooms } (Logs/kamaloka_rooms.json) */
+function kamaManyRooms(k, learned, on) {
+  if (on !== true) return false;                                          // KAMACLEAR 2026-12-16 (owner): the skip is a party switch, OFF by default - the team clears many-room halls itself
+  if (!k || /labyrinth/i.test(String(k.name || ''))) return false;       // Labyrinths are 4 rooms by design (the guide) and have their own tactic
+  const n = Number(k.rooms) || Number((learned || {})[k.id]) || 0;
+  return n >= KAMATOG.skipRooms;
+}
+/** rooms seen in one run: advanced = how often the team moved on to a next room, cleared = the boss died */
+function kamaRoomsSeen(advanced, cleared) { return cleared ? Math.max(1, (Number(advanced) || 0) + 1) : 0; }
+// KAMATOGETHER-PURE-END
+// KAMACLEAR-PURE-BEGIN  KAMACLEAR-2026-12-16 (WORKPLAN P7.19, owner: "You just dont know how to clear them ... the halls with multiple rooms is not cleared correctly, research the
+// strategy for both and implement"). Facts: docs/plan/kamaloka_strategy.md (L2J Kamaloka.java + our run logs). A Kamaloka is a list of STAGES walked in order, each one cleared
+// before the next: Labyrinth = room 1 (9 Lost Watchers, 1 hidden shaman, they respawn every 25 s until the shaman dies) -> room 2 (5 Lost Beholders) -> miniboss Lost Warden -> boss
+// Lost Captain + guards; a Hall = the boss + followers in one room (a Hall with several groups seen in earlier runs gets one stage per group, the boss group last).
+var KAMACLEAR = { respawnMs: 25000, safetyMs: 7000, quietMs: 8000, roomR: 800, aggro: 300, pullMargin: 70, stageShort: 1500, maxStep: 1800, clusterR: 900, groupMin: 3 };
+function kamaDist(a, b) { return Math.hypot(Number(a.x) - Number(b.x), Number(a.y) - Number(b.y)); }
+/** mob positions [{n, x, y}] of earlier runs -> groups [{x, y, n, boss}] (one per room), the boss group LAST, the others by distance from the boss (far first); outliers (> 6000 from the boss group) dropped */
+function kamaGroups(mobs, bossName) {
+  const gs = [];
+  (mobs || []).forEach(m => {
+    if (!m || !isFinite(m.x) || !isFinite(m.y)) return;
+    const g = gs.find(q => kamaDist(q, m) < KAMACLEAR.clusterR);
+    if (g) { g.sx += m.x; g.sy += m.y; g.n++; g.x = g.sx / g.n; g.y = g.sy / g.n; if (m.n === bossName) g.boss = true; }
+    else gs.push({ x: m.x, y: m.y, sx: m.x, sy: m.y, n: 1, boss: m.n === bossName });
+  });
+  const ref = gs.find(g => g.boss) || gs.slice().sort((a, b) => b.n - a.n)[0];
+  if (!ref) return [];
+  const keep = gs.filter(g => (g === ref || g.n >= KAMACLEAR.groupMin) && kamaDist(g, ref) < 6000).map(g => ({ x: Math.round(g.x), y: Math.round(g.y), n: g.n, boss: g === ref }));
+  keep.sort((a, b) => (a.boss ? 1 : 0) - (b.boss ? 1 : 0) || kamaDist(b, ref) - kamaDist(a, ref));
+  return keep;
+}
+/** the stages of one Kamaloka in walking order. L = Dashboard/data/kamaloka_layout.json entry, groups = kamaGroups() for a Hall the datapack has no rooms for */
+function kamaStages(L, groups) {
+  if (!L) return [];
+  const st = [];
+  (L.rooms || []).forEach((r, i) => st.push({ key: r.key || ('room' + (i + 1)), kind: 'room', x: r.x, y: r.y, z: r.z, r: KAMACLEAR.roomR, respawn: (r.key || ('room' + (i + 1))) === 'room1' }));
+  if (L.miniboss) st.push({ key: 'miniboss', kind: 'mini', x: L.miniboss.x, y: L.miniboss.y, z: L.miniboss.z, r: 500, name: L.miniboss.name });
+  if (!st.length && groups && groups.length >= 2) {
+    groups.slice(0, -1).forEach((g, i) => st.push({ key: 'room' + (i + 1), kind: 'room', x: g.x, y: g.y, z: L.boss ? L.boss.z : 0, r: KAMACLEAR.roomR, respawn: false }));
+    const b = groups[groups.length - 1];
+    st.push({ key: 'boss', kind: 'boss', x: b.x, y: b.y, z: L.boss ? L.boss.z : 0, r: 900, name: L.boss ? L.boss.name : '' });
+    return st;
+  }
+  if (L.boss) st.push({ key: 'boss', kind: 'boss', x: L.boss.x, y: L.boss.y, z: L.boss.z, r: 900, name: L.boss.name });
+  return st;
+}
+/** o = { alive: living monsters at the stage, seenAt: ms when one was last there, visited: the team stood there, nowMs, bossDead } -> is this stage cleared? */
+function kamaStageDone(st, o) {
+  if (!st || !o) return false;
+  if (st.kind === 'boss') return !!o.bossDead;
+  if (Number(o.alive) > 0) return false;
+  if (!o.seenAt && !o.visited) return false;                                  // never looked at it: not cleared
+  const need = st.respawn ? KAMACLEAR.respawnMs + KAMACLEAR.safetyMs : KAMACLEAR.quietMs;
+  return (o.seenAt ? Number(o.nowMs) - Number(o.seenAt) : need) >= need;      // room 1: the respawn window (25 s) must pass without a new Lost Watcher
+}
+/** ms the team still has to wait at a respawning room (room 1) before it counts as clear; 0 = go on */
+function kamaRespawnLeft(st, o) {
+  if (!st || !st.respawn || !o || Number(o.alive) > 0 || !o.seenAt) return 0;
+  return Math.max(0, KAMACLEAR.respawnMs + KAMACLEAR.safetyMs - (Number(o.nowMs) - Number(o.seenAt)));
+}
+/** the point where the tank stops to pull: aggro + margin short of the mob on the line from the tank (never closer than that) */
+function kamaPullPoint(me, mob, aggro, margin) {
+  const d = kamaDist(me, mob), want = Number(aggro) + Number(margin);
+  if (d <= want) return { x: me.x, y: me.y };
+  const k = (d - want) / d;
+  return { x: me.x + (mob.x - me.x) * k, y: me.y + (mob.y - me.y) * k };
+}
+/** how many monsters [{x,y}] would wake up (aggro range) when a character stands at pt */
+function kamaAggroCount(pt, mobs, aggro) { return (mobs || []).filter(m => kamaDist(pt, m) <= aggro).length; }
+/** where the whole team waits before stage i: short before its centre on the line from the previous stage (or the entry), never behind that start */
+function kamaStagePoint(stages, i, entry, short) {
+  const st = stages[i], from = i > 0 ? stages[i - 1] : entry, d = kamaDist(from, st);
+  if (d <= short) return { x: Math.round(from.x), y: Math.round(from.y), z: st.z };
+  const k = (d - short) / d;
+  return { x: Math.round(from.x + (st.x - from.x) * k), y: Math.round(from.y + (st.y - from.y) * k), z: st.z };
+}
+/** a step of at most maxStep from cur toward to */
+function kamaStep(cur, to, maxStep) {
+  const d = kamaDist(cur, to);
+  if (d <= maxStep) return { x: Math.round(to.x), y: Math.round(to.y) };
+  return { x: Math.round(cur.x + (to.x - cur.x) / d * maxStep), y: Math.round(cur.y + (to.y - cur.y) / d * maxStep) };
+}
+// KAMACLEAR-PURE-END
+const kamaRoomsFile =() => SWARM_ROOT + '\\Logs\\kamaloka_rooms.json';
+function kamaRoomsLearned() { try { return JSON.parse(String(File.ReadAllText(kamaRoomsFile())).replace(/^\uFEFF/, '')) || {}; } catch (e) { return {}; } }
+function kamaRoomsLearn(bossName, rooms) {
+  try { const k = kamalokas().find(q => q.boss && q.boss.name === bossName); if (!k || !(rooms > 0)) return;
+    const j = kamaRoomsLearned(); if (num(j[k.id]) === rooms) return; j[k.id] = rooms; File.WriteAllText(kamaRoomsFile(), JSON.stringify(j));
+    note('kamaloka: ' + k.name + ' has ' + rooms + ' room(s) - ' + (rooms >= KAMATOG.skipRooms ? 'the daily run skips it from now on' : 'noted'), true); } catch (e) { }
+}
 /** Living teammates farther than r from the spot (the leader's view: PartyList position, else their own report). */
 function instStragglers(A, r) {
   const out = [];
@@ -39137,8 +40898,15 @@ async function instTankGoesIn(p, A, bossName) {
   kamaEvent(`${Me.Name} goes in first: ${head.Name} + ${grp.length - 1} more`); setTask(`instance: going in first — ${head.Name} (${grp.length} monsters)`);
   inst.focus = 0; App.emit('swarm.ifocus', { id: 0 });
   const t0 = now();
-  while (now() - t0 < 12000 && !Me.IsDead) {
+  let waitedMs = 0;
+  while (now() - t0 < 12000 + waitedMs && !Me.IsDead) {
     if (Math.hypot(head.X - Me.X, head.Y - Me.Y) < 120 || head.IsDead) break;
+    // KAMATOGETHER-2026-12-16: never ahead of the team - wait while anyone is far behind (until I am next to the group)
+    { const far = instStragglers({ x: Me.X, y: Me.Y }, KAMATOG.closeR), dg = Math.hypot(head.X - Me.X, head.Y - Me.Y);
+      if (!kamaTankMayStep({ stragglers: far.length, distToGroup: dg, waited: waitedMs })) {
+        if (!waitedMs) kamaEvent('waiting for ' + far.join(', ') + ' before going in');
+        setTask('instance: waiting for ' + far.join(', ') + ' - we go in together'); inst.anchor = { x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z) }; App.emit('swarm.ihold', inst.anchor);
+        waitedMs += 500; await sleep(500); continue; } }
     instMove(head.X, head.Y, head.Z); await sleep(500);
     inst.anchor = { x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z) }; App.emit('swarm.ihold', inst.anchor);   // the team follows me in
   }
@@ -39193,6 +40961,67 @@ setInterval(() => {
     if (inst.lastWeapon && now() - (inst.reequipAt || 0) > 2000) { inst.reequipAt = now(); Send.UseItem(inst.lastWeapon); note('instance: disarmed — weapon back on'); }
   } catch (e) { }
 }, 1500);
+// KAMACLEAR host (pure part: KAMACLEAR-PURE): the stages of this Kamaloka (datapack layout, + the groups earlier runs saw for a Hall), tracked while the leader fights
+function kamaPlanFor(bossName) {
+  try {
+    const k = kamalokas().find(q => q.boss && q.boss.name === bossName); if (!k) return null;
+    const lay = JSON.parse(String(File.ReadAllText(SWARM_ROOT + '\\Dashboard\\data\\kamaloka_layout.json')).replace(/^\uFEFF/, '')).kamaloka[k.id];
+    if (!lay) return null;
+    let groups = null;
+    if (!(lay.rooms || []).length) { try { const mp = JSON.parse(String(File.ReadAllText(SWARM_ROOT + '\\Logs\\kamaloka_map.json')).replace(/^\uFEFF/, ''))[k.id]; groups = mp ? kamaGroups(mp.mobs, bossName) : null; } catch (e) { } }
+    const stages = kamaStages(lay, groups);
+    return stages.length ? { id: k.id, stages, entry: { x: lay.entry.x, y: lay.entry.y }, multi: stages.length > 1 } : null;
+  } catch (e) { return null; }
+}
+function kamaTrackStages(mobs) {
+  const P = inst.plan, t = now();
+  P.stages.forEach((st, i) => {
+    if (st.kind === 'boss' || inst.stageDone[i]) return;
+    const al = mobs.filter(m => kamaDist({ x: m.X, y: m.Y }, st) < st.r + 300).length;
+    inst.stageAlive[i] = al; if (al > 0) inst.stageSeen[i] = t;
+    if (kamaDist({ x: Me.X, y: Me.Y }, st) < 700) inst.stageVisited[i] = true;
+    if (kamaStageDone(st, { alive: al, seenAt: inst.stageSeen[i], visited: inst.stageVisited[i], nowMs: t })) { inst.stageDone[i] = true; kamaEvent('stage cleared: ' + st.key); }
+  });
+}
+/** ms left of a respawning room's 25 s window (room 1) */
+function kamaRespawnWait() {
+  const P = inst.plan; if (!P) return 0; let w = 0;
+  P.stages.forEach((st, i) => { if (!inst.stageDone[i]) w = Math.max(w, kamaRespawnLeft(st, { alive: inst.stageAlive[i], seenAt: inst.stageSeen[i], nowMs: now() })); });
+  return w;
+}
+/** nothing in sight: the whole team moves to the staging point of the first stage not cleared yet (the spot 1500 short of it), a step at a time */
+async function kamaAdvancePlan() {
+  const P = inst.plan, i = P.stages.findIndex((s, k) => !inst.stageDone[k]); if (i < 0) return;
+  const st = P.stages[i], pt = kamaStagePoint(P.stages, i, P.entry, KAMACLEAR.stageShort), cur = { x: inst.anchor.x, y: inst.anchor.y };
+  const left = kamaRespawnWait(); if (left > 0) { setTask('instance: waiting out the respawn window'); return; }
+  const to = kamaDist(cur, pt) > 150 ? pt : { x: st.x, y: st.y };            // at the staging point and still nothing in sight: go on toward the stage itself
+  const nx = kamaStep(cur, to, kamaDist(cur, pt) > 150 ? KAMACLEAR.maxStep : 700);
+  inst.anchor = { x: nx.x, y: nx.y, z: st.z || Me.Z };
+  App.emit('swarm.ihold', inst.anchor); setTask('instance: moving on to ' + st.key); kamaEvent('moving the team on to ' + st.key + ' (' + Math.round(kamaDist(inst.anchor, st)) + ' away)'); instMove(inst.anchor.x, inst.anchor.y, inst.anchor.z); await sleep(4000);
+}
+/** the tank pulls from OUTSIDE the monsters' aggro range with the team waiting at the spot, then runs back so the fight happens at the team (never into a room of 9 aggressive monsters) */
+async function instGentlePull(p, A, bossName) {
+  const want = KAMACLEAR.aggro + KAMACLEAR.pullMargin;
+  kamaEvent(Me.Name + ' pulls ' + p.Name + ' from ' + want + ' away - the team holds at the spot'); setTask('instance: pulling ' + p.Name + ' (team waits)');
+  inst.focus = 0; App.emit('swarm.ifocus', { id: 0 }); App.emit('swarm.ihold', A);
+  const w0 = now();
+  while (now() - w0 < KAMATOG.waitMs && !Me.IsDead) { const far = instStragglers(A, INST_TIGHT); if (!far.length) break; setTask('instance: waiting for ' + far.join(', ') + ' - we pull together'); if (Math.hypot(A.x - Me.X, A.y - Me.Y) > 250) instMove(A.x, A.y, A.z); await sleep(500); }
+  const t0 = now(); let pulled = false;
+  while (now() - t0 < 30000 && !Me.IsDead) {
+    if (lastAttackerOnMe.at > t0) { pulled = true; break; }
+    const me = { x: Me.X, y: Me.Y }, mob = { x: p.X, y: p.Y };
+    if (kamaDist(me, mob) > want + 40) { const pt = kamaPullPoint(me, mob, KAMACLEAR.aggro, KAMACLEAR.pullMargin); instMove(pt.x, pt.y, p.Z); await sleep(500); continue; }
+    const single = tankReady('single');
+    Send.Action(p.objId); await sleep(150);
+    if (single) { Send.RequestMagicSkillUse(num(single.Id)); await sleep(Math.max(num(single.HitTime), 300) + 150); } else { Send.Attack(p.objId); await sleep(600); }
+    if (lastAttackerOnMe.at > t0) { pulled = true; break; }
+    await sleep(1500);
+    if (lastAttackerOnMe.at <= t0) { const dd = kamaDist({ x: Me.X, y: Me.Y }, mob); if (dd > KAMACLEAR.aggro - 60) { const k = 60 / dd; instMove(Me.X + (mob.x - Me.X) * k, Me.Y + (mob.y - Me.Y) * k, p.Z); } }   // the skill did not wake it: one small step in, never into the group
+  }
+  kamaEvent(pulled ? 'pulled - back to the team' : 'nothing came - going on');
+  const r0 = now(); while (now() - r0 < 12000 && !Me.IsDead && Math.hypot(A.x - Me.X, A.y - Me.Y) > 200) { instMove(A.x, A.y, A.z); await sleep(400); }
+  inst.roomReady = false;
+}
 async function instanceFight(bossName, ms, o) {
   o = o || {};   // RIFT-2026-12-12: { stay, end }
   inst.bossName = bossName; inst.tactic = kamaTactic(bossName); inst.dodgeUntil = 0;
@@ -39209,20 +41038,26 @@ async function instanceFight(bossName, ms, o) {
     if (isLeader()) {
       inst.anchor = { x: Me.X, y: Me.Y, z: Me.Z }; App.emit('swarm.ihold', inst.anchor);
       const start = { x: Me.X, y: Me.Y };
+      inst.plan = o.stay ? null : kamaPlanFor(bossName); inst.stageSeen = {}; inst.stageAlive = {}; inst.stageDone = {}; inst.stageVisited = {};   // KAMACLEAR: the stages of this Kamaloka
+      if (inst.plan && inst.plan.multi) kamaEvent('plan: ' + inst.plan.stages.map(q => q.key).join(' -> ') + ' - each stage is cleared before the next');
       while (now() < until && !Me.IsDead && state.running) {
         if (o.end && o.end()) return 'moved';                                // RIFT: the rift moved us to another room / out
         if (now() < (inst.dodgeUntil || 0)) { await sleep(400); continue; }   // stepping away from the boss's area attack
         const mobs = alive(4500);
+        if (inst.plan && inst.plan.multi) kamaTrackStages(mobs);   // KAMACLEAR
         { const bm = findMobByName(bossName, 4500); if (bm && !bm.IsDead) bossSeen = true; if (bossSeen && (!bm || bm.IsDead)) bossDead = true; }
-        if (bossDead && !mobs.length && !o.stay) return 'cleared';
+        if (bossDead && !mobs.length && (!o.stay || o.bossEnd)) {   // RIFTBOSS: the boss room is over when Anakazel is dead
+           try { kamaRoomsLearn(bossName, kamaRoomsSeen(Math.max(advanced, inst.plan && inst.plan.multi ? inst.plan.stages.length - 1 : 0), true)); } catch (e) { } return 'cleared'; }   // KAMATOGETHER: learn the room count
         if (!mobs.length) {
           // nothing in sight but the boss is not dead: the labyrinth goes on (Kamaloka rooms lie in a line, 2-3k apart) — move the team on
           // in the direction we came in (2026-10-05: the first version stopped after room 1 and called it 'cleared')
           if (!quiet) quiet = now();
           // the room is done: everyone alive, rested and buffed before we move on (user 2026-10-05 22:05)
           if (!inst.roomReady) { await instRoomRest(inst.anchor, () => alive(1300).length > 0); inst.roomReady = true; quiet = now(); continue; }
-          if (o.stay) { setTask('rift: room quiet - holding the spot for the next spawn'); await sleep(1500); continue; }   // RIFT: the monsters respawn here
+          if (o.stay && o.bossDone) { const bd = o.bossDone(inst.rq ? now() - inst.rq : 0); if (bd) return 'bossdone'; }   // RIFTDONE: the boss room is cleared and the server sends nobody out
+          if (o.stay) { setTask('rift: room quiet - holding the spot for the next spawn'); if (RIFTS.run && !inst.rq) { inst.rq = now(); riftLog('room clear: no monster left near me - holding the spot until the rift jumps / sends us back (the server moves rooms by its own timer)'); } if (RIFTS.run && riftCaptureOk({ clear: !!inst.rq, done: inst.rqCap === RIFTS.roomAt, hps: teamNames().concat([Me.Name]).filter((n, i, a2) => a2.indexOf(n) === i).map(n => n === Me.Name ? (Me.IsDead ? -1 : num(Me.HpPercent)) : ((livePos[n] && !livePos[n].IsDead && livePos[n].hp !== undefined && livePos[n].hp !== null) ? num(livePos[n].hp) : -1)) })) { inst.rqCap = RIFTS.roomAt; try { const inNpc = riftNpcNear(/Rift|Gate ?keeper|Dimension/i, 700); if (inNpc && !riftHere()) { const h = await openNpc(inNpc); riftSavePage('inroom' + (RIFTS.roomN || 0), h); riftLog(`room clear, party >= 70 % HP: NPC ${inNpc.Name} page saved (Logs/rift_page_inroom${RIFTS.roomN || 0}_${Me.Name}.html), links: ${h ? npcLinks(h).map(l => l.text).join(' | ').slice(0, 300) : 'no answer'}`); } else riftLog('room clear: no rift NPC within 700 (nothing to capture)'); } catch (e) { riftLog('in-room page capture failed: ' + String(e && e.message || e).slice(0, 100)); } } await sleep(1500); continue; }   // RIFT: the monsters respawn here (RIFTSILENT: the clear is logged once)
           if (now() - quiet > 8000) {
+            if (inst.plan && inst.plan.multi) { quiet = 0; await kamaAdvancePlan(); await sleep(1000); continue; }   // KAMACLEAR: walk the known stages, not blind 1200 steps
             if (!dir) dir = Math.atan2(inst.anchor.y - start.y, inst.anchor.x - start.x) || Math.PI;
             if (advanced > 14) return 'timeout';
             advanced++; quiet = 0;
@@ -39231,7 +41066,7 @@ async function instanceFight(bossName, ms, o) {
           }
           await sleep(1000); continue;
         }
-        quiet = 0;
+        quiet = 0; inst.rq = 0;
         const A = inst.anchor;
         const hit = (m) => { const a = inst.attackers[m.objId]; return (a && now() - a.at < 4000) || (lastAttackerOnMe.id === m.objId && now() - lastAttackerOnMe.at < 4000); };
         const eng = mobs.filter(m => dist(m, A) < 900 || hit(m));
@@ -39272,6 +41107,7 @@ async function instanceFight(bossName, ms, o) {
           // ROOM ORDER (user 2026-10-05 22:05): 1) the room is clear (nothing within 1500 of the spot) -> everyone alive, rested and
           // buffed first (once per room)  2) the next group: the team's spot moves up to ~1500 short of it  3) the tank walks in ALONE,
           // takes aggro, and then the team's spot moves to him so the rest come in
+          if (inst.plan && inst.plan.multi) { const w = kamaRespawnWait(); if (w > 0) { setTask('instance: room 1 respawns every 25 s until its shaman dies - waiting ' + Math.ceil(w / 1000) + ' s'); if (!inst.respEv) { inst.respEv = 1; kamaEvent('room 1: waiting out the 25 s respawn window (the hidden shaman may still be alive)'); } await sleep(1500); continue; } }   // KAMACLEAR
           const roomClear = !mobs.some(m => dist(m, A) < 1500);
           if (roomClear && !inst.roomReady) { await instRoomRest(A, () => alive(1300).some(m => hit(m) || dist(m, inst.anchor) < 700)); inst.roomReady = true; continue; }
           const p = mobs.sort((a, b) => dist(a, A) - dist(b, A))[0];
@@ -39281,7 +41117,7 @@ async function instanceFight(bossName, ms, o) {
             inst.anchor = { x: Math.round(A.x + Math.cos(ang) * step), y: Math.round(A.y + Math.sin(ang) * step), z: Me.Z };
             App.emit('swarm.ihold', inst.anchor); setTask('instance: moving the team forward'); kamaEvent(`team moves forward together (next: ${p.Name})`); instMove(inst.anchor.x, inst.anchor.y, Me.Z); await sleep(3000); continue;
           }
-          await instTankGoesIn(p, A, bossName);
+          if (inst.plan && inst.plan.multi) await instGentlePull(p, A, bossName); else await instTankGoesIn(p, A, bossName);   // KAMACLEAR: more than one stage = pull from outside the aggro range, back to the team
           inst.roomReady = false;                                    // this group/room has to be finished before the next rest
         }
         await sleep(600);
@@ -39798,6 +41634,7 @@ globalThis.OnSystemMessage = (id, text) => {
     const flat = (o, d) => { if (o === null || o === undefined) return ''; if (typeof o !== 'object') return String(o); if (d > 2) return ''; const p = []; try { for (const k in o) { try { const v = o[k]; if (typeof v !== 'function' && v !== null && v !== undefined) p.push(typeof v === 'object' ? flat(v, d + 1) : String(v)); } catch (e) { } } } catch (e) { } return p.filter(Boolean).join(' '); };
     try { if (Number(id) === 2100) kamaChars2100(flat(text, 0)); } catch (e) { }   // KAMALOKA CHARS: per-character lock
     lastSysMsg = { at: now(), id: Number(id), text: `#${id} ` + flat(text && typeof text === 'object' && text.text !== undefined ? text.text : text, 0) };
+    try { const tp = tradePartnerOf(lastSysMsg.text); if (tp) { TRADEP.name = tp; TRADEP.at = now(); } } catch (e) { }   // TRADEPLAYER-2026-12-16: who I am trading with
     try { lootNote(String(lastSysMsg.text).replace(/^#\d+ /, '')); } catch (e) { }   // LOOTLOG-2026-10-23: the FLATTENED text (the server message arrives as an object)
     try { if (Number(id) === 1 || SHUTDOWN_RE.test(lastSysMsg.text)) safeRetreatStart('shutdown'); } catch (e) { }   // SAFEROUTE-2026-10-24: #1 "The server will be coming down in ..."
     try { sysMsgRing.push(lastSysMsg); if (sysMsgRing.length > 40) sysMsgRing.shift(); } catch (e) { }   // QSYS-2026-10-13
@@ -39817,7 +41654,7 @@ globalThis.OnSystemMessage = (id, text) => {
     // damage messages: the WHOLE params object (its .text field only holds the first parameter: '#2261 Destroyer2' without the number)
     if (state.mode === 'raid' || inst.on || kamaLive.on) { let keys = ''; try { keys = text && typeof text === 'object' ? Object.keys(text).join('/') : typeof text; } catch (e) { } let nf; try { nf = text && typeof text === 'object' ? text.num : undefined; } catch (e) { } raidDamageMsg(Number(id), flat(text, 0), keys, nf); }   // RAIDDMG-2026-11-10: + the message's own num field
     // 149 = "cannot use items while trading", 142 = "already trading": a hanging trade — cancel it (not while one of our own trades runs)
-    if ((Number(id) === 149 || Number(id) === 142) && !tradeState) clearStuckTrade(`server message ${id}`);
+    if ((Number(id) === 149 || Number(id) === 142) && !tradeState && !tradeForeignWindow()) clearStuckTrade(`server message ${id}`);   // TRADEPLAYER-2026-12-16: never a player's / another PC's window
     // TRADEROOM-2026-10-23: a "bag full / weight" message while one of our trades runs = that trade cannot finish: end it now (no re-confirm loop)
     if (tradeState && !tradeState.refused && now() - (tradeState.since || 0) > 500 && fullSysKind(Number(id), flat(text, 0)) === 'bag') { tradeState.refused = tradeState.role === 'give' ? `bag full or too heavy (server: ${String(flat(text, 0)).slice(0, 80)})` : 'my bag is full or too heavy'; tradeLog(`${tradeState.role} ${tradeState.other}: ${tradeState.refused} — ending the trade`); }
   } catch (e) { }   // { messageType, text } object; fx "not enough adena" -> teleport-fejlens grund
@@ -39935,7 +41772,8 @@ async function raidHuntLoop(minL, maxL) {
         .filter(b => { const s = status[String(b.id)]; return !(s && s.alive === false && now() - Date.parse(s.at) < (b.respawnMinH || 12) * 3600e3); })
         .filter(b => !(raidHunt.notFoundAt && now() - (raidHunt.notFoundAt[b.name] || 0) < 2 * 3600e3))   // NOWAY: not there = not again within 2 h (even if the status file cannot be written)
         .filter(b => { const w = raidDoorGateWhy(b); if (!w) return true; if (!DOORGATE.said[b.name] || now() - DOORGATE.said[b.name] > 3600e3) { DOORGATE.said[b.name] = now(); note(`raidhunt: skipping ${b.name} - ${w}`, true); } return false; })   // DOORGATE-2026-11-10 (tester #14)
-        .sort((a, b) => (clanQuestBoss(b.name) - clanQuestBoss(a.name)) || (a.level - b.level) || (Math.hypot(a.x - Me.X, a.y - Me.Y) - Math.hypot(b.x - Me.X, b.y - Me.Y)));
+        .filter(b => !raidBuffWhy(b))   // RAIDBUFFED-2026-12-16: banned after a wipe / never killed and too high = the owner decides
+        .sort((a, b) => (clanQuestBoss(b.name) - clanQuestBoss(a.name)) || ((raidKilledBy(b.id) ? 1 : 0) - (raidKilledBy(a.id) ? 1 : 0)) || (a.level - b.level) || (Math.hypot(a.x - Me.X, a.y - Me.Y) - Math.hypot(b.x - Me.X, b.y - Me.Y)));
       // no boss up right now (all killed / respawning / skipped): LEVEL meanwhile and look again every 15 min (2026-10-06 02:31: the team
       // stood idle 25 min, the idle watchdog never levels while raidhunt is active)
       if (!cands.length) {
@@ -40581,11 +42419,54 @@ function rcTravelWhy(b) {
   const base = t && t.why ? t.why : gkFail ? String(gkFail) : `stopped ${Math.round(Math.hypot(b.x - Me.X, b.y - Me.Y))} from the boss`;
   return `travel failed: ${far.length ? far.join(', ') + ' — ' : ''}${base}`.slice(0, 160);
 }
+// RAIDBUFFED host: bans (Logs/spot_ban_<leader>.json key raid:<npc id>, the death-stop banner + Unban), proven bosses (Logs/raid_reports), the circuit / raidhunt gate
+const RBUF = { killedAt: 0, killed: {}, saidAt: {} };
+function raidKilledBy(id) {
+  try {
+    if (now() - RBUF.killedAt > 30000) { RBUF.killedAt = now(); let j = {}; try { j = JSON.parse(String(File.ReadAllText(SWARM_ROOT + '\\Logs\\raid_kills_' + Me.Name + '.json')).replace(/^\uFEFF/, '')) || {}; } catch (e) { } RBUF.killed = j; }
+    return !!RBUF.killed[String(id)];
+  } catch (e) { return false; }
+}
+/** the leader records every boss its party killed (Logs/raid_kills_<leader>.json; seeded from Logs/raid_reports) = a proven boss */
+function raidKillNote(boss) { try { const f = SWARM_ROOT + '\\Logs\\raid_kills_' + Me.Name + '.json'; let j = {}; try { j = JSON.parse(String(File.ReadAllText(f)).replace(/^\uFEFF/, '')) || {}; } catch (e) { } j[String(boss.id)] = now(); File.WriteAllText(f, JSON.stringify(j)); RBUF.killedAt = 0; } catch (e) { } }
+function raidBuffGate(b) {
+  const bans = spotBanRead();
+  return raidBuffedGate({ banUntil: Number(bans['raid:' + b.id]) || 0, t: now(), killed: raidKilledBy(b.id), curse: num(b.curseLevel || b.level), teamMin: num(teamMinLevel()) });
+}
+/** a boss the circuit / raidhunt must not take on its own: '' = fine, else the reason (said once an hour in the log + party chat) */
+function raidBuffWhy(b) {
+  const g = raidBuffGate(b); if (g.act === 'go') return '';
+  if (now() - (RBUF.saidAt[b.id] || 0) > 3600e3) { RBUF.saidAt[b.id] = now(); const m = `${b.name}: ${g.why}`; note('raid: ' + m, true); try { intent('raid hold', m); } catch (e) { } try { SayToParty(('[raid] ' + m).slice(0, 250)); } catch (e) { } }
+  return g.why;
+}
+/** a raid wipe bans the boss for this party (banner + Unban on the dashboard, key = boss npc id + party) */
+function raidWipeBan(boss, outcome) {
+  try {
+    const deadN = teamNames().filter(n => livePos[n] && livePos[n].IsDead).length + (Me.IsDead ? 1 : 0);
+    if (!boss || !boss.id || !raidWipeOutcome(outcome, deadN)) return;
+    const sig = 'raid:' + boss.id, t = now(), until = t + 3650 * 86400e3;
+    spotBanWrite(Object.assign(spotBanRead(), { [sig]: until }));
+    let old = null; try { old = JSON.parse(String(File.ReadAllText(deathStopFile())).replace(/^\uFEFF/, '')); } catch (e) { }
+    let live = false; try { live = !!(old && old.hold && Number(old.hold.until) > t && !(File.Exists(deathStopFile().replace('deathstop_', 'deathstop_ack_')) && JSON.parse(File.ReadAllText(deathStopFile().replace('deathstop_', 'deathstop_ack_'))).of === old.hold.at)); } catch (e) { }
+    if (!live) {
+      const hold = { until: t, repeat: false, sig, seq: 0, name: 'Raid boss ' + boss.name, at: t, cause: `raid ${outcome} - ${boss.name} is banned for this party until you unban it (raid bosses here are buffed)` };
+      File.WriteAllText(deathStopFile(), JSON.stringify({ leader: String(Me.Name), hold, deaths: [], ended: { at: t, why: 'raid ban' } }));
+      File.WriteAllText(deathStopFile().replace('deathstop_', 'deathstop_ack_'), JSON.stringify({ of: t, at: new Date(t).toISOString(), by: 'raid ban' }));
+    }
+    const m = `raid ${boss.name} ${outcome}: banned for this party until you unban it on the dashboard`; note(m, true); try { intent('raid ban', m); } catch (e) { } try { SayToParty('[raid] ' + m); } catch (e) { }
+  } catch (e) { logError('raid wipe ban', e); }
+}
 function rcMakePlan() {
   const cfg = rcConfigOf(rcData(), Me.Name); if (!cfg) return [];
   RC.cfg = cfg;
   const doorBan = {}; try { const db = raidDb(); (cfg.bosses || []).forEach(e => { const b = db.find(x => String(x.id) === String(e.id)); const w = b ? raidDoorGateWhy(b) : ''; if (w) doorBan[String(e.id)] = w; }); } catch (e) { }   // DOORGATE-2026-11-10
   RC.plan = rcPlan(cfg, raidDb(), rcStatus(), rcFails(), now(), { x: Me.X, y: Me.Y, last: RC.last, teamMax: teamMaxLevel(), doorBan });
+  // RAIDBUFFED-2026-12-16: banned / unproven-and-too-high bosses are held (the owner decides), proven bosses come first within a rank
+  try {
+    const db = raidDb();
+    RC.plan.forEach(r => { const b = db.find(x => String(x.id) === String(r.id)); if (!b || r.state === 'unknown-boss') return; const g = raidBuffGate(b); r.proven = !!g.proven; if (g.act !== 'go') { const w = raidBuffWhy(b); Object.assign(r, { state: 'skip', kind: g.act === 'ban' ? 'ban' : 'ask', why: w, rank: 8 }); } });
+    RC.plan = RC.plan.map((r, i) => ({ r, i })).sort((a, c) => (a.r.rank - c.r.rank) || ((c.r.proven ? 1 : 0) - (a.r.proven ? 1 : 0)) || (a.i - c.i)).map(x => x.r);
+  } catch (e) { logError('raid buffed plan', e); }
   return RC.plan;
 }
 /** RCTOWN: pure - is a town visit due between two bosses? o = { on, sinceStash, stashEvery, bagPct (fullest member), townBagPct (default 80),
@@ -41661,6 +43542,19 @@ NNAV = { on: false, at: 0, val: false, wantCombat: false, wantFollow: false, pic
 // LAVAPATH-PURE-BEGIN
 /** at = dzFloor() of my position ({ d, fi } | null), hasGraph = the dungeon has room graphs: true = no L2Swarm GoToPoint for this walk */
 function lavaNoNative(at, hasGraph) { return !!(at && at.d && at.fi >= 0 && hasGraph); }
+/**
+ * FOGFALL-2026-12-16 (safety.md S5): how a leader's team walk may go. a = my floor { di, fi, graph } | null, b = the target's floor { di, fi } | null
+ * -> 'room' (both on the same floor of a dungeon with a room graph: the centreline route), 'out' (the target lies outside every dungeon:
+ * the room route OUT first, then the old walk from outside), 'refuse' (the target is in another dungeon / on no floor of mine: no straight
+ * legs here), 'old' (no room-graph floor under me: the old team walk), 'here' (already within dist)
+ */
+function dunFloorWalkPlan(a, b, d, dist) {
+  if (Number(d) <= Math.max(Number(dist) || 0, 0)) return 'here';
+  if (!a || !(a.fi >= 0) || !a.graph) return 'old';
+  if (b && b.di === a.di && b.fi >= 0) return 'room';
+  if (!b) return 'out';
+  return 'refuse';
+}
 // LAVAPATH-PURE-END
 const LAVANN = { at: 0, v: false };
 function dunNoNative() {
@@ -43479,6 +45373,7 @@ function academyRosterSync() {
   ((j && j.accounts) || []).forEach(a => {
     if (!a || !a.character || a.enabled === false || !a.role) return;
     const n = String(a.character);
+    try { const mt = memberTypeNorm(a.membership), was = memberType(n); if (mt !== was) { (CONFIG.membership = CONFIG.membership || {})[n] = mt; note(`roster: ${n} is now ${mt === 'oop' ? 'out of party' : mt === 'buffer' ? 'buffer only' : 'in the party'} (swarm.config.json)`, true); } } catch (e) { }   // OOPMEMBER-2026-12-16
     if (a.academyMage) { (CONFIG.academy = CONFIG.academy || {})[n] = true; (CONFIG.academyMage = CONFIG.academyMage || {})[n] = true; }   // ACADEMYFIELD-2026-10-21
     if (!CONFIG.roster[n]) {
       CONFIG.roster[n] = String(a.role); if (a.academy) (CONFIG.academy = CONFIG.academy || {})[n] = true;
@@ -43619,10 +45514,30 @@ function acadFirstCheck(members, seenAt, nowMs, names) {
   return { ok: !out.length, out, why: out.length ? 'not in the Academy: ' + out.join(', ') : '' };
 }
 // ACADFIRST-PURE-END
+// ACADCLAN-2026-12-16 (WORKPLAN P7.12, requirement academy.md ACADIDLE; LuckyStrikz Serera700: "NOT hunting - the clan list is not read yet (or older
+// than 3 h)" for hours): only the clan LEADER's window wrote clan_state.json, so an academy character whose leader window runs elsewhere / is
+// stopped / is not the configured clan leader never saw a fresh list although it read the same list itself every 10 min. Now the FRESHEST of three
+// copies counts: the leader's clan_state.json, my own clan intel and the shared clan copy any member writes; when none is fresh the character
+// asks the server for the list itself (RequestPledgeMemberList, at most every 90 s).
+// ACADCLAN-PURE-BEGIN (no host calls: docs/plan/tools/test_academy_idle.js runs this block in node)
+/** cands [{ members, at }] -> the one with the newest 'at' that has members (null = none) */
+function acadPickClan(cands) {
+  let best = null;
+  (cands || []).forEach(c => { if (c && Array.isArray(c.members) && c.members.length && Number(c.at) > 0 && (!best || Number(c.at) > Number(best.at))) best = c; });
+  return best;
+}
+// ACADCLAN-PURE-END
+var ACADCLAN = { askAt: 0 };
 function acadFirstNow(names) {
-  let j = null; try { j = JSON.parse(String(File.ReadAllText(`${SWARM_ROOT}\\Logs\\clan_state.json`)).replace(/^﻿/, '')); } catch (e) { }
-  const ci = (j && j.clanInfo) || {}; const at = Date.parse(ci.ranksAt || ci.seenAt || '') || 0;
-  return acadFirstCheck(ci.members || [], at, now(), names);
+  const cands = [];
+  try { const j = JSON.parse(String(File.ReadAllText(`${SWARM_ROOT}\\Logs\\clan_state.json`)).replace(/^\uFEFF/, '')), ci = (j && j.clanInfo) || {}; cands.push({ members: ci.members || [], at: Math.max(Date.parse(ci.ranksAt || '') || 0, Date.parse(ci.seenAt || '') || 0) }); } catch (e) { }
+  try { const id = myClanId(); if (clanIntel.at && (!id || !clanIntel.id || clanIntel.id === id)) cands.push({ members: clanIntel.members || [], at: num(clanIntel.at) }); } catch (e) { }
+  try { const id = myClanId(), fn = id ? clanSharedFile(id) : ''; if (fn && File.Exists(fn)) { const o = JSON.parse(String(File.ReadAllText(fn)).replace(/^\uFEFF/, '')); if (o && num(o.id) === id) cands.push({ members: o.members || [], at: num(o.at) }); } } catch (e) { }
+  const best = acadPickClan(cands), r = acadFirstCheck(best ? best.members : [], best ? best.at : 0, now(), names);
+  if (!r.ok && !best || (best && now() - best.at >= 3 * 3600000)) {   // nothing fresh: read the list myself (CLANSHARE / 10-min rhythm stay as they are)
+    if (now() - ACADCLAN.askAt > 90000 && myClanId()) { ACADCLAN.askAt = now(); try { clanIntelRequest('academy check').catch(() => { }); } catch (e) { } }
+  }
+  return r;
 }
 /** null = may hunt; else why not (an academy character / an academy group leader whose group is not all in the Academy) */
 function acadHuntBlock() {
@@ -44801,6 +46716,39 @@ setInterval(() => {
     planRun('academy kit step unblocked (KITNEVERBLOCK)').catch(e => logError('plan kit unblock', e));
   } catch (e) { logError('plan kit unblock', e); }
 }, 30000);
+// ACADIDLE-2026-12-16 (WORKPLAN P7.12, requirement academy.md ACADIDLE; LuckyStrikz: "academy characters have not levelled in 3 weeks"): an academy
+// plan that stopped as 'blocked' (a step failed) or 'paused' (an order took over, the script stopped) waited for the owner for ever - nobody gives
+// orders to the 24/7 academy. Now an academy party that is switched ON tries the same step again by itself: after 15 min, then 30 min, 1 h ... 6 h.
+// Never when the owner paused the plan / parked or stopped the party / a plan 'wait' step holds it / the party is switched OFF (PLANBACKON).
+// ACADIDLE-PURE-BEGIN (no host calls: docs/plan/tools/test_academy_idle.js runs this block in node)
+/** o = { academy, on, running, planOn, left, status, why, parkWhy (partyUserPaused: the plan's own 'order:plan-*' tag is not the owner's), sinceMs, tries } -> { act: 'retry' | 'wait' | '', afterMs } */
+function acadIdleDecide(o) {
+  if (!o || !o.academy || !o.on || o.running || !o.planOn || !(Number(o.left) > 0)) return { act: '', afterMs: 0 };
+  const st = String(o.status || ''), why = String(o.why || ''), pk = String(o.parkWhy || '');
+  if (st !== 'blocked' && st !== 'paused') return { act: '', afterMs: 0 };
+  if (st === 'paused' && /you paused the plan|switched OFF|jump/i.test(why)) return { act: '', afterMs: 0 };
+  if (pk && !/^order:plan-(blocked|paused)$/.test(pk)) return { act: '', afterMs: 0 };
+  const afterMs = Math.min(6 * 3600000, 15 * 60000 * Math.pow(2, Math.min(Math.max(0, Number(o.tries) || 0), 10)));
+  return { act: Number(o.sinceMs) >= afterMs ? 'retry' : 'wait', afterMs };
+}
+// ACADIDLE-PURE-END
+var ACADIDLE = { stepId: '', tries: 0 };
+setInterval(() => {
+  try {
+    if (!state.role || !IsCharacterReady() || !isLeader() || PLAN.running || Date.now() - scriptStartAt < 120000 || !isAcademy()) return;
+    const pl = planMine(); if (!pl || !pl.on) return;
+    const pg = planProg(), info = planStartInfo(pl, pg, PLAN.running);
+    if (ACADIDLE.stepId !== pg.stepId) { ACADIDLE.stepId = pg.stepId; ACADIDLE.tries = 0; }
+    const d = acadIdleDecide({ academy: true, on: runOn(), running: PLAN.running, planOn: pl.on, left: info ? info.left : 0, status: pg.status, why: pg.why,
+      parkWhy: typeof partyUserPaused === 'function' ? partyUserPaused() : '', sinceMs: now() - (Date.parse(pg.at || '') || now()), tries: ACADIDLE.tries });
+    if (d.act !== 'retry') return;
+    ACADIDLE.tries++; const wasSt = pg.status, wasWhy = pg.why;
+    planProgSave(Object.assign(pg, { status: 'running', why: '' }));
+    setLeadPaused(false);
+    note(`plan: the academy plan stood ${wasSt} (${String(wasWhy || '').slice(0, 80)}) for ${Math.round(d.afterMs / 60000)} min with nobody to order it - trying the same step again (try ${ACADIDLE.tries})`, true);
+    planRun('academy plan: automatic retry (ACADIDLE)').catch(e => logError('academy plan retry', e));
+  } catch (e) { logError('academy plan retry', e); }
+}, 60000);
 // the run switch went OFF / a user order took over while no step loop watches it (the plan is waiting between checks): mark it paused
 setInterval(() => {
   try {
@@ -47926,7 +49874,7 @@ setInterval(() => {
       notes: state.notes || [], raidWhy: state.raidWhy || null, lastSale: state.lastSale || null, rl: (() => { try { return crunLoadMe(); } catch (e) { return null; } })(), levelHealth: (typeof LH2 !== 'undefined' && LH2.last && Date.now() - (Date.parse(LH2.last.at) || 0) < 1800000) ? LH2.last : null, shotWarn: state.shotWarn && Date.now() - (Date.parse(state.shotWarn.at) || 0) < 3600000 ? state.shotWarn : null, gearLast: state.gearLast && Date.now() - (Date.parse(state.gearLast.at) || 0) < 3600000 ? state.gearLast : null, /* GEARWHY-2026-12-10: my last gear-up result (party card); STATECUT-2026-12-11: was a line comment that cut off routeFixWarn, roomFail and updated */ routeFixWarn: state.routeFixWarn && Date.now() - (Date.parse(state.routeFixWarn.at) || 0) < 3 * 3600000 ? state.routeFixWarn : null, roomFail: state.roomFail && Date.now() - (Date.parse(state.roomFail.at) || 0) < 2 * 3600000 ? state.roomFail : null, updated: new Date().toISOString(),
       intent: state.intent || null,
       zone: autoLvl.active && autoLvl.zone ? Object.assign({}, autoLvl.zone, { multi: multiPublic() }) : null,                 // hunting square / room / field area (party map); multi = the rotation (2026-10-08 22:45)
-      spotClaim: (isLeader() || soloChar()) ? (() => { try { return { claimed: claimState.had && autoLvl.spot ? autoLvl.spot.name : '', occupied: Object.keys(spotOcc).filter(k => spotOccupied(k)).map(k => ({ name: spotOcc[k].name || k, by: spotOcc[k].by || '', min: Math.round((spotOcc[k].until - now()) / 60000) })) }; } catch (e) { return null; } })() : null,   // dashboard Parties tab (2026-10-08)
+      spotClaim: (isLeader() || soloChar()) ? (() => { try { return { claimed: claimedName({ had: claimState.had, active: autoLvl.active, spotName: autoLvl.spot ? autoLvl.spot.name : '', assist: autoLvl.spot && autoLvl.spot.assist, fileName: (() => { const j = claimCache.j || {}, me = claimTeam(); const k = Object.keys(j).find(q => q.charAt(0) !== '_' && j[q] && j[q].team === me); return k ? j[k].name : ''; })() }), occupied: Object.keys(spotOcc).filter(k => spotOccupied(k)).map(k => ({ name: spotOcc[k].name || k, by: spotOcc[k].by || '', min: Math.round((spotOcc[k].until - now()) / 60000) })) }; } catch (e) { return null; } })() : null,   // dashboard Parties tab (2026-10-08)
       tactics: pairsStatus(),                                                      // hunting pairs (leader: mode + live pairs; member: my pair)
       run: (() => { try { const r = runMine(); return { on: !!r.on, held: !!r.held, src: r.src, handsOff: r.src === 'handsoff' }; } catch (e) { return null; } })(),   // RUNSTATE: the run switch as this window sees it
       trade: tradePublic(), teamStep: tstepPublic(), partyStatus: partyStatusPublic(),   // PARTY STATUS 2026-10-09 (tiny, null most of the time): Parties tab banner + rows
@@ -48119,7 +50067,7 @@ function plHealHp(hp, healAt) { const h = Number(hp) || 0, at = Number(healAt) >
  *  (a stronger board buff of another type covers it) rests there for 30 min. o = { ab, before (leveler buffs before), after (6 s later) } -> rest ms | 0 */
 function plBuffRestMs(o) { const ab = String((o && o.ab) || ''); if (!ab) return 0; const a = (o && o.after) || {}; return a[ab] ? 0 : 1800000; }
 // PLBUFFGROUPS-PURE-END
-const PL = { cfg: null, cfgAt: 0, live: {}, stopSaid: 0, startedAt: 0, resAt: 0 };
+const PL = { cfg: null, cfgAt: 0, live: {}, stopSaid: 0, startedAt: 0, resAt: 0, trip: { n: 0, pausedUntil: 0 }, waitAt: 0 };
 function plCfg() { if (now() - PL.cfgAt > 5000) { PL.cfgAt = now(); try { PL.cfg = JSON.parse(String(File.ReadAllText(`${__SCRIPTS__}\\data\\powerlevel.json`)).replace(/^﻿/, '')); } catch (e) { PL.cfg = null; } } return PL.cfg; }
 function plMine() { try { return plPairFor(plCfg(), Me.Name); } catch (e) { return null; } }
 function plLevelerOn() { const m = plMine(); return !!(m && m.role === 'leveler'); }
@@ -48221,14 +50169,21 @@ setInterval(() => {
     }
     // PLTRAVEL-2026-11-05 (20:15: Inspector1 hunted in Cruma, his healer Healer1 stood 200k away - GoToPoint cannot cross the world): far away = the
     // healer travels to the leveler like a !goto (town, gatekeeper, dungeon room by room), then follows him at keepDist
+    if (d <= RFLOOR.plHealerNear) plTripNext(PL.trip, now(), true);   // PLTRIP: arrived = the retry count starts again
     if (plHealerFar(d, Math.abs(num(lv.z) - Me.Z))) {
+      // PLTRIP-2026-12-16 (Healer1 stuck 17:19 -> "223k away - travelling" every minute): at most 3 trips that do not bring me within 2500, then an alert + a 10 min pause
+      if (!PL.travel) { const tn = plTripNext(PL.trip, now(), false);
+        if (tn.alert) { const am = `power level: ${m.pair.leveler} is ${Math.round(d)} away and 3 trips did not get me there - I wait 10 min (check where he is; the owner decides)`; note(am, true); try { SayToParty(am.slice(0, 220)); } catch (e) { } try { appendShared(`${SWARM_ROOT}\\Logs\\warnings.log`, `${new Date().toISOString()}\t${Me.Name}\tPLTRIP\t${am}\r\n`); } catch (e) { } }
+        if (!tn.go) return; }
       if (!PL.travel) { PL.travel = true; note(`power level: ${m.pair.leveler} is ${Math.round(d)} away - travelling to him`, true);
         // the pair's spot (or the leveler's position) as a hunting spot: travelToSpot = town, gatekeeper, dungeon way in, room by room (a plain !goto
         // only walks: "249k away - will NOT walk that far")
         // PLOWNERSPOT-2026-11-11: where the leveler REALLY hunts (its published spot: the owner's newer choice / the current hunting spot) first,
         // then the pair's stored spot, then the leveler's position
         const lsp = plLevelerSpot(m.pair.leveler);
-        const ps = lsp ? lsp : m.pair.spot && isFinite(num(m.pair.spot.x)) && num(m.pair.spot.x) ? m.pair.spot : { name: `${m.pair.leveler}'s place`, x: lv.x, y: lv.y, z: lv.z };
+        // PLTRIPTARGET-2026-12-16: the leveler's REAL position wins over a stale stored spot (Cruma room while he hunts elsewhere)
+        const tpk = plTripTargetPick(lsp, m.pair.spot, { x: lv.x, y: lv.y, z: lv.z });
+        const ps = tpk.kind === 'pos' ? Object.assign({ name: `${m.pair.leveler}'s place` }, tpk.spot) : tpk.spot;
         // PLHEALTRIP-2026-11-11 (owner: "Why is there no healer behind inspector1?"): since 11-05 Healer1 stood OUTSIDE Cruma Tower (z -3696) while
         // Inspector1 hunted in the floor-1 Excuro room (z -12080): (1) the trip was cancelled every minute as "stopped (your Stop)" - the healer's
         // OWN autoLvl.stop (set above so she never levels) was read as the owner's Stop; (2) the plain spot had no room, so the 11-05 trip landed
@@ -48253,6 +50208,10 @@ setInterval(() => {
 const SOLO = { levelsBelow: 3, restBelow: 50, fleeBelow: 50, leaveBelow: 30, at: 0, v: false, fleeAt: 0, flees: [] };
 // (2026-10-09: the answer is only cached once my role is known — right after a script start state.role is still empty, soloChar() said
 // false for 30 s and Dagger1 picked a spot for his FULL level (14:56 "lvl 45: Sel Mahum ... area 5") instead of 3 below)
+/** a living healer of ours (out-of-party member / pair healer) within 2500 of me */
+function soloHealerNear() {
+  try { return Object.keys(livePos).some(n => { const l = livePos[n]; return n !== Me.Name && l && l.healer && !l.IsDead && now() - (l.at || 0) < 15000 && Math.hypot(num(l.X) - Me.X, num(l.Y) - Me.Y) <= RFLOOR.plHealerNear && Math.abs(num(l.Z) - num(Me.Z)) <= 700; }); } catch (e) { return false; }
+}
 function soloChar() {
   if (plLevelerOn() && plCovered()) return false;                      // POWERLEVEL-2026-11-03: a power-level leveler has NO solo limits (its healer covers it)   // PLCOVER-2026-11-25: only while the healer is really with it
   if (now() - SOLO.at > 30000) { let v = false; try { v = leadMode() && !!state.role && rosterTeam().length === 0 && soloPartyOthers() === 0; } catch (e) { v = false; } SOLO.v = v; SOLO.at = state.role ? now() : 0; }
@@ -48471,6 +50430,7 @@ function teamNotReady() {
     if (benched(n)) return false;
     const lp = livePos[n], online = lp && now() - lp.at < 8000;
     if (!online) return inLoginWindow || !!(lp && now() - lp.at < 120000);
+    if (oopMember(n)) return false;                                    // OOPMEMBER-2026-12-16: out of party / buffer only = online is ready (never invited)
     return !inParty.has(n);
   });
 }
@@ -48532,6 +50492,7 @@ function teamNames() {
   // another one is not my teammate - Inspector1 got her own party on 2026-10-31 but stayed in Tank1's in-game party and he kept waiting for her
   try { (hostSnap.party() || PartyList).forEach(p => { if (CONFIG.roster[p.Name] && p.Name !== Me.Name && teamOf(p.Name) === teamOf(Me.Name)) names.push(p.Name); }); } catch (e) { }
   if (isLeader()) try { Object.keys(livePos).forEach(n => { const lp = livePos[n]; if (lp && lp.withLeader && now() - lp.at < 8000 && n !== Me.Name && !names.includes(n) && (lp.lead ? lp.lead === Me.Name : teamOf(n) === teamOf(Me.Name))) names.push(n); /* TEAMLEAD: a character naming another leader is never mine (characters added after my start have no CONFIG.teams entry -> teamOf = main leader for all) */ }); } catch (e) { }
+  oopDropNames(names);                                                 // OOPMEMBER-2026-12-16: never in the in-game list
   // HANDSOFF-2026-10-26: a teammate switched to hands off is not counted by its party (no waits, roll calls, team steps, supplies, trades for it)
   try { const H = runData().handsOff; if (H && typeof H === 'object' && Object.keys(H).length) { const keep = names.filter(n => !handsOffOf(n)); if (keep.length !== names.length) { names.length = 0; keep.forEach(n => names.push(n)); } } } catch (e) { }
   return names;
@@ -48606,14 +50567,15 @@ setInterval(() => { try { const h = num(Me.HP); if (hpWatch.hp && h < hpWatch.hp
 } hpWatch.hp = h; } catch (e) { } }, 1000);
 // LAVAOUT-HOST-2026-12-12 (safety.md S9): out of a deadly zone at once (see LAVAOUT-PURE)
 function lavaMyDebuffs() { const out = []; try { BuffsList.forEach(b => { const id = num(b.Id !== undefined ? b.Id : b.SkillId); if (id === 4150 || id === 4268) out.push(id); }); } catch (e) { } return out; }
-const LAVAST = { since: 0, lastTry: 0, said: 0, deadAt: 0, busy: false };
+const LAVAST = { since: 0, lastTry: 0, said: 0, deadAt: 0, busy: false, rTries: 0, rLast: 0, alerted: false, rErr: '' };
 setInterval(() => {
   if (LAVAST.busy) return;
   try {
     if (!IsCharacterReady()) return;
     const me = { x: num(Me.X), y: num(Me.Y), z: num(Me.Z), dead: !!Me.IsDead, healer: isHealerRole(), hp: num(Me.HpPercent) };
     const zone = deadlyPoint(me.x, me.y, me.z);
-    if (!zone) { if (LAVAST.since) note('lava: out of the deadly zone', true); LAVAST.since = 0; LAVAST.deadAt = 0; return; }
+    if (!zone) { if (LAVAST.since) note('lava: out of the deadly zone', true); LAVAST.since = 0; LAVAST.deadAt = 0; LAVAST.rTries = 0; LAVAST.rLast = 0; LAVAST.alerted = false; LAVAST.rErr = ''; return; }
+    if (!me.dead) { LAVAST.deadAt = 0; LAVAST.rTries = 0; LAVAST.rLast = 0; LAVAST.alerted = false; }
     if (typeof DLV !== 'undefined' && DLV.on) return;            // a delevel run dies on purpose (never in lava, but never in its way)
     const t = now(); if (!LAVAST.since) LAVAST.since = t;
     const mates = teamNames().filter(n => n !== Me.Name && livePos[n] && t - (livePos[n].at || 0) < 15000).map(n => { const p = livePos[n]; return { name: n, x: num(p.X), y: num(p.Y), z: num(p.Z), dead: !!p.IsDead, hp: num(p.hp), inZone: !!deadlyPoint(num(p.X), num(p.Y), num(p.Z)) }; });
@@ -48621,7 +50583,22 @@ setInterval(() => {
     const d = lavaOutDecide({ me, zone, scroll, mates, since: t - LAVAST.since, lastTry: LAVAST.lastTry ? t - LAVAST.lastTry : Infinity });
     if (d.act === 'none') return;
     if (t - LAVAST.said > 20000) { LAVAST.said = t; note('lava: ' + d.why, true); try { SayToParty('lava: ' + d.why.slice(0, 120)); } catch (e) { } try { intent('lava escape', d.why); } catch (e) { } }
-    if (d.act === 'respawn') { if (!LAVAST.deadAt) LAVAST.deadAt = t; if (t - LAVAST.deadAt >= LAVAOUT.respawnMs && t - LAVAST.lastTry > 10000) { LAVAST.lastTry = t; try { Send.RequestRestartPoint(0); } catch (e) { } } return; }
+    if (d.act === 'respawn') {   // LAVADEAD-2026-12-16: retry, raw packet, alert (see lavaRespawnStep)
+      if (!LAVAST.deadAt) LAVAST.deadAt = t;
+      const st = lavaRespawnStep({ deadMs: t - LAVAST.deadAt, tries: LAVAST.rTries, sinceTry: LAVAST.rLast ? t - LAVAST.rLast : Infinity, alerted: LAVAST.alerted });
+      if (st.send !== 'none') {
+        LAVAST.rTries++; LAVAST.rLast = t; LAVAST.lastTry = t;
+        try { if (st.send === 'raw') Send.SendHex('7D00000000'); else Send.RequestRestartPoint(0); }
+        catch (e) { const m = String((e && e.message) || e).slice(0, 160); if (m !== LAVAST.rErr) { LAVAST.rErr = m; note(`lava: the village request (${st.send}) threw: ${m}`, true); } }
+      }
+      if (st.alert) {
+        LAVAST.alerted = true;
+        const m = `lava: STILL DEAD in ${zone.what || zone.name} after ${Math.round((t - LAVAST.deadAt) / 1000)} s — the village request could not take me out (${LAVAST.rTries} tries${LAVAST.rErr ? ', error: ' + LAVAST.rErr : ''}); please log me out and in again`;
+        note(m, true); try { SayToParty(m.slice(0, 200)); } catch (e) { } try { intent('lava escape', m); } catch (e) { }
+        try { appendShared(`${SWARM_ROOT}\\Logs\\warnings.log`, `${new Date().toISOString()}\t${Me.Name}\tLAVADEAD\t${m}\r\n`); } catch (e) { }
+      }
+      return;
+    }
     if (d.act === 'heal') return;                                 // healTick keeps healing (it is a separate fast loop)
     LAVAST.lastTry = t; LAVAST.busy = true;
     (async () => {
@@ -48630,9 +50607,18 @@ setInterval(() => {
         let botWas = false; try { botWas = !!IsEnabled; if (botWas) DisableBot(); } catch (e) { }   // follow / combat would break the cast
         try { Send.StopMove(); } catch (e) { }
         if (d.act === 'scroll') { UseItem(scroll); const t0 = now(); while (now() - t0 < 25000 && !Me.IsDead && deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z))) await sleep(500); }
+        else if (d.act === 'walkout') {   // LAVAWALKOUT-2026-12-16: straight legs along the exit waypoints, up to dry ramp
+          const path = lavaExitPath(zone.name, { x: num(Me.X), y: num(Me.Y), z: num(Me.Z) });
+          for (const p of path) {
+            if (Me.IsDead) break;
+            try { await walkDirect(p.x, p.y, p.z, 90, 15000, () => Me.IsDead, 'direct'); } catch (e) { }
+            if (!deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z)) && Math.hypot(num(Me.X) - p.x, num(Me.Y) - p.y) < 400) break;   // on dry ramp
+          }
+          if (!Me.IsDead && deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z))) { lastTownCmd = 0; await townCommand('lava'); }
+        }
         else { lastTownCmd = 0; await townCommand('lava'); }
         const out = !deadlyPoint(num(Me.X), num(Me.Y), num(Me.Z));
-        try { intentDone('lava escape', out, out ? (d.act === 'scroll' ? 'Scroll of Escape took me out' : '.townname took me out') : (Me.IsDead ? 'died' : 'still in the zone — trying again')); } catch (e) { }
+        try { intentDone('lava escape', out, out ? (d.act === 'scroll' ? 'Scroll of Escape took me out' : d.act === 'walkout' ? 'walked out up the ramp' : '.townname took me out') : (Me.IsDead ? 'died' : 'still in the zone — trying again')); } catch (e) { }
         try { if (botWas && !Me.IsDead) EnableBot(); } catch (e) { }
       } catch (e) { logError('lava escape', e); }
       finally { releaseControl('lava escape'); LAVAST.busy = false; }
@@ -48673,6 +50659,7 @@ setInterval(() => {
     shots: (() => { try { const id = shotIdQuick(); return id ? { n: itemCount(id), on: shotsOn === id } : null; } catch (e) { return null; } })(),   // report only: id cached 10 s (CPU audit 2026-10-09)
     resSkill: !!(typeof resSkillId === 'function' && resSkillId()), healer: HEALER_ROLES.test(state.role || ''), scrolls: itemCount(737), rk: resPosKit(),   // RESURRECTION 2026-10-13: res skill / mass / scrolls / busy
     low: supplyLow.what || '',
+    sit: !!(rest.sitting || Me.IsSitting), bt: !!(state.buffTurn || state.buffing || (() => { try { return Object.keys(SOH.waits || {}).length > 0 || !!buffCurrent; } catch (e) { return false; } })()),   // PULLWAIT-2026-12-16: the puller waits while the party rests / is buffed
     er: (() => { try { return errandNow() || ''; } catch (e) { return ''; } })(),   // NPCTRIPHOLD: the leader does not wait for a member on its errand
     keys: dungeonKeysHeld(),                                           // DUNGEON ENTRY ITEMS 2026-10-12 (pickRoom: the party holds a mark)
     deb: myDebuffs(),                                                  // abnormal types of my debuffs (healers cure them)
@@ -48700,7 +50687,7 @@ App.on('swarm.pos', (event) => {
   try { const src = event.source; if (src && src.accountId) posAcct[d.name] = String(src.accountId); } catch (e) { }
   livePos[d.name] = { Name: d.name, objId: num(d.oid) || 0, X: d.x, Y: d.y, Z: d.z, IsDead: d.dead, at: now(), resSkill: !!d.resSkill, healer: !!d.healer, scrolls: d.scrolls || 0, fight: !!d.fight, hit: d.hit === undefined ? undefined : !!d.hit, atk: d.atk === undefined ? undefined : !!d.atk, tid: num(d.tid) || 0, thp: d.thp === null || d.thp === undefined ? null : num(d.thp), withLeader: !!d.withLeader, lead: d.lead ? String(d.lead) : '', low: d.low || '', deb: d.deb || [], hp: d.hp, mp: d.mp, role: d.role || '', frenzy: !!d.frenzy, shots: d.shots || null, lvl: d.lvl || 0, rf: num(d.rf) || 0, acPark: !!d.acPark, rescuing: d.rescuing || '', escaping: d.escaping || '', cls: num(d.cls) || 0, dlv: !!d.dlv, sur: d.sur || null, ab: d.ab || null, bufNeed: num(d.bufNeed) || 0 };
   try { if (livePos[d.name]) livePos[d.name].keys = Array.isArray(d.keys) ? d.keys : []; } catch (e) { }   // DUNGEON ENTRY ITEMS 2026-10-12
-  try { if (livePos[d.name]) livePos[d.name].er = d.er ? String(d.er) : ''; } catch (e) { }   // NPCTRIPHOLD
+  try { if (livePos[d.name]) { livePos[d.name].er = d.er ? String(d.er) : ''; livePos[d.name].sit = !!d.sit; livePos[d.name].bt = !!d.bt; } } catch (e) { }   // NPCTRIPHOLD; PULLWAIT-2026-12-16: sitting / buff round
   try { if (livePos[d.name]) livePos[d.name].rk = d.rk && typeof d.rk === 'object' ? d.rk : null; } catch (e) { }   // RESURRECTION 2026-10-13: its res kit (resGather)
   rkRosterLearn(d.name, d.role);                // ROLE KINDS: a teammate's kind / auto role -> its token
   if (!!d.draining !== drainingNow(d.name)) drainState[d.name] = { on: !!d.draining, at: d.draining && drainState[d.name] && drainState[d.name].on ? drainState[d.name].at : now() };
@@ -49295,10 +51282,182 @@ function partnerHpNow(p) {
   if (live === null && rep === null) return null;
   return Math.min(live === null ? 100 : live, rep === null ? 100 : rep);
 }
+// RAIDFLOOR-PURE-BEGIN (no host calls: docs/plan/tools/test_raidfloor.js runs this block in node)
+// RAIDFLOOR + HEALPRIO + PLWAIT + SOLOUNCOVERED + SPOTPLACE (safety.md S12-S13, hunting.md SOLOUNCOVERED, powerlevel.md PLWAIT; owner 2026-12-16, three deaths)
+var RFLOOR = { duelMaxDz: 400, callDz: 700, callAfterMs: 10000, bodyWalkMs: 180000, bodyVillageMs: 360000, wallMs: 120000, wallQuietMs: 30000, logMs: 10000,
+  healAt: 90, tankWeight: 20, tankBelow: 75, noLandMax: 2, plTripMax: 3, plHealerNear: 2500 };
+/** a duel hit / drain partner on another floor (> duelMaxDz above or below) is never hit (Destroyer2 at z -3616 while the team stood at -2128) */
+function duelFloorOk(myZ, pZ) { const a = Number(myZ), b = Number(pZ); return !isFinite(a) || !isFinite(b) || Math.abs(a - b) <= RFLOOR.duelMaxDz; }
+/** st = { since }; dz = my height gap to the tank -> 'call' once the gap has been > callDz for callAfterMs (then st.since restarts), else '' */
+function raidFloorCall(st, dz, t) {
+  if (!(Math.abs(Number(dz)) > RFLOOR.callDz)) { st.since = 0; return ''; }
+  if (!st.since) st.since = t;
+  if (t - st.since >= RFLOOR.callAfterMs) { st.since = t; return 'call'; }
+  return '';
+}
+/** a dead member on another floor: o = { dz (body vs the healer / tank floor), deadMs, healerAlive } -> 'wait' | 'walk' (a healer walks there by route) | 'village' */
+function bodyFloorDecide(o) {
+  if (!(Math.abs(Number(o && o.dz)) > RFLOOR.callDz)) return 'wait';
+  const d = Number(o.deadMs) || 0;
+  if (d >= RFLOOR.bodyVillageMs || (d >= RFLOOR.bodyWalkMs && !o.healerAlive)) return 'village';
+  return d >= RFLOOR.bodyWalkMs && o.healerAlive ? 'walk' : 'wait';
+}
+/** raid wall refusals (boss / minions "behind a wall"): st = { first, last }; true = the whole run has been refused for wallMs (no break of wallQuietMs) = unreachable */
+function raidWallStreak(st, t) {
+  if (!st.first || t - st.last > RFLOOR.wallQuietMs) st.first = t;
+  st.last = t;
+  return t - st.first >= RFLOOR.wallMs;
+}
+/** SPOTPLACE: "Devotion Necropolis (Mobs 60-70) (Lv61-65)" -> { base, lo, hi } (the display name's level band; none = lo 0) */
+function spotPlaceOf(key) {
+  const k = String(key || ''), m = k.match(/^(.*?)\s*\(Lv\s*(\d+)(?:\s*-\s*(\d+))?\)\s*$/i);
+  if (!m || /^(room|area|manual):/.test(k)) return { base: k.toLowerCase(), lo: 0, hi: 0, plain: true };
+  return { base: m[1].toLowerCase(), lo: Number(m[2]), hi: Number(m[3] || m[2]), plain: false };
+}
+/** the same place under another display name (same base, overlapping or missing level band) */
+function spotSamePlace(a, b) {
+  if (a === b) return true;
+  const A = spotPlaceOf(a), B = spotPlaceOf(b);
+  if (!A.base || A.base !== B.base) return false;
+  if (A.plain || B.plain) return true;
+  return A.lo <= B.hi && B.lo <= A.hi;
+}
+/** bad = { key: until }: is this spot (or the same place under another label) banned now? */
+function spotBadMatch(bad, key, t) {
+  if (!bad || !key) return false;
+  if (bad[key] && bad[key] > t) return true;
+  if (/^(room|area|manual):/.test(String(key))) return false;
+  return Object.keys(bad).some(k => bad[k] > t && k !== key && spotSamePlace(k, key));
+}
+/** the healer's trip target: the leveler's published spot, else the pair's stored spot only when the leveler is still within 3000 of it, else the leveler's position */
+function plTripTargetPick(pub, pairSpot, lv) {
+  if (pub) return { kind: 'pub', spot: pub };
+  const ok = pairSpot && isFinite(Number(pairSpot.x)) && Number(pairSpot.x) && lv && Math.hypot(Number(pairSpot.x) - lv.x, Number(pairSpot.y) - lv.y) <= 3000;
+  if (ok) return { kind: 'pair', spot: pairSpot };
+  return { kind: 'pos', spot: { x: lv.x, y: lv.y, z: lv.z } };
+}
+/** PLTRIP cap: st = { n, pausedUntil }; after plTripMax tries that did not bring the healer within plHealerNear: alert + pause 10 min */
+function plTripNext(st, t, arrived) {
+  if (arrived) { st.n = 0; st.pausedUntil = 0; return { go: true }; }
+  if (st.pausedUntil && t < st.pausedUntil) return { go: false };
+  if (st.pausedUntil && t >= st.pausedUntil) { st.n = 0; st.pausedUntil = 0; }
+  if ((st.n || 0) >= RFLOOR.plTripMax) { st.pausedUntil = t + 600000; return { go: false, alert: true }; }
+  st.n = (st.n || 0) + 1; return { go: true };
+}
+/** PLWAIT: a leveler whose healer is not within plHealerNear (or not alive / not fresh) does not hunt: wait (town or a safe spot) */
+function plWaitDecide(o) {
+  if (!o || !o.pairOn) return { wait: false };
+  const near = !!o.healerAlive && Number(o.healerDist) <= RFLOOR.plHealerNear;
+  return near ? { wait: false } : { wait: true, toTown: !o.inTown };
+}
+/** SOLOUNCOVERED: a solo character with no living healer within plHealerNear never takes a dungeon room / catacomb / necropolis spot */
+function soloUncoveredBlocks(o) { return !!(o && o.solo && o.dungeonSpot && !(o.healerAlive && Number(o.healerDist) <= RFLOOR.plHealerNear)); }
+/** STOPKEEPHEAL: the owner's Stop in an engaged raid: a healer keeps healing (no stopCombat / mode change); everyone else stops as ordered */
+function stopKeepsHeals(o) { return !!(o && o.healer && o.raid && o.engaged); }
+/** HEALPRIO: members to heal in a raid (hp < healAt), lowest first, the tank counts tankWeight lower (= first); returns names */
+function raidHealOrder(list, tankName) {
+  const w = (t) => Number(t.hp) - (t.name === tankName ? RFLOOR.tankWeight : 0);
+  return (list || []).filter(t => t && Number(t.hp) < RFLOOR.healAt).sort((a, b) => w(a) - w(b)).map(t => t.name);
+}
+/** no-land: st[target] = { hp, n }; a heal cast on target at hp 'before' -> after the cast hp 'after': n counts casts in a row that raised nothing; true at noLandMax */
+function healNoLand(st, target, before, after) {
+  const e = st[target] || (st[target] = { n: 0 });
+  if (Number(after) > Number(before) + 0.5) { e.n = 0; return false; }
+  e.n++; return e.n >= RFLOOR.noLandMax;
+}
+/** (c) raid spacing: false = the spacing step would put a healer out of reach / sight of a tank who needs heals */
+function raidSpacingOk(o) { return !(o && o.healer && o.tankHurt && (Number(o.spotToTank) > Number(o.healRange) - 150 || !o.tankSeen)); }
+/** (d) the biggest heal on a tank under 50 %: order by name; returns the names to try */
+function tankBigHeals(hp) { return Number(hp) < 50 ? ['Greater Heal', 'Major Heal', 'Balance Life'] : []; }
+/** RAIDBUFFED (owner 2026-12-16 "Raid bosses on this server are buffed"; "Wipe = ban + proven bosses"): o = { banUntil, t, killed (this party killed it before), curse, teamMin }
+ *  -> { act: 'ban' | 'ask' | 'go', proven, why }. A boss the party never killed needs curse <= teamMin - 10, else the circuit asks first. */
+function raidBuffedGate(o) {
+  o = o || {}; const t = Number(o.t) || 0;
+  if (Number(o.banUntil) > t) return { act: 'ban', proven: !!o.killed, why: 'banned after a wipe - the owner unbans it on the dashboard' };
+  if (o.killed) return { act: 'go', proven: true, why: '' };
+  const curse = Number(o.curse) || 0, tm = Number(o.teamMin) || 0;
+  if (curse && tm && curse > tm - 10) return { act: 'ask', proven: false, why: `never killed by this party and its curse level ${curse} is not 10 below our lowest level ${tm} (raid bosses here are buffed) - asks you first` };
+  return { act: 'go', proven: false, why: '' };
+}
+/** raid wipe = ban: the outcome that bans a boss for the party (wiped / lost, or a timeout with 3+ of us dead) */
+function raidWipeOutcome(outcome, deadN) { return outcome === 'wiped' || outcome === 'lost' || (outcome === 'timeout' && Number(deadN) >= 3); }
+// RAIDFLOOR-PURE-END
+// RAIDFLOOR host: z in the intent log every 10 s in a raid, a member off the tank's floor is called back by route, a body on another floor is walked to / the dead takes the village
+const RFLOORST = { floor: { since: 0 }, deadSince: {}, logAt: 0, walkAt: 0, villageAt: 0, duelSaid: 0, noLand: {}, reach: {}, reachBusy: false, reachAt: 0, wall: { first: 0, last: 0 }, wallDone: 0, callBusy: false, bodyBusy: false };
+setInterval(() => {
+  try {
+    if (!inRaid() || !IsCharacterReady() || !state.role) { RFLOORST.floor.since = 0; RFLOORST.deadSince = {}; return; }
+    const t = now(), tankName = (typeof raidCtl !== 'undefined' && raidCtl.tank) || CONFIG.leader, tp = tankName === Me.Name ? null : livePos[tankName];
+    const tz = tp && t - (tp.at || 0) < 8000 ? num(tp.Z) : null, dz = tz === null ? 0 : num(Me.Z) - tz;
+    if (t - RFLOORST.logAt >= RFLOOR.logMs) { RFLOORST.logAt = t; try { intent('raid z', `z ${Math.round(num(Me.Z))}${tz === null ? '' : ` · ${tankName} z ${Math.round(tz)} · gap ${Math.round(dz)}`}${Me.IsDead ? ' · DEAD' : ''}`); } catch (e) { } }
+    // dead bodies: how long each has lain
+    const bodies = [];
+    Object.keys(livePos).forEach(n => { const l = livePos[n]; if (n === Me.Name || !l || t - (l.at || 0) > 15000 || teamOf(n) !== teamOf(Me.Name)) return; if (l.IsDead) { if (!RFLOORST.deadSince[n]) RFLOORST.deadSince[n] = t; bodies.push(n); } else delete RFLOORST.deadSince[n]; });
+    if (Me.IsDead) {
+      if (!RFLOORST.deadSince[Me.Name]) RFLOORST.deadSince[Me.Name] = t;
+      const healerAlive = Object.keys(livePos).some(n => n !== Me.Name && livePos[n] && livePos[n].healer && !livePos[n].IsDead && t - (livePos[n].at || 0) < 15000);
+      if (bodyFloorDecide({ dz, deadMs: t - RFLOORST.deadSince[Me.Name], healerAlive }) === 'village' && t - RFLOORST.villageAt > 30000) {
+        RFLOORST.villageAt = t; try { Send.RequestRestartPoint(0); } catch (e) { }
+        const m = `raid: I lie on another floor (${Math.round(Math.abs(dz))} off the tank) and nobody raised me in ${Math.round((t - RFLOORST.deadSince[Me.Name]) / 60000)} min — going to the village`; note(m, true); try { intent('raid floor', m); } catch (e) { }
+      }
+      return;
+    }
+    delete RFLOORST.deadSince[Me.Name];
+    // a member more than callDz off the tank's floor for 10 s: back by route
+    if (!isLeader() && tz !== null && raidFloorCall(RFLOORST.floor, dz, t) === 'call' && !RFLOORST.callBusy && !Me.IsCasting) {
+      RFLOORST.callBusy = true;
+      const m = `raid: I am ${Math.round(Math.abs(dz))} off ${tankName}'s floor — walking back to him by route`; note(m, true); try { intent('raid floor', m, { x: num(tp.X), y: num(tp.Y), z: tz }); } catch (e) { }
+      walkTo(num(tp.X), num(tp.Y), tz, 300, 30000).catch(e => logError('raid floor call', e)).finally(() => { RFLOORST.callBusy = false; });
+    }
+    // a healer: a body on another floor for more than 3 min = walk there by route
+    if (isHealerRole() && !RFLOORST.bodyBusy && t - RFLOORST.walkAt > 60000) {
+      for (const n of bodies) {
+        const l = livePos[n], bz = num(l.Z);
+        if (bodyFloorDecide({ dz: bz - num(Me.Z), deadMs: t - RFLOORST.deadSince[n], healerAlive: true }) === 'walk') {
+          RFLOORST.walkAt = t; RFLOORST.bodyBusy = true;
+          const m = `raid: ${n} lies ${Math.round(Math.abs(bz - num(Me.Z)))} off my floor for ${Math.round((t - RFLOORST.deadSince[n]) / 60000)} min — walking to the body by route to raise it`; note(m, true); try { intent('raid floor', m, { x: num(l.X), y: num(l.Y), z: bz }); } catch (e) { }
+          walkTo(num(l.X), num(l.Y), bz, 300, 60000).catch(e => logError('raid body walk', e)).finally(() => { RFLOORST.bodyBusy = false; });
+          break;
+        }
+      }
+    }
+  } catch (e) { logError('raid floor tick', e); }
+}, 2000);
+/** RAIDFLOOR: the leader's raid wall refusals (boss / minions "behind a wall") for 2 min without a break = unreachable for this boss: raid_unreachable, then the next boss or stop */
+function raidWallTick() {
+  if (!inRaid() || !isLeader()) return;
+  const t = now(); if (!raidWallStreak(RFLOORST.wall, t) || t - RFLOORST.wallDone < 600000) return;
+  RFLOORST.wallDone = t;
+  const name = String(state.bossName || 'the boss'), m = `raid: ${name} and its minions have been "behind a wall" for ${Math.round(RFLOOR.wallMs / 60000)} min — this raid is unreachable for us, stopping it`;
+  note(m, true); try { intent('raid unreachable', m); } catch (e) { }
+  try { raidUnreachable(name); raidHunt.skip[name] = true; state.noWayAt = now(); } catch (e) { }
+  try { SayToParty(`[raid] ${name}: unreachable from here (behind walls) - stopping`); SayToParty('!stop'); setLeadPaused(true, 'auto:raid-unreachable'); } catch (e) { }
+}
+// HEALPRIO host (b): a heal that did not land 2x (wall / range / sight) = the healer walks to a spot with sight within cast range; the other healer takes the target over at once
+App.on('swarm.healfail', (e) => { try { const d = e.data || {}; if (d.by !== Me.Name && d.target) delete healClaims[d.target]; } catch (er) { } });
+setInterval(() => {
+  try {
+    if (RFLOORST.reachBusy || !inRaid() || !IsCharacterReady() || Me.IsDead || !isHealerRole() || !hiveHealsOn() || Me.IsCasting || now() - RFLOORST.reachAt < 4000) return;
+    if (handsOffMe() || tradeState || state.escaping) return;
+    const tankName = (typeof raidCtl !== 'undefined' && raidCtl.tank) || CONFIG.leader, cands = [];
+    partyMembersAlive().forEach(m => {
+      if (m.Name === Me.Name || (livePos[m.Name] && livePos[m.Name].IsDead)) return;
+      const lp = livePos[m.Name] || {}, z = lp.Z !== undefined ? lp.Z : Me.Z, d = Math.hypot(num(m.X) - Me.X, num(m.Y) - Me.Y), hp = num(m.HpPercent);
+      const seen = d < HEAL.range - 150 && Math.abs(num(z) - num(Me.Z)) <= 700 && canSee({ x: num(m.X), y: num(m.Y), z });
+      const noLand = now() - (RFLOORST.reach[m.Name] || 0) < 20000;
+      if (hp < RFLOOR.healAt && hp > 0 && (!seen || noLand) && (m.Name === tankName || hp < 50)) cands.push({ name: m.Name, hp, x: num(m.X), y: num(m.Y), z: num(z), w: hp - (m.Name === tankName ? RFLOOR.tankWeight : 0) });
+    });
+    const c = cands.sort((a, b) => a.w - b.w)[0]; if (!c) return;
+    RFLOORST.reachBusy = true; RFLOORST.reachAt = now();
+    const m = `raid heal: ${c.name} is at ${Math.round(c.hp)} % and my heals do not reach him (wall / range) — walking to a spot with sight of him`; note(m, true); try { intent('raid heal', m, { x: c.x, y: c.y, z: c.z }); } catch (e) { }
+    walkTo(c.x, c.y, c.z, 350, 12000).catch(e => logError('raid heal reach', e)).finally(() => { RFLOORST.reachBusy = false; RFLOORST.reachAt = now(); delete RFLOORST.reach[c.name]; });
+  } catch (e) { RFLOORST.reachBusy = false; }
+}, 1000);
 /** one careful duel hit on the partner: only while its live HP >= drainPartnerMin, ONE swing, then wait for the HP to update. true = hit sent */
 async function duelHit(p) {
   const php = partnerHpNow(p);
   if (php === null || php < CONFIG.drainPartnerMin || p.IsDead) return false;
+  if (!duelFloorOk(Me.Z, p.Z)) { if (now() - (RFLOORST.duelSaid || 0) > 60000) { RFLOORST.duelSaid = now(); note(`duel: ${p.Name} is ${Math.round(Math.abs(num(p.Z) - num(Me.Z)))} above / below me (another floor) — no drain hit`); } return false; }   // RAIDFLOOR
   Send.Action(p.objId); await sleep(200);
   Send.Attack(p.objId); await sleep(650);       // one swing
   Send.RequestTargetCancel(0);
@@ -49717,7 +51876,7 @@ function runStartPlan(x) {
  *  s = { on, leveling, raidhunt, circuit, inRaid } -> { act: 'none' | 'stop', what[], why } */
 function runWatchDecide(s) {
   if (!s || s.on) return { act: 'none', what: [], why: '' };
-  const what = [s.leveling && 'leveling', s.raidhunt && !s.circuit && 'raidhunt', s.circuit && 'raid circuit'].filter(Boolean);
+  const what = [s.leveling && 'leveling', s.raidhunt && !s.circuit && 'raidhunt', s.circuit && 'raid circuit', s.travel && 'a route trip'].filter(Boolean);   // QUICKACT-2026-12-16: + a route trip (nav atlas) that kept walking after Stop
   if (!what.length) return { act: 'none', what: [], why: '' };
   return { act: 'stop', what, why: `the switch is OFF but ${what.join(' + ')} still ran${s.inRaid ? ' — the boss fight is finished first (raid rule)' : ''}` };
 }
@@ -49888,7 +52047,7 @@ setInterval(() => {
     if (!state.role || !IsCharacterReady()) return;
     if (handsOffWatch()) return;                                          // HANDSOFF-2026-10-26: let go once, then hands off (also the run switch's own stops)
     if (isLeader()) {
-      const d = runWatchDecide({ on: runOn(), leveling: !!(autoLvl.active && !autoLvl.stop), raidhunt: !!(raidHunt.active && !raidHunt.stop), circuit: !!(rcOn() && !raidHunt.stop), inRaid: inRaid() });
+      const d = runWatchDecide({ on: runOn(), leveling: !!(autoLvl.active && !autoLvl.stop), raidhunt: !!(raidHunt.active && !raidHunt.stop), circuit: !!(rcOn() && !raidHunt.stop), inRaid: inRaid(), travel: !!(typeof NAVATLAS !== 'undefined' && NAVATLAS.busy && !(typeof userTaskWhy === 'function' && userTaskWhy())) });
       if (d.act !== 'stop' || now() - RUNST.lastOff < 30000) return;
       RUNST.lastOff = now();
       note(`run switch: ${d.why} — stopping it`, true);
@@ -49932,10 +52091,10 @@ function shotHourCrit(rates, sid) { const r = Number((rates || {})[sid]) || 0; r
 var SUPWHY = { at: {}, everyMs: 600000 };       // SUPWHY-2026-11-25: when the supply watch last said why it waits (per reason)
 /** what an active timer holds back (kind -> rule). Not listed = never held (survival, orders, rescue, escape ...) */
 var HT_HOLD = { 'supply run': 'supply', 'daily Kamaloka': 'trip', 'giran hub': 'trip', 'move on': 'trip', 'split regroup': 'split', 'warehouse stash': 'trip',
-  'letters': 'trip', 'clan hand-over': 'trip', 'Seven Signs sign-up': 'trip', 'quest farm': 'trip', 'clan skill trip': 'trip', 'fund round': 'trip' };
+  'letters': 'trip', 'clan hand-over': 'trip', 'Seven Signs sign-up': 'trip', 'quest farm': 'trip', 'clan skill trip': 'trip', 'fund round': 'trip', 'daily Delusion': 'trip' };   // DELUSION-2026-12-16: a timed hunt is never cut by the daily Chamber of Delusion
 var HT_HOLD_TEXT = { 'supply run': 'no supply run', 'daily Kamaloka': 'no daily Kamaloka', 'giran hub': 'no Giran trip between spots', 'move on': 'staying at the chosen spot (not moving on)',
   'split regroup': 'no Giran regroup for a teammate far away yet', 'warehouse stash': 'no warehouse trip', 'letters': 'no letters hand-over', 'clan hand-over': 'no clan item hand-over',
-  'Seven Signs sign-up': 'no Seven Signs trip', 'quest farm': 'no quest farm', 'clan skill trip': 'no clan skill trip', 'fund round': 'no adena hand-out round' };
+  'Seven Signs sign-up': 'no Seven Signs trip', 'quest farm': 'no quest farm', 'clan skill trip': 'no clan skill trip', 'fund round': 'no adena hand-out round', 'daily Delusion': 'no daily Chamber of Delusion' };
 function htNorm(j) {
   const o = j && typeof j === 'object' && !Array.isArray(j) ? j : {};
   return { v: 1, parties: o.parties && typeof o.parties === 'object' && !Array.isArray(o.parties) ? o.parties : {} };
@@ -50472,16 +52631,16 @@ function levelByUser(why) { return /^(!|level to |your order|clan quest)/i.test(
 // watchdog) went back to Giran for another run with nothing low. Now such a trip also needs someone to be low, and never while the party's
 // runner is on and answering (crafter.md: a low party CALLS the runner instead of a supply run; the supply watch already does that).
 function supplyAnyLow() { try { return !!supplyLow.what || teamNames().some(n => { const lp = livePos[n]; return !!(lp && lp.low && now() - lp.at < 60000); }); } catch (e) { return true; } }
-function runnerCovers() { try { const S = crafterSet(), lp = S.runner ? livePos[S.runner] : null; return !!(S.runnerOn && S.runner && S.runner !== Me.Name && lp && now() - lp.at < 60000 && !(typeof crafterModeMe === 'function' && crafterModeMe()) && !runnerSkipsHere()); } catch (e) { return false; } }
+function runnerCovers() { try { const S0 = crafterSet(), rn = crunRunnerOf(S0, CONFIG.leader || Me.Name), S = Object.assign({}, S0, { runner: rn }), lp = S.runner ? livePos[S.runner] : null; return !!(S.runnerOn && S.runner && S.runner !== Me.Name && lp && now() - lp.at < 60000 && !(typeof crafterModeMe === 'function' && crafterModeMe()) && !runnerSkipsHere()); } catch (e) { return false; } }
 /** TACTSW-2026-12-12: my party hunts in a dungeon the runner cannot enter at its level (RUNNERCAP) and its "Runner meets us at the dungeon door" switch is OFF */
-function runnerSkipsHere() { try { const S = crafterSet(), lp = S.runner ? livePos[S.runner] : null; const w = dzFloor(dungeonRooms(), num(Me.X), num(Me.Y), num(Me.Z)); const cap = w && w.d && w.fi >= 0 ? crunCapFor(w.d.key, lp ? num(lp.lvl) : 0) : 0; return runnerSkipsParty(cap, partyTactics(CONFIG.leader)); } catch (e) { return false; } }
+function runnerSkipsHere() { try { const S0 = crafterSet(), S = Object.assign({}, S0, { runner: crunRunnerOf(S0, CONFIG.leader || Me.Name) }), lp = S.runner ? livePos[S.runner] : null; const w = dzFloor(dungeonRooms(), num(Me.X), num(Me.Y), num(Me.Z)); const cap = w && w.d && w.fi >= 0 ? crunCapFor(w.d.key, lp ? num(lp.lvl) : 0) : 0; return runnerSkipsParty(cap, partyTactics(CONFIG.leader)); } catch (e) { return false; } }
 /** pure: does a re-travel / regroup go through Giran for supplies? */
 function supplyTripDecide(o) { return !!(o && o.due && o.watchOn && o.anyLow && !o.runner); }
 function supplyTripWanted() { return supplyTripDecide({ due: supplyDueNow(), watchOn: pautoOn('supplyWatch'), anyLow: supplyAnyLow(), runner: runnerCovers() }); }
 function nearStartOk() {
   try {
     if (supplyTripWanted()) return false;   // SUPPLYDAILY; SUPPLYLOWONLY-2026-12-11
-    return teamNames().every(n => { const lp = livePos[n]; return lp && now() - (lp.at || 0) < 60000 && !lp.IsDead && Math.hypot(num(lp.X) - Me.X, num(lp.Y) - Me.Y) < 9000; });
+    return nearStartTogether(teamNames().map(n => { const lp = livePos[n]; return lp ? { seen: num(lp.at) || 0, dead: !!lp.IsDead, d: Math.hypot(num(lp.X) - Me.X, num(lp.Y) - Me.Y) } : null; }), now(), now() - scriptStartAt);   // RESUMEFIRST2: a teammate still logging in does not break "together"
   } catch (e) { return false; }
 }
 // PARKLEVEL-2026-11-17 (tester Vykaax, 1.14.5: "parked parties are totally ignoring commands ... sent Level 4 hours ago, it still says parked
@@ -50642,6 +52801,21 @@ function spotDeathsTooMany(times, t) { return (times || []).filter(x => (Number(
 // teleported straight back; owner: "Ja, lav rettelsen til Nuker19"): a spot the HIVE picked = 2 deaths within 30 min -> skipped for 24 h (was 3 / 1 h -> 6 h)
 /** the death times at one hive-picked spot -> true at 2 deaths within 30 min */
 function autoSpotDeathsTooMany(times, t) { return (times || []).filter(x => (Number(t) || 0) - Number(x) < 1800000).length >= 2; }
+/**
+ * WIPESTOP-2026-12-16 (safety.md S1, owner 2026-12-16 "Wipe stops + spot banned"; Grigory: party III, 8 full wipes / 74 deaths in the Necropolis
+ * of Worship Hallowed Priest room - the death stop counted only the LEADER's deaths, 3 of them = 4 wipes, and Resolve sent them straight back).
+ * first = { name: ms the member was first seen dead } (the leader keeps it; an alive member is removed) -> true when 3+ members died within 60 s
+ * (or every member of a party of < 3 is dead)
+ */
+function wipeNow(first, t, teamSize) {
+  const T = Number(t) || 0, recent = Object.keys(first || {}).filter(n => T - Number(first[n]) <= 60000 && T >= Number(first[n])).length;
+  const size = Number(teamSize) || 0;
+  return recent >= 3 || (size > 0 && size < 3 && recent >= size);
+}
+/** WIPESTOP: bans = { sig: until } (Logs/spot_ban_<leader>.json) -> the active ban of this chosen spot (until ms) | 0 */
+function spotBanUntil(bans, sig, t) { const u = Number((bans || {})[sig]) || 0; return sig && u > (Number(t) || 0) ? u : 0; }
+/** WIPESTOP: the bans after adding one for 24 h (old ones dropped) */
+function spotBanAdd(bans, sig, t) { const out = {}; Object.keys(bans || {}).forEach(k => { if (Number(bans[k]) > t) out[k] = Number(bans[k]); }); if (sig) out[sig] = t + 24 * 3600000; return out; }
 /** DEATHSPOT-2026-11-25: the spot a death counts for = the current one, else the last hunted one when it was hunted < 10 min ago */
 function deathSpotPick(spot, last, lastAt, t) { return spot || (last && (Number(t) || 0) - (Number(lastAt) || 0) < 600000 ? last : null); }
 // DPCOV-PURE-END
@@ -50682,21 +52856,61 @@ function autoDeathCount(solo) {
   if (sp && sp.manual) {
     const k = 'manual:' + spotKeyOf(sp), D = autoLvl.spotDeaths || (autoLvl.spotDeaths = {});
     D[k] = (D[k] || []).filter(t => now() - t < 3600000).concat([now()]);
-    if (spotDeathsTooMany(D[k], now())) {
+    if (spotDeathsTooMany(D[k], now())) deathStopStart(sp, D[k], solo, '3 deaths within an hour');
+  }
+}
+/** DEATHSTOP / WIPESTOP: the party waits in town (banner), and the chosen spot is banned for this party for 24 h (Resolve -> the automatic spot) */
+function deathStopStart(sp, deathTimes, solo, cause) {
+  {
+    const D = autoLvl.spotDeaths || (autoLvl.spotDeaths = {}), k = 'manual:' + spotKeyOf(sp);
+    {
       let sig = ''; try { sig = partySpotSig(partySpotEntry()); } catch (e) { }
+      try { spotBanWrite(spotBanAdd(spotBanRead(), sig, now())); } catch (e) { logError('spot ban', e); }   // WIPESTOP: 24 h, unban on the dashboard
       // DEATHLOOP-2026-12-11: a second death stop at the same spot within 24 h = no time limit (deathStopUntil)
       let prevHolds = []; try { const o = JSON.parse(String(File.ReadAllText(deathStopFile())).replace(/^﻿/, '')); if (o && o.hold && o.hold.name === sp.name) prevHolds = [num(o.hold.at)]; } catch (e) { }
+      // LEVELHEALTH-2026-12-16 (P7.10, RustyOne "blocked until 2036"): the no-time-limit repeat hold is for a spot YOU chose; a spot the party PLAN picked is only
+      // banned for 24 h (above) and waits the normal hour, then the next spot levels on (never a ten-year wait in town)
+      try { const pe = partySpotEntry(); if (pe && pe.by === 'plan' && !pe.stay) prevHolds = []; } catch (e) { }
       const du = deathStopUntil(prevHolds, now());
-      DEATHSTOP.hold = { until: du.until, repeat: du.repeat, sig, seq: orderState.seq, name: sp.name, at: now() };
-      deathStopWrite(DEATHSTOP.hold, D[k], '');                                // the dashboard banner (Dashboard/deathstop_api.js)
+      DEATHSTOP.hold = { until: du.until, repeat: du.repeat, sig, seq: orderState.seq, name: sp.name, at: now(), cause: String(cause || '3 deaths within an hour').slice(0, 160) };
+      deathStopWrite(DEATHSTOP.hold, deathTimes || D[k], '');                 // the dashboard banner (Dashboard/deathstop_api.js)
       D[k] = [];
-      const m = `3 deaths within an hour at ${sp.name} — we wait in town (Resolve on the dashboard, your order, Start or another spot ends it; ${du.repeat ? 'died here again after the last wait: no time limit' : 'at the latest in 1 h'})`;
+      const m = `${cause || '3 deaths within an hour'} at ${sp.name} — we wait in town (Resolve on the dashboard, your order, Start or another spot ends it; ${du.repeat ? 'died here again after the last wait: no time limit' : 'at the latest in 1 h'}). ${sp.name} is banned for this party for 24 h: after the wait we hunt the automatic spot (Unban on the dashboard)`;
       note('autolevel: ' + m, !solo); try { intent('spot', m); } catch (e) { } dungeonLog(m); try { if (!solo) SayToParty(('[lead] ' + m).slice(0, 250)); } catch (e) { }
       autoLvl.spot = null; try { writeClaim(null); } catch (e) { }
     }
   }
 }
 const DEATHCNT = { wasDead: false, countedAt: 0 };
+// WIPESTOP-2026-12-16 host: the chosen-spot bans (Logs/spot_ban_<leader>.json, the dashboard's Unban deletes a key) + the leader's wipe watch
+const spotBanFile = () => `${SWARM_ROOT}\\Logs\\spot_ban_${CONFIG.leader || Me.Name}.json`;
+function spotBanRead() { try { return File.Exists(spotBanFile()) ? (JSON.parse(String(File.ReadAllText(spotBanFile())).replace(/^﻿/, '')) || {}) : {}; } catch (e) { return {}; } }
+function spotBanWrite(b) { try { File.WriteAllText(spotBanFile(), JSON.stringify(b || {})); } catch (e) { logError('spot ban', e); } }
+const WIPEW = { first: {}, firedAt: 0 };
+setInterval(() => {
+  try {
+    if (!isLeader() || !IsCharacterReady()) return;
+    const t = now(), names = teamNames().concat([Me.Name]);
+    names.forEach(n => {
+      const dead = n === Me.Name ? !!Me.IsDead : !!(livePos[n] && t - (livePos[n].at || 0) < 15000 && livePos[n].IsDead);
+      if (dead) { if (!WIPEW.first[n]) WIPEW.first[n] = t; } else delete WIPEW.first[n];
+    });
+    Object.keys(WIPEW.first).forEach(n => { if (!names.includes(n)) delete WIPEW.first[n]; });
+    if (t - WIPEW.firedAt < 120000 || !wipeNow(WIPEW.first, t, names.length)) return;
+    const sp = deathSpotPick(autoLvl.spot, autoLvl.lastSpot, autoLvl.lastSpotAt, t);
+    if (!sp || !(autoLvl.active || t - (autoLvl.lastSpotAt || 0) < 600000)) return;   // only a leveling wipe (raids / missions have their own rules)
+    WIPEW.firedAt = t;
+    const dead = Object.keys(WIPEW.first), cause = `${dead.length} of us died within 60 s (${dead.join(', ').slice(0, 120)})`;
+    if (sp.manual) deathStopStart(sp, Object.values(WIPEW.first), false, cause);
+    else {
+      const k = spotKeyOf(sp), until = t + 24 * 3600000;
+      autoLvl.bad[k] = until; if (sp.name) autoLvl.bad[sp.name] = until; autoLvl.lastSpot = null;
+      const m = `autolevel: ${cause} at ${sp.name} — skipped for 24 h, picking an easier spot`;
+      note(m, true); try { intent('spot', m.replace(/^autolevel: /, '')); } catch (e) { } dungeonLog(m); try { SayToParty(('[lead] ' + m.replace(/^autolevel: /, '')).slice(0, 250)); } catch (e) { }
+      autoLvl.spot = null; try { writeClaim(null); } catch (e) { }
+    }
+  } catch (e) { logError('wipe watch', e); }
+}, 2000);
 // DEATHKEEP-2026-11-25 (owner: "Spoiler11 keeps dying" - 4 deaths in his chosen Devil's Isle room 11:51-12:24, no death wait: the counts lived in
 // memory only and three deploys that day (11:29, 11:44, 12:05) restarted the script and wiped them): the death times per spot are saved to
 // Logs/spot_deaths_<name>.json after every death and read back at the start (only the last hour is kept)
@@ -51412,12 +53626,37 @@ function keepAdenaFor(level) {
   for (const [below, keep] of CONFIG.lead.keepAdena) if (level < below) return keep;
   return CONFIG.lead.keepAdena[CONFIG.lead.keepAdena.length - 1][1];
 }
+// LEADERFUND-PURE-BEGIN  LEADERFUND-2026-12-16 (WORKPLAN P7.10, tester LuckyStrikz: RustyOne's leader had 2 adena, every member kept its 2M below level 40, so
+// nobody paid the leader and nobody bought shots): when the leader holds less than minFunds, the members give from above a SMALL floor (the purse
+// pocket money by level) until the leader has minFunds, richest first. A leader with enough money = the old rule (only above the keep).
+/** members = [{name, level, adena}]; o = { leaderAdena, minFunds, collectMin, keepFor(level), floorFor(level) } -> [{name, level, adena, keep, give, lean}] */
+function collectPlanLean(members, o) {
+  const normal = (members || []).map(a => { const keep = o.keepFor(a.level || 1); return Object.assign({}, a, { keep, give: (a.adena || 0) - keep, lean: false }); }).filter(a => a.give >= o.collectMin);
+  const have = Number(o.leaderAdena) || 0, min = Number(o.minFunds) || 0;
+  let short = min - have - normal.reduce((s, a) => s + a.give, 0);
+  if (!(short > 0)) return normal;
+  const byName = {}; normal.forEach(a => { byName[a.name] = a; });
+  (members || []).slice().sort((x, y) => (y.adena || 0) - (x.adena || 0)).forEach(a => {
+    if (!(short > 0)) return;
+    const floor = o.floorFor(a.level || 1), already = byName[a.name] ? byName[a.name].give : 0, room = (a.adena || 0) - floor - already;
+    if (room < o.collectMin) return;
+    const extra = Math.min(room, short); short -= extra;
+    if (byName[a.name]) { byName[a.name].give += extra; byName[a.name].lean = true; byName[a.name].keep = floor; }
+    else { byName[a.name] = Object.assign({}, a, { keep: floor, give: extra, lean: true }); normal.push(byName[a.name]); }
+  });
+  return normal.filter(a => a.give >= o.collectMin);
+}
+// LEADERFUND-PURE-END
+/** the plan the collect steps use: the old keep rule, topped up from a lower floor while I (the leader) am short of supply money */
+function collectPlanFor(gotMap) {
+  const members = Object.values(gotMap || {}).filter(a => a.name !== Me.Name && a.ok);
+  let floorFor = () => 5000; try { const R = fundRules(); floorFor = (lv) => purseKeepFor(R, lv); } catch (e) { }
+  return collectPlanLean(members, { leaderAdena: itemCount(57), minFunds: num(CONFIG.lead.leaderMinFunds), collectMin: num(CONFIG.lead.collectMin), keepFor: keepAdenaFor, floorFor });
+}
 /** The collect steps inside a running team task (supply run): every member hands the adena above its keep to me. Returns a summary. */
 async function collectAdenaSteps(runId) {
   const st = await teamStep(runId, 'adenastatus', 20000);
-  const plan = Object.values(st.got).filter(a => a.name !== Me.Name && a.ok)
-    .map(a => ({ ...a, keep: keepAdenaFor(a.level || 1) })).map(a => ({ ...a, give: (a.adena || 0) - a.keep }))
-    .filter(a => a.give >= CONFIG.lead.collectMin);
+  const plan = collectPlanFor(st.got);   // LEADERFUND-2026-12-16
   if (!plan.length) return 'nobody above their keep';
   await bagSync(); const before = itemCount(57); let i = 0, okSum = 0; const res = [];   // ENGINE DATA #15
   for (const p of plan) {
@@ -51446,9 +53685,7 @@ async function leadCollect(why) {
   try {
     stopCombatG();
     const st = await teamStep(runId, 'adenastatus', 20000);
-    const plan = Object.values(st.got).filter(a => a.name !== Me.Name && a.ok)
-      .map(a => ({ ...a, keep: keepAdenaFor(a.level || 1) })).map(a => ({ ...a, give: (a.adena || 0) - a.keep }))
-      .filter(a => a.give >= CONFIG.lead.collectMin);
+    const plan = collectPlanFor(st.got);   // LEADERFUND-2026-12-16
     if (!plan.length) { SayToParty('[collect] nobody has adena above their keep'); intentDone('collect', true, 'nothing to collect'); out = { ok: true, failed: [], got: 0 }; return out; }
     SayToParty(`[collect] handing adena to ${Me.Name}: ${plan.map(p => `${p.name} ${p.give} (keeps ${p.keep})`).join(', ')}`);
     pstStep('collect', 'gather');
@@ -52924,6 +55161,7 @@ setInterval(() => {
 let leaderBackAt = 0;
 setInterval(() => {
   if (!state.role || !IsCharacterReady() || Me.IsDead || isLeader() || handsOffMe()) return;   // HANDSOFF-2026-10-26
+  if (oopMember(Me.Name)) return;                                      // OOPMEMBER-2026-12-16: out of the in-game party, I never invite my leader
   const boss = CONFIG.leader;
   if (teamOf(Me.Name) !== teamOf(boss)) return;
   let iLead = false; try { iLead = !!IsPartyLeader; } catch (e) { }
@@ -52957,6 +55195,7 @@ setInterval(() => {
   if (size && !iLead) return;                                       // someone else leads right now: they hand it back (see above)
   Object.keys(CONFIG.roster).forEach(n => {
     if (n === Me.Name || inParty.has(n) || teamOf(n) !== teamOf(Me.Name) || benched(n)) return;
+    if (oopNoInvite(n)) return;                                        // OOPMEMBER-2026-12-16: out of party / a buffer outside its window is never invited
     const lp = livePos[n];
     // REINVITE: after 3 invites that did not bring him in, every 5 min only (no 30 s chat spam "is a member of another party"); joined = reset
     const tries = inviteN[n] || 0;
@@ -52984,7 +55223,7 @@ setInterval(() => {
   try {
     if (!state.role || !IsCharacterReady() || !isLeader() || handsOffMe()) return;
     let size = 0; try { PartyList.forEach(() => { size++; }); } catch (e) { }
-    const mates = Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === teamOf(Me.Name) && !benched(n)).map(n => { const lp = livePos[n]; return { name: n, withLeader: !!(lp && lp.withLeader), fresh: !!(lp && now() - lp.at < 8000) }; });
+    const mates = Object.keys(CONFIG.roster).filter(n => n !== Me.Name && teamOf(n) === teamOf(Me.Name) && !benched(n) && !oopNoInvite(n)).map(n => { const lp = livePos[n]; return { name: n, withLeader: !!(lp && lp.withLeader), fresh: !!(lp && now() - lp.at < 8000) }; });   // OOPMEMBER: never the out-of-party ones
     const g = ghostPartyDecide({ mySize: size, mates, since: GHOSTP.since, at: GHOSTP.at, nowMs: now() });
     GHOSTP.since = g.since;
     if (!g.names.length) return;
@@ -53004,6 +55243,7 @@ App.on('swarm.party.ghost', (event) => {
 });
 App.on('swarm.leaderback.invite', (event) => {
   if (event.data.to !== Me.Name || teamOf(event.data.from) !== teamOf(Me.Name)) return;
+  if (oopNoInvite(Me.Name)) return;                                    // OOPMEMBER-2026-12-16: I stay out of the in-game party (a buffer: outside its window)
   let inParty = false; try { PartyList.forEach(() => { inParty = true; }); } catch (e) { }
   // REINVITE-2026-11-17 (tester Vykaax: after a reconnect "PurpleThree is a member of another party and cannot be invited" over and over): a member
   // still sitting in a stale / foreign party (one WITHOUT my roster leader) ignored every invite for ever. Leave it, then accept - never while
@@ -53191,7 +55431,7 @@ setInterval(() => {
 const OQ = { pollMs: 1000, fullMs: 10000, beatMs: 15000, startMs: 4000, rosterWaitMs: 60000, chatMs: 120000, quietMs: 90000, idleMs: 30000,
   runMaxMs: 3600000, defTtlMs: 600000, keepMs: 6 * 3600000, maxKeep: 300 };
 const OQ_TERMINAL = { done: 1, failed: 1, superseded: 1, expired: 1, cancelled: 1 };
-const OQ_TAKEN = { acknowledged: 1, running: 1, done: 1, failed: 1, superseded: 1, expired: 1, cancelled: 1 };
+const OQ_TAKEN = { acknowledged: 1, running: 1, held: 1, done: 1, failed: 1, superseded: 1, expired: 1, cancelled: 1 };
 function oqKey(text) { return String(text == null ? '' : text).trim().replace(/^#(?=!)/, '').replace(/\s+/g, ' ').toLowerCase(); }
 function oqValid(o) {
   return !!o && typeof o === 'object' && /^o[0-9a-z]{4,40}$/.test(String(o.id || '')) && typeof o.cmd === 'string' && /^#?!\S/.test(o.cmd.trim()) &&
@@ -53237,7 +55477,7 @@ function oqPlan(queue, st, ctx) {
   });
   // a new order ends my running order; a !stop ends every running one
   const newest = out.run.filter(o => ctx.isStop(o) || ctx.isNew(o)).pop();
-  if (newest) Object.keys(mine).forEach(id => { const s = mine[id]; if (s && (s.state === 'running' || s.state === 'acknowledged') && (ctx.isStop(newest) || s.order)) out.endRunning.push({ id, state: 'superseded', why: `replaced by ${newest.cmd}` }); });
+  if (newest) Object.keys(mine).forEach(id => { const s = mine[id]; if (s && (s.state === 'running' || s.state === 'acknowledged' || s.state === 'held') && (ctx.isStop(newest) || s.order)) out.endRunning.push({ id, state: 'superseded', why: `replaced by ${newest.cmd}` }); });
   return out;
 }
 /** a running order: over? r = my record { seq, startAt, runId }, live = { runId, seq, text, active, activeAt, failWhy, okWhy, now } -> null | { state, why } */
@@ -53263,8 +55503,89 @@ function oqPrune(st, queue, now) {
   return st;
 }
 // ORDERQ-PURE-END
+// ORDERKEEP-PURE-BEGIN (owner 2026-12-16: "Make sure it never gets lost again ... You need to keep state of your things."; docs/requirements/orders.md R5;
+// docs/plan/tools/test_orderkeep.js). 2026-12-16 20:23:58 !whtake 7079:264 clan Tank1 reached Dagger1 17 s after a deploy: "done (dispatched)", nothing
+// ran (reload), then the resend found a window that is not the clan warehouse actor and returned silently. The state file (Logs/orders/<Name>.state.json)
+// IS the order journal: received (delivered) -> acknowledged -> running -> done | failed. New here: (1) 'done' only when the handler really ended
+// (async handlers report their end through oqTrack), (2) after a script start an unfinished order younger than its max age is re-run ONCE, steps it
+// already did (taken out of the warehouse, hand-over written) are not repeated, (3) a window that will not do an order says failed + why.
+const OK_ASYNC_KINDS = { whtake: 1, whsell: 1, craftmake: 1, whlook: 1, market: 1, pshop: 1 };   // handlers that report their real end (oqTrack)
+const OK_MAXAGE_MS = { def: 30 * 60000, market: 10 * 60000, whlook: 10 * 60000 };
+function okKind(cmd) { const w = String(cmd == null ? '' : cmd).trim().replace(/^#(?=!)/, '').split(/\s+/)[0].toLowerCase().replace(/^!/, ''); return w; }
+function okMaxAge(cmd) { return OK_MAXAGE_MS[okKind(cmd)] || OK_MAXAGE_MS.def; }
+/** what to do with the unfinished records of an OLDER script run. st = state file, ctx = { runId, now, isOrderCmd(cmd) } -> [{ id, action: 'resume' | 'done' | 'failed', why }] */
+function okResumePlan(st, ctx) {
+  const out = [];
+  Object.keys((st && st.orders) || {}).forEach(id => {
+    const e = st.orders[id];
+    if (!e || (e.state !== 'acknowledged' && e.state !== 'running') || !e.runId || e.runId === ctx.runId) return;
+    const cmd = String(e.cmd || '');
+    if (/^!(stop|park)\b/i.test(cmd)) { out.push({ id, action: 'done', why: 'done — it stays stopped (the stop survives the restart)' }); return; }
+    if (ctx.isOrderCmd && ctx.isOrderCmd(cmd.trim().replace(/^#(?=!)/, "").split(/\s+/)[0])) { out.push({ id, action: 'failed', why: 'swarm.js restarted while it ran - not run again (a town trip still on the way resumes by itself); send it again if it is still needed' }); return; }
+    const age = Number(ctx.now) - Number(e.orderAt || e.at || 0), max = okMaxAge(cmd);
+    if (Number(e.resumes || 0) >= 1) { out.push({ id, action: 'failed', why: 'swarm.js restarted again while the re-run of it ran - not run a third time; send it again if it is still needed' }); return; }
+    if (age > max) { out.push({ id, action: 'failed', why: `swarm.js restarted while it ran and it is older than ${Math.round(max / 60000)} min now - not run again; send it again if it is still needed` }); return; }
+    out.push({ id, action: 'resume', why: `swarm.js restarted while it ran - running it again once (${Math.round(age / 1000)} s old)` });
+  });
+  return out;
+}
+/** a warehouse take that was started before the restart: was it already done? want = [{ id, count|'all' }], bag0 / bagNow = { itemId: total count } -> true when every wanted id grew by its count */
+function okWhTaken(want, bag0, bagNow) {
+  if (!Array.isArray(want) || !want.length || !bag0 || !bagNow) return false;
+  return want.every(w => { const id = Number(w.id), grew = (Number(bagNow[id]) || 0) - (Number(bag0[id]) || 0); return w.count === 'all' ? grew > 0 : grew >= Number(w.count); });
+}
+/** the step a re-run of "!whtake ... clan <name>" starts at, from its journal record -> 'wait-handover' | 'handover' | 'take' */
+function okWhStep(e, want, bagNow) {
+  if (e && e.hov) return 'wait-handover';
+  if (e && Array.isArray(e.took) && e.took.length) return 'handover';
+  if (e && e.bag0 && okWhTaken(want, e.bag0, bagNow)) return 'handover';
+  return 'take';
+}
+/** the window that will not do an order: what it writes into the journal (never a silent return) */
+function okRefuse(why) { return { state: 'failed', why: String(why || 'not done').slice(0, 240) }; }
+// ORDERKEEP-PURE-END
+// BUSYHOLD-PURE-BEGIN (owner 2026-12-16: "I clicked crystallize on items in Crafter1's inventory but he did not do what I asked him to"; docs/requirements/orders.md R6;
+// docs/plan/tools/test_busyhold.js). 22:01:52Z Crafter1 got "!crystallize Crafter1 <14 ids>" and answered "[crystallize] not now: busy at the warehouse - send it
+// again afterwards": nobody sent it again, the journal said "done". A refusal "busy ... send it again" now HOLDS the order in the journal (state 'held', the blocker
+// named) and it runs once, right after the blocker ends (max 30 min, then failed + why). A retried crystallize skips ids that are already gone.
+const BH_MAXAGE_MS = 30 * 60000, BH_GAP_MS = 3000;
+const BH_WORDS = { dead: 'my respawn', fighting: 'the fight to end', trading: 'the trade to end', crafting: 'the crafting to end' };
+/** the blocker named in a refusal text ("not now: busy at the warehouse - send it again afterwards", "<task> (P3) comes first - send it again", ...) -> '' = not a busy refusal */
+function bhBlocker(msg) {
+  const m = String(msg == null ? '' : msg).replace(/\s+/g, ' ').trim(); let x, b = '';
+  if (!m) return '';
+  if ((x = /^not now:\s*(.+?)\s*[\u2014-]+\s*send (?:it|this one) again/i.exec(m))) b = x[1];
+  else if ((x = /^(.+?)\s*(?:\(P\d\)\s*)?comes first/i.exec(m))) b = x[1];
+  else if (/^already scanning/i.test(m)) b = 'the market scan that runs now';
+  else if (/^(?:a clan warehouse sale is already running|another task held control)/i.test(m)) b = /^another/i.test(m) ? 'the other task' : 'the clan warehouse sale that runs now';
+  else if ((x = /^already busy with (.+?)\s*[\u2014-]+\s*send (?:it|this one) again/i.exec(m))) b = x[1];
+  else if ((x = /^(busy with .+?)\s*[\u2014-]+\s*send (?:it|this one) again/i.exec(m))) b = x[1];
+  else if (/^already at the warehouse/i.test(m)) b = 'the warehouse job that runs now';
+  else if (/^already crystallizing/i.test(m)) b = 'the crystallize that runs now';
+  else return '';
+  b = b.replace(/^busy (?:with|at) /i, '').trim();
+  return BH_WORDS[b.toLowerCase()] || b;
+}
+/** the note a held order carries (journal why, dashboard Orders list) */
+function bhNote(blocker) { return `held: waiting for ${blocker}, runs right after`; }
+/** a held order: wait | run | fail. e = its journal record { heldAt, heldFor, lastTryAt }, ctx = { now, free: true when the blocker is gone } */
+function bhDecide(e, ctx) {
+  const t = Number(ctx.now), since = Number((e && (e.heldAt || e.at)) || t), blocker = String((e && e.heldFor) || 'another task');
+  if (e && (e.state === 'done' || e.state === 'failed')) return { action: 'none' };
+  if (t - since > BH_MAXAGE_MS) return { action: 'fail', why: `held for ${Math.round(BH_MAXAGE_MS / 60000)} min: still waiting for ${blocker} - not run any more; send it again if it is still needed` };
+  if (!ctx.free) return { action: 'wait' };
+  if (t - Number((e && e.lastTryAt) || 0) < BH_GAP_MS) return { action: 'wait' };
+  return { action: 'run', why: `${blocker} is over - running the held order now (it was held ${Math.round((t - since) / 1000)} s)` };
+}
+/** crystallize: split the ordered object ids into the ones still in the bag (todo) and the ones already gone (crystallized by the marked path, sold, moved); has(id) -> bool */
+function bhCryTodo(ids, has) {
+  const todo = [], gone = [], seen = {};
+  (ids || []).forEach(id => { const k = String(id); if (seen[k]) return; seen[k] = 1; (has(id) ? todo : gone).push(id); });
+  return { todo, gone };
+}
+// BUSYHOLD-PURE-END
 const oq = { runId: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), startedAt: now(), mt: null, lastFull: 0, lastBeat: 0, st: null, stBad: 0, q: null,
-  chat: [], ran: [], running: null, live: {}, act: {}, fail: {}, ok: {}, userOrderSinceStart: false, dirty: false, ready: false, notReady: '', scanNow: false };
+  chat: [], ran: [], running: null, tracked: null, refused: null, live: {}, act: {}, fail: {}, ok: {}, userOrderSinceStart: false, dirty: false, ready: false, notReady: '', scanNow: false };
 const OQ_DIR = SWARM_ROOT + '\\Logs\\orders';
 const oqFile = () => `${OQ_DIR}\\${Me.Name}.json`;
 const oqStateFile = () => `${OQ_DIR}\\${Me.Name}.state.json`;
@@ -53321,16 +55642,72 @@ function oqDispatch(o) {
     const hoIgn = () => (typeof HOFF !== 'undefined' && HOFF.ignored) || 0;
     const seq0 = orderState.seq, ig0 = hoIgn(); let err = null;
     oq.running = o.id;
+    oq.tracked = null; oq.refused = null;
     try { if (isNew || stop) { try { userOrderEnd(); } catch (er) { } } handleSay(String(o.from || Me.Name), String(o.cmd).trim().replace(/^#(?=!)/, ''), 3); }
     catch (er) { err = er; logError(`queued order '${o.cmd}'`, er); }
     finally { oq.running = null; }
+    const trk = oq.tracked, refused = oq.refused; oq.tracked = null; oq.refused = null;
     if (err) oqSet(o.id, 'failed', { why: 'error: ' + String(err && err.message || err).slice(0, 200) });
+    else if (refused && refused.skip) oqSet(o.id, 'done', { skipped: 'notme', how: 'not for me', why: 'not for me: ' + refused.why })
+    else if (refused) { const f = okRefuse(refused.why); oqSet(o.id, f.state, { why: f.why, how: '', refusedBy: Me.Name }); if (refused.say) { try { note(`order ${o.cmd}: NOT done - ${f.why}`, true); } catch (er) { } } }
+    else if (trk) {                                       // ORDERKEEP: an async handler - 'done' only when it really ends
+      oqSet(o.id, 'running', { async: true, kind: okKind(o.cmd), startAt: now(), seq: orderState.seq, how: 'running - ' + okKind(o.cmd) + ' reports its end' });
+      trk.then((r) => { const e = oq.st && oq.st.orders[o.id]; if (!e || OQ_TERMINAL[e.state]) return; r = r || {}; const hb = r.ok === false ? (r.hold || bhBlocker(r.msg)) : ''; if (hb) { oqHold(o.id, hb); oqSave(); return; } if (r.ok === false) oqSet(o.id, 'failed', { why: String(r.msg || 'it did not work').slice(0, 240) }); else oqSet(o.id, 'done', { how: String(r.msg || 'finished').slice(0, 200), end: 'reported' }); oqSave(); },
+        (er) => { const e = oq.st && oq.st.orders[o.id]; if (!e || OQ_TERMINAL[e.state]) return; oqSet(o.id, 'failed', { why: 'error: ' + String(er && er.message || er).slice(0, 200) }); oqSave(); });
+    }
     else if (orderState.seq !== seq0) oqSet(o.id, 'running', { seq: orderState.seq, startAt: now(), how: 'running - it holds until it is done, fails or a newer order replaces it' });
     else if (hoIgn() !== ig0) oqSet(o.id, 'done', { skipped: 'handsoff', how: 'skipped (hands off)', why: `skipped (hands off): ${Me.Name} is switched to hands off - a party order from ${o.from || '?'} is not run (only orders sent to ${Me.Name} itself)` });   // HOFFRACE-2026-10-27 (was "done (dispatched)")
-    else oqSet(o.id, 'done', { how: 'dispatched (it reports in party chat / its notes)' });
+    else oqSet(o.id, 'done', { how: 'started - this order type does not report its end yet (it reports in party chat / its notes)', noEnd: true });
     oqSave();
   }, 0);
 }
+/** BUSYHOLD: the order was refused with "busy ... send it again": it is kept in the journal as 'held' (blocker named) and runs once the blocker is gone (oqHoldTick) */
+function oqHold(id, blocker) {
+  const e = oq.st && oq.st.orders[id]; if (!e || OQ_TERMINAL[e.state]) return;
+  const first = !e.heldAt;
+  oqSet(id, 'held', { heldAt: e.heldAt || now(), heldFor: String(blocker), heldTries: Number(e.heldTries || 0) + 1, lastTryAt: now(), why: bhNote(blocker), how: '' });
+  if (first) { try { note(`order ${e.cmd}: ${bhNote(blocker)}`, true); } catch (er) { } }
+}
+/** BUSYHOLD: is what blocked the held order gone? (nothing holds the warehouse / crystallize / raid / a task above order priority) */
+function oqHoldFree(e) {
+  try {
+    if (Me.IsDead) return false;
+    if (okKind(e.cmd) === 'crystallize') return !CRY.busy && cryBusyWhy() === '';
+    if (WH.busy || STASH.busy || HOV.busy || CRY.busy) return false;
+    if (inRaid() || inKamaInstance() || state.mode === 'mission') return false;
+    if (control.owner && control.level < PRIO.ORDER) return false;
+    return true;
+  } catch (er) { return false; }
+}
+/** BUSYHOLD: every held order: still waiting, failed (30 min), or run NOW - the journal says acknowledged on disk BEFORE it runs (exactly once; a refusal again = held again) */
+function oqHoldTick(t) {
+  if (!oq.ready) return;
+  Object.keys(oq.st.orders).forEach(id => {
+    const e = oq.st.orders[id]; if (!e || e.state !== 'held') return;
+    const d = bhDecide(e, { now: t, free: oqHoldFree(e) });
+    if (d.action === 'fail') { oqSet(id, 'failed', { why: d.why }); return; }
+    if (d.action !== 'run') return;
+    const o = { id, cmd: e.cmd, from: e.from || Me.Name, at: Number(e.orderAt || e.at), ttlMs: Number(e.ttlMs) || OQ.defTtlMs };
+    oqSet(id, 'acknowledged', { ranHeldAt: t, why: '', how: d.why, runId: oq.runId, lastTryAt: t });
+    if (!oqSave()) { oqSet(id, 'held', {}); return; }
+    note(`order ${e.cmd}: ${d.why}`, true);
+    oqDispatch(o);
+  });
+}
+/** ORDERKEEP: a handler of a queued order that runs async hands its promise here (resolves { ok, msg }); outside the queue it only returns it */
+function oqTrack(p) { try { if (oq.running && !oq.tracked) oq.tracked = Promise.resolve(p); } catch (e) { } return p; }
+/** ORDERKEEP: this window will not do the order it got - the journal says failed + why (never a silent return); only for a queued order */
+function oqRefuse(why, say) { try { if (oq.running) oq.refused = { why: String(why || ''), say: !!say }; } catch (e) { } return false; }
+/** ORDERKEEP: track an async handler whose result may be anything: { ok, msg } is used as is, else 'finished' (an exception = failed) */
+function oqWrap(p, label, errTag) {
+  return oqTrack(Promise.resolve(p).then(r => (r && typeof r === 'object' && typeof r.ok === 'boolean') ? { ok: r.ok, msg: String(r.msg || ''), hold: r.hold ? String(r.hold) : '' } : { ok: true, msg: 'finished (' + label + ')' },
+    e => { logError(errTag || label, e); return { ok: false, msg: 'error: ' + String(e && e.message || e).slice(0, 160) }; }));
+}
+/** ORDERKEEP: a party-wide delivery that names another character: not an error, 'skipped' in the journal (the dashboard shows it as skipped) */
+function oqSkipNotMine(why) { try { if (oq.running) oq.refused = { why: String(why || ''), skip: true }; } catch (e) { } }
+/** ORDERKEEP: my record of the order that runs now (checkpoints of a re-run: bag0 / took / hov) */
+function oqEntry(id) { try { return (id && oq.st && oq.st.orders[id]) || null; } catch (e) { return null; } }
+function oqStep(id, patch) { try { const e = oqEntry(id); if (!e) return; Object.assign(e, patch || {}); oq.dirty = true; oqSave(); } catch (er) { } }
 function oqEnd(id, s, why) {
   const e = oq.st.orders[id]; if (!e || OQ_TERMINAL[e.state]) return;
   if (s === 'cancelled' && e.state === 'running' && e.runId === oq.runId && e.seq === orderState.seq) {
@@ -53345,11 +55722,30 @@ function oqActive(seq) {
   try { for (const k in orderCtl) if (orderCtl[k] === seq) return true; } catch (e) { }
   return false;
 }
+/** ORDERKEEP: after a script start - unfinished orders of the OLDER run: re-run ONCE (young enough) or failed + why. Never doubled (resumes counted on disk first). */
+function oqResumeScan(t) {
+  const canRun = oq.ready && t - oq.startedAt >= 15000;   // failed / done verdicts are written at once, a re-run waits until the character is in the game
+  okResumePlan(oq.st, { runId: oq.runId, now: t, isOrderCmd: (c) => { try { return orderCmdIs(c); } catch (e) { return true; } } }).forEach(d => {
+    const e = oq.st.orders[d.id]; if (!e) return;
+    if (d.action === 'done') { oqSet(d.id, 'done', { why: d.why }); return; }
+    if (d.action === 'failed') { oqSet(d.id, 'failed', { why: d.why }); return; }
+    if (!canRun) return;
+    const o = { id: d.id, cmd: e.cmd, from: e.from || Me.Name, at: Number(e.orderAt || e.at), ttlMs: Number(e.ttlMs) || OQ.defTtlMs };
+    oqSet(d.id, 'acknowledged', { resumes: Number(e.resumes || 0) + 1, resumedAt: t, resumedFrom: e.runId, how: d.why, runId: oq.runId });
+    if (!oqSave()) return;                                              // the count must be on disk before it runs (never twice)
+    note(`order ${e.cmd}: ${d.why}`, true);
+    oqDispatch(o);
+  });
+}
 function oqWatchRunning(t) {
+  try { oqResumeScan(t); } catch (e) { logError('order resume', e); }
+  try { oqHoldTick(t); } catch (e) { logError('order hold', e); }
   Object.keys(oq.st.orders).forEach(id => {
     const e = oq.st.orders[id];
-    if (e.state === 'acknowledged' && e.runId !== oq.runId) { oqSet(id, 'failed', { why: 'swarm.js stopped while it was starting - not run again; send it again if it is still needed' }); return; }
+    if (e.state === 'acknowledged' && e.runId !== oq.runId) return;   // ORDERKEEP: oqResumeScan decides (resume once or failed + why)
     if (e.state !== 'running') return;
+    if (e.async && e.runId === oq.runId) return;                       // ORDERKEEP: an async handler of this run ends it itself (oqTrack)
+    if (e.runId && e.runId !== oq.runId) return;                       // ORDERKEEP: a record of an older run: oqResumeScan decides
     const act = oqActive(e.seq); if (act) oq.act[e.seq] = t;
     const d = oqRunDecide(e, { runId: oq.runId, seq: orderState.seq, text: orderState.text, active: act, activeAt: oq.act[e.seq], failWhy: oq.fail[e.seq], okWhy: oq.ok[e.seq], now: t });
     if (d) oqSet(id, d.state, { why: d.why });
@@ -54070,7 +56466,7 @@ function handleSay(charName, text, messageType) {
     clanQuestRun(id, want === 'reset' ? 'reset' : n).then(r => note('clan quest: ' + r, true)).catch(e => logError('!clanquest', e)); return;
   }
   if (cmd === '!clancreate') { if (Me.Name === clanLeaderName()) clanCreate().then(r => note('clan: ' + r, true)).catch(e => logError('!clancreate', e)); return; }
-  if (cmd === '!clanwh') { if (Me.Name === cwhActorName()) clanWarehouseLook().then(r => { if (r) note('clan warehouse: ' + r, true); }).catch(e => logError('!clanwh', e)); return; }   // CMDFIX2: the count is noted once (OnWareHouseWithdrawalList)
+  if (cmd === '!clanwh') { if (Me.Name === cwhActorName()) oqWrap(clanWarehouseLook().then(r => { if (r) note('clan warehouse: ' + r, true); return r ? { ok: false, msg: String(r) } : { ok: true, msg: 'the clan warehouse list was read' }; }), 'clanwh', '!clanwh'); return; }   // BUSYHOLD-2026-12-17: a busy refusal (a string) is held in the order journal and runs once later   // CMDFIX2: the count is noted once (OnWareHouseWithdrawalList)
   if (cmd === '!soul') {
     const sub = String(parts[1] || 'status').toLowerCase();
     if (sub === 'get') { if (isLeader()) leadSoulGet().catch(e => logError('!soul get', e)); return; }
@@ -54172,7 +56568,7 @@ function handleSay(charName, text, messageType) {
       const S = crafterSet(); if (!S.runner || !S.runnerOn) { note('callrunner: no runner switched on (Crafter page -> runner)', true); break; }
       CRUNS.lastCallAt = now();
       App.emit('swarm.runner.call', { party: Me.Name, needs: crunPartyNeeds(), out: false, manual: true, x: Math.round(Me.X), y: Math.round(Me.Y), z: Math.round(Me.Z), at: now() });
-      note(`callrunner: ${S.runner} was called to party ${Me.Name} (your order) - we keep hunting here`, true);
+      note(`callrunner: ${crunRunnerOf(S, Me.Name)} was called to party ${Me.Name} (your order) - we keep hunting here`, true);
       break;
     }
     case '!combat': {                            // COMBATSTATE-2026-11-01: !combat [name] = in combat or not (me + my party), read-only
@@ -54404,6 +56800,8 @@ function handleSay(charName, text, messageType) {
       // STOPCALM-2026-10-23 (testers: "they keep running the path anyway"): the walk in progress ends now (leader + members), a member's route walk too
       if (!inRaid()) { try { Send.StopMove(); } catch (e) { } try { if (!isLeader() && memberRoute.id) memberRouteStop(); } catch (e) { } }
       try { if (kamaLive.on) kamaLiveEnd('stopped (!stop)'); } catch (e) { }   // 2026-10-12: party Destroyer3's run stayed 'fighting' in Heine for 3.5 h after the mission hung
+      // STOPKEEPHEAL-2026-12-16 (Hallate wipe: your !stop + !town reached the healers in an engaged raid): a healer keeps its raid mode and heals until the fight is over
+      if (stopKeepsHeals({ healer: isHealerRole(), raid: inRaid(), engaged: raidTeamEngaged() })) { note('stop: the raid is engaged - I keep healing until the fight is over (a Stop never takes the healers off the team)', true); break; }
       state.mode = 'idle';
       state.goPending = false;
       stopCombatG();
@@ -54634,6 +57032,14 @@ function handleSay(charName, text, messageType) {
       npcMapOrder(parts, text).catch(e => logError('!npcmap', e));
       break;
     }
+    case '!ssprobe': {                           // SSSEAL-2026-12-16 C: !ssprobe dusk <name>: READ-ONLY look at the Dusk Priestess pages (never signs up)
+      if (String(parts[1] || '').toLowerCase() === 'dusk' && String(parts[2] || '').toLowerCase() === String(Me.Name).toLowerCase()) ssProbeDusk().catch(e => logError('!ssprobe', e));
+      break;
+    }
+    case '!delusionprobe': {                     // DELUSION-2026-12-16: !delusionprobe <name>: READ-ONLY look at the Pathfinder Worker / Guardian pages (never enters)
+      if (String(parts[1] || '').toLowerCase() === String(Me.Name).toLowerCase()) delusionProbe().catch(e => logError('!delusionprobe', e));
+      break;
+    }
     case '!giranscan': {                         // !giranscan <name> [npc,npc]: map every Giran NPC's shop + exchange lists (GIRANSCAN block)
       giranScanOrder(parts).catch(e => logError('!giranscan', e));
       break;
@@ -54651,11 +57057,11 @@ function handleSay(charName, text, messageType) {
       break;
     }
     case '!whlook': {                            // !whlook <name>: look into my private warehouse (Giran), write the list (ITEMJOB block)
-      if (String(parts[1] || '').toLowerCase() === String(Me.Name).toLowerCase()) whLookOrder().catch(e => logError('!whlook', e));
+      if (String(parts[1] || '').toLowerCase() === String(Me.Name).toLowerCase()) oqWrap(whLookOrder(), 'warehouse look', '!whlook'); else oqSkipNotMine('the order names ' + (parts[1] || '?'));
       break;
     }
     case '!craftmake': {                         // !craftmake <recipe list id> <count> <name>: craft any recipe (CRAFTMAKE, ITEMJOB block)
-      if (String(parts[3] || '').toLowerCase() === String(Me.Name).toLowerCase()) craftMakeOrder(num(parts[1]), Math.max(1, Math.min(500, num(parts[2]) || 1)), { wh: parts.slice(4).some(x => /^wh$/i.test(x)), clan: parts.slice(4).some(x => /^clan$/i.test(x)) }).catch(e => logError('!craftmake', e));
+      if (String(parts[3] || '').toLowerCase() === String(Me.Name).toLowerCase()) { if (String(parts[3] || '').toLowerCase() === String(Me.Name).toLowerCase()) oqWrap(craftMakeOrder(num(parts[1]), Math.max(1, Math.min(500, num(parts[2]) || 1)), { wh: parts.slice(4).some(x => /^wh$/i.test(x)), clan: parts.slice(4).some(x => /^clan$/i.test(x)) }), 'craft', '!craftmake'); }
       break;
     }
     case '!whtake': {                           // !whtake <id>[:count],<id>[:count] [private|clan] [name]: take items out of a warehouse (WHTAKE block, D8 2026-10-12)
@@ -54664,13 +57070,13 @@ function handleSay(charName, text, messageType) {
     }
     case '!market': {                           // !market [name]: scan every player shop in my town (MARKET block, 2026-10-14)
       if (parts[1] && String(parts[1]).toLowerCase() !== String(Me.Name).toLowerCase()) break;
-      marketScan('!market').then(r => note('[market] ' + r.msg, true)).catch(e => logError('!market', e));
+      oqWrap(marketScan('!market').then(r => { note('[market] ' + r.msg, true); return r; }), 'market scan', '!market');
       break;
     }
     case '!pshop': {                            // !pshop plan|buy <item id> <count> [name]: shots from player shops (PSHOP 2026-10-15)
       if (parts[4] && String(parts[4]).toLowerCase() !== String(Me.Name).toLowerCase()) break;
       if (!parts[4] && !isLeader()) break;      // no name = the party leader (he pays in supply runs too)
-      pshopOrder(parts).catch(e => logError('!pshop', e));
+      oqWrap(pshopOrder(parts), 'pshop', '!pshop');
       break;
     }
     case '!craft': {                            // !craft [name] | !craft book [name] | !craft one <kind:grade> [name]: our crafter (CRAFTER-2026-10-15)
@@ -54682,11 +57088,13 @@ function handleSay(charName, text, messageType) {
       break;
     }
     case '!whsell': {                           // !whsell <id>[:count|:all],...: the clan leader takes these out of the clan warehouse and sells them (WHSELL 2026-10-14)
-      whSell(parts).catch(e => logError('!whsell', e));
+      if (Me.Name !== cwhActorName()) { if (Me.Name === clanLeaderName()) oqRefuse(`the clan warehouse actor is ${cwhActorName()}, not ${Me.Name} - send !whsell to ${cwhActorName()}`, true); else oqSkipNotMine('only ' + cwhActorName() + ' takes out and sells'); break; }   // ORDERKEEP: never a silent return
+      oqWrap(whSell(parts), 'whsell', '!whsell');
       break;
     }
     case '!handover': {                         // !handover <id> | !handover stop [<id>]: the Trade page's hand-over (Logs/handover/<id>.json, HANDOVER block)
-      hovCommand(parts);
+      { const hp = hovCommand(parts);   // BUSYHOLD-2026-12-17: a giver refused as busy is held in the order journal and runs once later (HOV.seen cleared so the 60 s double-hearing guard does not eat the retry)
+        if (hp && typeof hp.then === 'function') oqWrap(hp.then(r => { const h = hovHoldResult(r); if (!h.ok) { try { delete HOV.seen[String(parts[1] || '')]; } catch (e) { } } return h; }), 'handover', '!handover'); }
       break;
     }
     case '!letters': {                           // !letters [name] (STORAGE-2026-10-13): hand my event letters to the letters receiver now (dashboard Storage page)
@@ -55267,6 +57675,7 @@ setInterval(() => {
     if (near) { const aw = Math.atan2(Me.Y - near.m.Y, Me.X - near.m.X); x += Math.cos(aw) * 250; y += Math.sin(aw) * 250; }
     if (raA) { const c = raidAreaClamp(raA, x, y); x = c.x; y = c.y; }   // RAID FIGHT AREA (2026-10-09): inside it — at its edge facing the boss when the spacing spot is outside
     if (Math.hypot(x - Me.X, y - Me.Y) < RAIDKEEP.tol) return;
+    if (healer && T && !T.IsDead && !raidSpacingOk({ healer: true, tankHurt: num(T.HpPercent) < RFLOOR.healAt, spotToTank: Math.hypot(x - T.X, y - T.Y), healRange: HEAL.range, tankSeen: canSee({ x: T.X, y: T.Y, z: (livePos[T.Name] && livePos[T.Name].Z !== undefined) ? livePos[T.Name].Z : Me.Z }) })) return;   // HEALPRIO (c) 2026-12-16: spacing never puts a healer out of reach / sight of a tank who needs heals
     Send.MoveBackwardToLocation(Math.round(x), Math.round(y), Math.round(Me.Z));
     if (now() - raidKeepNote > 20000) { raidKeepNote = now(); note(`raid spacing: ${Math.round(dB)} from ${B.Name}${near ? ', ' + near.m.Name + ' at ' + Math.round(near.d) : ''} — stepping back to ${want}`); }
   } catch (e) { }

@@ -11,7 +11,7 @@ const t = (m, c) => { if (c) { pass++; console.log('ok   ' + m); } else { fail++
 
 const PSJ = rd('Dashboard/partysettings.js'), API = rd('Dashboard/sevensigns_api.js'), SW = rd('Scripts_dev/swarm.js');
 t('the bot: everyone signs up unless seven_signs.json says "everyone": false (DAWNALL)', /everyone: !\(ok && j\.everyone === false\)/.test(SW) && /if \(!cfg \|\| cfg\.everyone !== false\) return true;/.test(SW));
-t('the API hands the same rule to the page (cfg.everyone)', /cfg: \{ everyone: cfg\.everyone !== false/.test(API));
+t('the API hands the same rule to the page (cfg.everyone)', /cfg: \{[^\n]*everyone: cfg\.everyone !== false/.test(API));
 t('the popup reads it (ssEveryone = /api/sevensigns cfg.everyone)', /const ssEveryone = \(\) => !!\(PS\.D && PS\.D\.ss && obj\(PS\.D\.ss\.cfg\)\.everyone === true\)/.test(PSJ));
 const blk = PSJ.slice(PSJ.indexOf('if (ssEveryone()) parts.push('), PSJ.indexOf('if (ssEveryone()) parts.push(') + 1400);
 t('everyone rule on -> the switch shows On and is locked', /sw\('ss\.enrolled', true, [^\n]*\{ disabled: true \}\)/.test(blk));

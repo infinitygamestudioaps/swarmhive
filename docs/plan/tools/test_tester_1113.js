@@ -95,7 +95,7 @@ console.log('WPEDGE');
   ok(W({ x: -9000, y: 0 }, leech) === false, 'far outside the zone = not arrived');
   ok(W({ x: 1000, y: 0 }, { center: { x: 0, y: 0 } }) === true && W({ x: 2000, y: 0 }, { center: { x: 0, y: 0 } }) === false, 'a spot without polygon: within 1500 of the centre (old rule kept)');
   const tts = between('if (spot.waypoints && spot.waypoints.length) {', "if (spot.floor && !onFloor(Me.Z))");
-  ok(/if \(wpArrived\(\{ x: num\(Me\.X\), y: num\(Me\.Y\) \}, spot\)\) return true;/.test(tts), 'travelToSpot: after the waypoints wpArrived decides (no long walk to the centre)');
+  ok(/if \(wpArrived\(\{ x: num\(Me\.X\), y: num\(Me\.Y\), z: num\(Me\.Z\) \}, spot\)\) return true;/.test(tts), 'travelToSpot: after the waypoints wpArrived decides (no long walk to the centre)');
 }
 
 console.log('ROUTESTALL');

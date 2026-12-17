@@ -20,7 +20,7 @@ t('checked at the TOP of every circuit round (between bosses, before choosing th
 t('the town visit hands the loot to the bank first (team event + own hand-over), the clan warehouse only as fallback',
   SRC.includes("rcPhase('stash', `town visit - handing loot to ${S.bank} (${why})`);") && SRC.includes("App.emit('swarm.rc.tobank', { leader: Me.Name, why });") && SRC.includes("return 'ok (bank)';"));
 t('every member hands over with the runner take rules and tells the bank (swarm.runner.delivered -> sell / crystallize / store)',
-  /async function rcBankHandMe\(why\)[\s\S]{0,400}crunHandRows\(hovBag\(\)\)[\s\S]{0,700}App\.emit\('swarm\.runner\.delivered'/.test(SRC) && SRC.includes("App.on('swarm.rc.tobank', (e) =>"));
+  /async function rcBankHandMe\(why\)[\s\S]{0,400}crunHandRows\(hovBag\(\)[^)]*\(\)\)[\s\S]{0,700}App\.emit\('swarm\.runner\.delivered'/.test(SRC) && SRC.includes("App.on('swarm.rc.tobank', (e) =>"));
 t('defaults: town visit ON, 80 %', SRC.includes('townVisit: true, townBagPct: 80,'));
 // PKGSKIP-2026-12-11: the Circuit page is OWNER ONLY (release_build.js Dashboard filter, owner 2026-10-12) -> the public package has no
 // circuitpage*.js; there the page check is skipped (the swarm.js checks above still run). The owner tree always has both files.

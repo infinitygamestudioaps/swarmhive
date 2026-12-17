@@ -65,7 +65,7 @@ function info(ctx) {
   }).filter(p => p.on || p.kinds > 0);
   const line = rotationLine(parties, visited, now, S.rotateMin, ex);
   return { ok: true, at: new Date(now).toISOString(),
-    runner: { name: S.runner || '', on: !!S.runnerOn, rotateOn: S.rotateOn !== false, rotateMin: num(S.rotateMin) || 60, stealth: S.runnerStealth !== false, bank: S.bank || '', crafter: S.crafter || '',
+    runner: { name: S.runner || '', runnerFor: obj(S.runnerFor), on: !!S.runnerOn, rotateOn: S.rotateOn !== false, rotateMin: num(S.rotateMin) || 60, stealth: S.runnerStealth !== false, bank: S.bank || '', crafter: S.crafter || '',
       state: st.state || '', cur: st.cur || null, seen: st.at || null, x: st.x, y: st.y, town: st.town || '', fresh: st.at ? now - Date.parse(st.at) < 120000 : false },
     trip: trip || (tripFile && !tripFile.done ? tripFile : null), queue, rotation: line, parties: parties.sort((a, b) => b.bagPct - a.bagPct || b.kinds - a.kinds), trips, bank };
 }

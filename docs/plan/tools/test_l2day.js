@@ -12,7 +12,7 @@ const SRC = fs.readFileSync(path.join(ROOT, 'Scripts_dev', 'swarm.js'), 'utf8');
 const a = SRC.indexOf('// L2DAY-PURE ('), b = SRC.indexOf('// L2DAY-PURE-END');
 t(a > 0 && b > a, 'swarm.js has the L2DAY-PURE block');
 const fnSrc = (name) => { const i = SRC.indexOf('function ' + name + '('); if (i < 0) return ''; let d = 0, j = SRC.indexOf('{', i); for (; j < SRC.length; j++) { if (SRC[j] === '{') d++; else if (SRC[j] === '}' && --d === 0) break; } return SRC.slice(i, j + 1); };
-const P = new Function(`const npcString = (id) => String(id);\n${fnSrc('cleanBypass')}\n${fnSrc('htmlText')}\n${fnSrc('npcLinks')}\n${SRC.slice(a, b)}
+const P = new Function(`const npcString = (id) => String(id);\n${fnSrc('cleanBypass')}\n${fnSrc('htmlText')}\n${fnSrc('parseBypassLinks')}\n${fnSrc('npcLinks')}\n${SRC.slice(a, b)}
   return { L2DAY_LETTER, L2DAY_WORDS, L2DAY_MULT, l2dayWord, l2dayNeed, l2dayPossible, l2dayDiff, l2dayLink, npcLinks };`)();
 
 // R1 words -> letters (the four words Louie's page offers)

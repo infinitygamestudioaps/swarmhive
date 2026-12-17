@@ -77,7 +77,7 @@ function runShape(shape, ms) {
 
   // ---- 3) wiring
   check(!/teamSpread\(\)\.some\(m => m\.d > \(leadMode\(\) \? 9000 : CONFIG\.together\.huntDist\) \|\| m\.dead\)\) \{ await gatherTeam\('during hunt'\); continue; \}/.test(src), 'the old autolevel one-liner is gone');
-  const al = src.indexOf('async function autoLevelLoop('), seg = src.slice(al, al + 12000);
+  const al = src.indexOf('async function autoLevelLoop('), seg = src.slice(al, al + 30000);   // 2026-12-17: the loop grew past 12000 chars before the gather call
   check(/const gok = await gatherTeam\('during hunt'\);/.test(seg) && /huntGatherDecide\(\{ spread: teamSpread\(\), lim: huntLim, returning: \(n\) => returningMate\(n\) \}\) === 'hunt'/.test(seg) && /if \(now\(\) - tg < 1000\) await sleep\(1000\);/.test(seg), 'autoLevelLoop: gatherTeam result + huntGatherDecide + the >= 1 s wait');
   console.log(`\n${n - fails}/${n} checks passed`);
   process.exit(fails ? 1 : 0);

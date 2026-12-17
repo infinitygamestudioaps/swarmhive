@@ -1453,6 +1453,17 @@ document.addEventListener('click', async (e) => {
 
 // --- Parties ------------------------------------------------------------------
 /** Things that need attention, newest problems first. */
+// FOGSOE-PURE-BEGIN (docs/plan/tools/test_fogsoe.js) FOGSOE-2026-12-16 (safety.md S9; LuckyStrikz log: Warlordx lay 18.5 h in the FoG pool
+// with 0 Scrolls of Escape and the supply runs OFF; owner 2026-12-16: "Warn only" - no supply run against the switch, a red line instead)
+const FOGBOX = { x1: 168000, x2: 186000, y1: -124000, y2: -104000, minSoe: 2 };
+/** c = { name, x, y, soe, dead } -> the warning text for a live member in Forge of the Gods with fewer than 2 Scrolls of Escape, else '' */
+function fogSoeWarn(c) {
+  if (!c || c.dead || !isFinite(c.x) || !isFinite(c.y) || !isFinite(Number(c.soe))) return '';
+  if (c.x < FOGBOX.x1 || c.x > FOGBOX.x2 || c.y < FOGBOX.y1 || c.y > FOGBOX.y2) return '';
+  const n = Number(c.soe); if (n >= FOGBOX.minSoe) return '';
+  return `${c.name} is in Forge of the Gods with ${n ? 'only ' + n : 'no'} Scroll${n === 1 ? '' : 's'} of Escape — in the pool or the lava there is no other quick way out (supply runs are your switch)`;
+}
+// FOGSOE-PURE-END
 function problems(c) {
   const out = [];
   const live = c.ageSec <= 30;
@@ -1461,6 +1472,7 @@ function problems(c) {
   if (c.ageSec > 30) out.push(['bad', `${c.name}: not reporting for ${fmt(c.ageSec)} (offline or script stopped)`, c.name]);   // 3rd = "Log in again" button (2026-10-12: no 6 h cut-off, a character offline for a day needs the button most)
   if (!live) return out;
   if (c.dead) out.push(['bad', `${c.name} is dead`]);
+  { const fs = fogSoeWarn(c); if (fs) out.push(['bad', fs]); }   // FOGSOE-2026-12-16 (safety.md S9, owner: "Warn only")
   const it = c.intent;
   if (it && it.result === 'FAIL' && Date.now() - Date.parse(it.doneAt || it.at) < 10 * 60000) out.push(['warn', `${c.name}: ${intentText(it)} — failed: ${it.resultDetail || ''}`]);
   // normal path retries ("stuck … finding a new path / trying a straight line") are not problems
@@ -1727,9 +1739,11 @@ function partyMap(leader, list) {
   if (tg && tg.x > x0 - 3000 && tg.x < x0 + W + 3000 && tg.y > y0 - 3000 && tg.y < y0 + W + 3000 && !tgSeen) {
     over += `<circle cx="${tg.x}" cy="${tg.y}" r="${14 * u}" fill="none" stroke="#f0c040" stroke-width="${1.6 * u}" stroke-dasharray="${4 * u} ${3 * u}"/>` + label(tg.x + 16 * u, tg.y + 4 * u, '♛ ' + tg.n + ' (spawn — not seen)', 9, '#f0c040');
   }
+  let mobDrawn = 0;   // PARTIESPERF2-2026-12-16 (a Tower of Insolence floor 5 party froze the page): at most 400 monster dots per map (raid bosses always)
   mobsNow.forEach(m => {
     if (!(m.x > x0 && m.x < x0 + W && m.y > y0 && m.y < y0 + W)) return;
     if (m.z != null && !m.raid && !onLvl(m, MF ? MF.MOB_DZ : 600)) return;
+    if (!m.raid && ++mobDrawn > 400) return;
     if (m.raid) over += `<circle cx="${m.x}" cy="${m.y}" r="${9 * u}" fill="#f0c040" stroke="#000" stroke-width="${1.4 * u}"/>` + label(m.x - 5 * u, m.y + 4 * u, '♛', 10, '#000') + label(m.x + 12 * u, m.y + 4 * u, m.n + (m.hp != null ? ' ' + Math.round(m.hp) + '%' : ''), 10, '#f0c040');
     else over += `<circle cx="${m.x}" cy="${m.y}" r="${2.6 * u}" fill="#e0483c" stroke="#000" stroke-width="${0.6 * u}"/>`;
   });
@@ -1953,7 +1967,7 @@ function ssgNow(s, t, h, everyMs) {
   else if (k > 0) winner = 'unknown';                                       // a later validation period: its winner is not known yet
   // SSWEEK-2026-11-17: a page that still showed LAST week's period right after the computed change (s.suspect, ssSaveState) is re-read after 30 min
   const rc = k === 0 && !!s.suspect && t - s.checkedAt > 30 * 60000, st = k > 0 || t - s.checkedAt > everyMs || rc;
-  return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h) };
+  return { period, winner: period === 'validation' ? winner : '', cycle: ssgCycleOf(period, t, h), stale: st, recheck: rc, nextChange: ssgNextChange(t, h), at: t, checkedAt: s.checkedAt, parityAt: s.parityAt || 0, parityUntil: s.parityUntil || 0, seals: s.seals || null, closedKinds: s.closedKinds || null };   // SSSEAL-2026-12-16: parity guard + seal owners + silent-closed kinds
 }
 function ssgSide(r, cycle) { r = r || {}; return r.cycle && r.cycle === cycle ? (/^(signed|member)$/.test(r.status || '') ? 'dawn' : r.status === 'dusk' ? 'dusk' : '') : ''; }
 function ssgOne(cur, m, kind, o) {
@@ -1967,14 +1981,25 @@ function ssgOne(cur, m, kind, o) {
   if (cur.period === 'competition') {
     if (side) return R('enter', `competition period: ${n} is signed up (${side})`, 0, 'signed');
     if (r.cycle === cur.cycle && r.status === 'fee') return R('closed', `${n}: the Priest of Dawn asked for a fee/item this cycle (not paid: Dawn is free on L2Toggle — see Logs/dawn.log)`, cur.nextChange, 'fee');
+    if (r.cycle === cur.cycle && r.status === 'duskprobe') return R('closed', `${n}: the party is set to Dusk — Dusk sign-up needs the probe first: !ssprobe dusk ${n}`, 0, 'duskprobe');   // SSSEAL-2026-12-16 C
     if (r.cycle === cur.cycle && (r.tries || 0) >= (o.maxTries || 3)) return R('closed', `${n}: the Dawn sign-up failed ${r.tries} times this cycle (${r.status || '?'})`, cur.nextChange, 'tries');
     return R('signup', `competition period: ${n} is not signed up yet`);
   }
   // seal validation: nobody can sign up now
+  // SSSEAL-2026-12-16 D: a kind the silent Ziggurat closed this period (2 attempts without a teleport or a refusal) stays closed for everyone
+  const ck = kind && cur.closedKinds ? cur.closedKinds[kind] : null;
+  if (ck && ck.cycle === cur.cycle && ck.period === cur.period) return R('closed', ck.why || `the Ziggurat of the ${kind}s does not answer this week`, cur.nextChange, 'silent');
   // SSWEEK-2026-11-17 (tester LuckyStrikz: "hive thinks cata/necros are closed but reopened today ... when the new week started it wanted to continue
   // to say they were still closed"): a 'closed' read from an OLD / suspect priest page is never a week-long verdict - read the priest again first
   if (cur.recheck && (!side || ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner))) return R('check', `the priest still showed last week's period right after the Monday change — the Priest of Dawn is read again before ${n} is kept out`, 0, 'recheck');
-  if (!side) return R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+  // SSSEAL-2026-12-16 A (parity guard, owner: "before ANY not signed up or loser refusal, read the priest live if not read in the last hour")
+  // (a priest read made FOR this guard counts until the next Monday change - owner 2026-12-16; parityUntil, written by the gate trip)
+  const old = !!(cur.at && cur.checkedAt && cur.at - cur.checkedAt > (o.parityMs || 3600e3) && !(cur.parityUntil ? cur.at < cur.parityUntil : (cur.parityAt && cur.at - cur.parityAt < (o.parityKeepMs || 6 * 3600e3)))), P =(x) => R('check', `the Priest of Dawn was last read more than an hour ago — he is read again before ${n} is kept out (${x})`, 0, 'parity');
+  if (!side) return old ? P('not signed up in the last competition?') : R('closed', `seal validation period: ${n} was not signed up in the last competition (nobody can sign up before the next competition)`, cur.nextChange, 'notsigned');
+  if ((cur.winner === 'dawn' || cur.winner === 'dusk') && side !== cur.winner && old) return P(`${side}, ${cur.winner} won?`);
+  // SSSEAL-2026-12-16 D: the winners enter only the dungeons of the seals they hold (necropolis = Avarice, catacomb = Gnosis; the priest's Seal Status)
+  { const sl = cur.seals && cur.seals.cycle === cur.cycle ? cur.seals : null, se = kind === 'necropolis' ? 'avarice' : kind === 'catacomb' ? 'gnosis' : '';
+    if (sl && se && sl[se] && (cur.winner === 'dawn' || cur.winner === 'dusk') && side === cur.winner && sl[se] !== cur.winner) return R('closed', `${cur.winner === 'dawn' ? 'Dawn' : 'Dusk'} won but does not hold the Seal of ${se === 'avarice' ? 'Avarice' : 'Gnosis'} (${sl[se] === 'none' ? 'nobody holds it' : (sl[se] === 'dawn' ? 'Dawn' : 'Dusk') + ' holds it'}): no ${kind}s this week`, cur.nextChange, 'seal'); }
   if (cur.winner === 'dawn' || cur.winner === 'dusk') return side === cur.winner ? R('enter', `seal validation period: ${cur.winner} won and ${n} is ${side}`, 0, 'winner') : R('closed', `seal validation period: only the winners (${cur.winner}) may enter — ${n} is ${side}`, cur.nextChange, 'loser');
   return R('enter', `seal validation period (${cur.winner === 'none' ? 'no decisive winner' : 'winner not read yet'}); ${n} is ${side}`, 0, 'nowinner');
 }
@@ -2038,6 +2063,9 @@ function ssgReason(g, cur) {
   if (c === 'denied') return `Closed for ${who(same)} until ${at(g.until || cur.nextChange)}: the Ziggurat refused ${same.length === 1 ? 'it' : 'them'} this period${plus}.`;
   if (c === 'fee') return `Not open for ${who(same)} this week: the Priest of Dawn asked for a fee or an item (not paid) — the next try is after ${nx}${plus}.`;
   if (c === 'tries') return `Not open for ${who(same)} this week: the Dawn sign-up failed 3 times — press Sign up on the 7 Signs tab to try again${plus}.`;
+  if (c === 'parity') return `Checking first: the Priest of Dawn was last read more than an hour ago — the leader reads him again before the party is kept out (the week could be counted wrong).`;   // SSSEAL-2026-12-16
+  if (c === 'silent' || c === 'seal') return `Closed this week: ${String(g.why || '').split(' (+')[0]} — opens again ${nx} (next competition).`;
+  if (c === 'duskprobe') return `Not open for ${who(same)}: the party is set to Dusk, and the Dusk sign-up needs the probe first (!ssprobe dusk <name>, then the link texts go into seven_signs.json)${plus}.`;
   return `Closed: ${g.why || 'the Seven Signs rule'}${g.until ? ' — until ' + at(g.until) : ''}.`;
 }
 function manualLevelGate(lvMin, lvMax, landing, teamMax, margin, override, ask) {
@@ -2611,7 +2639,7 @@ function renderPartyCards(parties, bar) {
              one tap away, each still behind confirmOrder (G1). The fold's open state survives refreshes (patch keeps DETAILS open). -->
         <div class="pstate">${window.RunSwitch ? RunSwitch.partyLine(leader) : ''}${window.RunSwitch && RunSwitch.whyIdleLine ? RunSwitch.whyIdleLine(leader) : ''}</div>
         <div class="act">
-          ${window.RunSwitch ? RunSwitch.partyButton(leader) : ''}${window.PartySettings ? PartySettings.button(leader) : ''}${window.PartyPlan ? PartyPlan.button(leader) : ''}<!-- PARTY PLAN 2026-10-13 -->
+          ${window.RunSwitch ? RunSwitch.partyButton(leader) : ''}${window.PartySettings ? PartySettings.button(leader) : ''}${window.PartyMembers ? PartyMembers.button(leader) : ''}<!-- OOPMEMBER 2026-12-16: 👥 Members sheet (Dashboard/partymembers.js) -->${window.PartyPlan ? PartyPlan.button(leader) : ''}<!-- PARTY PLAN 2026-10-13 -->
           <details class="pords"><summary class="btn" title="Every other order for this party: Live, Trade, Orders, Gear up, Status, Level, Supply, Collect, Class, Buff, Town, Formation, Hunt here, Do, Commands">${GI(UI.menuAction, 'sm')} Orders ▾</summary><div class="pords-box">
           ${window.LiveParty ? LiveParty.button(leader) : ''}${window.TradePage ? TradePage.button('party:' + leader) : ''}${window.OrdersView ? OrdersView.button('party:' + leader) : ''}${window.UpgradePage && UpgradePage.partyButton ? UpgradePage.partyButton(leader) : ''}<!-- GEARUPCOL-2026-10-29 -->${window.FrenzyReady ? FrenzyReady.partyButton(leader, list) : ''}<!-- FRENZYREADY-2026-10-29 --><button class="ccsheetbtn" data-cmdsheet="${tgt}" title="Every command for this party, by category (command center)">${GI(UI.menuAction, 'sm')} Commands</button>
           <button data-quick="${tgt}|!status|Status report" title="Everyone reports">Status</button>
@@ -4712,10 +4740,26 @@ function renderFull(F) {
   el.className = 'brakebar fullbar ' + (F.clan || full.length || priv.length || stuck.length || (mem && mem.kind === 'restart') ? 'bad' : '');
   el.innerHTML = lines.join(''); el.hidden = false;
 }
+// STATEDUPE-UI-BEGIN (1:1 copy of Dashboard/statedupe.js hydrate: docs/plan/tools/test_parties_perf.js checks it)
+function stateHydrate(S) {
+  if (!S || !Array.isArray(S.dups)) return S;
+  const D = S.dups, isRef = (v) => v && typeof v === 'object' && !Array.isArray(v) && typeof v._dup === 'number' && Object.keys(v).length === 1;
+  (S.chars || []).forEach(c => {
+    if (!c || typeof c !== 'object') return;
+    Object.keys(c).forEach(k => {
+      const v = c[k];
+      if (isRef(v)) { c[k] = D[v._dup]; return; }
+      if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).forEach(k2 => { if (isRef(v[k2])) v[k2] = D[v[k2]._dup]; });
+    });
+  });
+  delete S.dups;
+  return S;
+}
+// STATEDUPE-UI-END
 async function refresh() {
   if (document.hidden) return;
   try {
-    STATE = await api('/api/state');
+    STATE = stateHydrate(await api('/api/state?dedupe=1'));   // PARTIESPERF2-2026-12-16: repeated big sub-objects arrive once, put back here
     const alive = STATE.chars.filter(c => c.ageSec <= 30).length;
     $('sum').textContent = `${STATE.version ? 'SwarmHive v' + STATE.version + ' · ' : ''}${alive}/${STATE.chars.length} characters reporting · updated ${clock(STATE.now)}`;   // VERSIONHDR-2026-10-27
     // CURSED 2026-10-13: a cursed weapon holder (renamed Zariche / Akamanah by the server) gets its own red line instead of 'not reporting'
@@ -5394,7 +5438,7 @@ setInterval(() => { if (TAB === 'pc' && !document.hidden) loadSystem(); }, 15000
 <script src="/commands.js"></script>
 <script src="/cmdcenter.js"></script>
 <script src="/orders.js"></script>
-<link rel="stylesheet" href="/charfind.css"><script src="/charfind.js"></script><!-- CHARACTER FINDER 2026-10-14 --><script src="/partymove.js"></script><!-- PARTYMOVE 2026-11-01: "Move to party…" on the character page (Dashboard/partymove.js, /api/partymove) --><link rel="stylesheet" href="/runswitch.css"><script src="/runswitch.js"></script><!-- RUN SWITCH 2026-10-13: manual Start / Stop per party / character (Dashboard/runswitch.js, /api/runstate) --><!-- ORDERS VIEW 2026-10-13: the durable order queue (pending / running / done / failed + why), party banner, re-send / cancel -->
+<link rel="stylesheet" href="/charfind.css"><script src="/charfind.js"></script><!-- CHARACTER FINDER 2026-10-14 --><script src="/partymove.js"></script><!-- PARTYMOVE 2026-11-01: "Move to party…" on the character page (Dashboard/partymove.js, /api/partymove) --><script src="/partymembers.js"></script><!-- OOPMEMBER 2026-12-16: party "👥 Members" sheet (Dashboard/partymembers.js, /api/partymembers) --><link rel="stylesheet" href="/runswitch.css"><script src="/runswitch.js"></script><!-- RUN SWITCH 2026-10-13: manual Start / Stop per party / character (Dashboard/runswitch.js, /api/runstate) --><!-- ORDERS VIEW 2026-10-13: the durable order queue (pending / running / done / failed + why), party banner, re-send / cancel -->
 
 <!-- RAIDLIVE HUD 2026-10-09: live raid / Kamaloka view for every device (served by server.js once restarted; without it the old view stays) -->
 <link rel="stylesheet" href="/raidlive.css">

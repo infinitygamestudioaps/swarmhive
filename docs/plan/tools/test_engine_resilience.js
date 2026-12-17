@@ -145,7 +145,7 @@ async function partD() {
   const script = path.join(tmp, 'tiny.js'); fs.writeFileSync(script, TINY());
   const cfgF = path.join(tmp, 'brain_host.json'), statsF = path.join(tmp, 'stats.json'), logF = path.join(tmp, 'pool.log');
   const parties = { A1: 'P1', A2: 'P1', B1: 'P2', D1: 'P3', E1: 'P4' };
-  fs.writeFileSync(cfgF, JSON.stringify({ on: true, allow: ['A1', 'A2', 'B1', 'D1'] }));
+  fs.writeFileSync(cfgF, JSON.stringify({ on: true, allow: ['A1', 'A2', 'B1', 'D1'], perf: { workers: 0 } }));
   const port = 23600 + Math.floor(Math.random() * 300);
   const P = new Pool({ port, allow: ['A1', 'A2', 'B1', 'D1'], partyOf: (n) => parties[n] || n, script, overlay, isolate: ['Logs'], logFile: logF, stallMs: 1500, hbMs: 100, allowEval: true,
     root: ROOT.replace(/\//g, '\\'), backoffBaseMs: 300, quarantineMs: 8000, configFile: cfgF, configPollMs: 300, statsFile: statsF, statsMs: 500 });

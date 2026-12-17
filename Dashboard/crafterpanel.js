@@ -49,10 +49,16 @@
           <span><input type="number" min="0" step="100" inputmode="numeric" placeholder="not made" value="${stock[key] ? h(stock[key]) : ''}" data-crf="${h(c.name)}" data-stock="${h(key)}"></span>
           <span class="crf-note">${h(note)}</span></div>`; }).join('')).join('')}</div>`;
     const matLine = Object.keys(I.mats).map(id => `${h(I.mats[id])} <b>${mats[id] == null ? '?' : fmt(mats[id])}</b>`).join(' · ');
+    const oreV = (k) => { const e0 = obj((CP.edits[c.name] || {}).oreBuy), s0 = obj(obj(obj(I.data.crafters)[c.name]).oreBuy); return e0[k] !== undefined ? (e0[k] === null ? '' : e0[k]) : (k === 'on' ? s0.on === true : s0[k]); };   // OREBUY
     const used = obj(st.used), lim = `<details class="crf-more"><summary>Daily limits (crystals / ore it may use per day)</summary><div class="crf-lims">
       ${I.grades.map(g => `<label>${g} crystals <input type="number" min="0" inputmode="numeric" placeholder="no limit" value="${daily[g] ? h(daily[g]) : ''}" data-crf="${h(c.name)}" data-daily="${g}"> <span class="muted">used today ${fmt(used[{ D: 1458, C: 1459, B: 1460, A: 1461, S: 1462 }[g]] || 0)}</span></label>`).join('')}
       <label>Soul Ore <input type="number" min="0" inputmode="numeric" placeholder="no limit" value="${daily.soulOre ? h(daily.soulOre) : ''}" data-crf="${h(c.name)}" data-daily="soulOre"> <span class="muted">used today ${fmt(used[1785] || 0)}</span></label>
       <label>Spirit Ore <input type="number" min="0" inputmode="numeric" placeholder="no limit" value="${daily.spiritOre ? h(daily.spiritOre) : ''}" data-crf="${h(c.name)}" data-daily="spiritOre"> <span class="muted">used today ${fmt(used[3031] || 0)}</span></label>
+      <div class="crf-ore"><label class="crf-sw"><input type="checkbox" data-crf="${h(c.name)}" data-ore="on"${oreV('on') ? ' checked' : ''}> <span><b>Buy Soul / Spirit Ore by itself when low</b> (default OFF; in Giran only, never below its keep adena, never above the max price)</span></label>
+        <label>Soul Ore: buy when below <input type="number" min="0" inputmode="numeric" placeholder="off" value="${h(oreV('soulMin') || '')}" data-crf="${h(c.name)}" data-ore="soulMin"> up to <input type="number" min="0" inputmode="numeric" value="${h(oreV('soulTo') || '')}" data-crf="${h(c.name)}" data-ore="soulTo"></label>
+        <label>Spirit Ore: buy when below <input type="number" min="0" inputmode="numeric" placeholder="off" value="${h(oreV('spiritMin') || '')}" data-crf="${h(c.name)}" data-ore="spiritMin"> up to <input type="number" min="0" inputmode="numeric" value="${h(oreV('spiritTo') || '')}" data-crf="${h(c.name)}" data-ore="spiritTo"></label>
+        <label>Max price per piece <input type="number" min="0" inputmode="numeric" placeholder="no limit" value="${h(oreV('maxPrice') || '')}" data-crf="${h(c.name)}" data-ore="maxPrice"></label>
+        <label>Keep at least this much adena <input type="number" min="0" inputmode="numeric" placeholder="the level default" value="${h(oreV('keepAdena') || '')}" data-crf="${h(c.name)}" data-ore="keepAdena"></label></div>
       <label>Crafts per round <input type="number" min="1" max="200" inputmode="numeric" placeholder="${h(I.defaults.maxBatches)}" value="${val('maxBatches', cfg.exists && obj(obj(I.data.crafters)[c.name]).maxBatches) || ''}" data-crf="${h(c.name)}" data-k="maxBatches"></label>
       <label class="crf-sw"><input type="checkbox" data-crf="${h(c.name)}" data-k="learn"${val('learn', cfg.learn) ? ' checked' : ''}> <span>Learn a missing shot recipe from a recipe scroll in its bag (uses up the scroll)</span></label>
       </div></details>`;
@@ -86,6 +92,7 @@
     if (t.dataset.k === 'on' || t.dataset.k === 'learn') edit(n, t.dataset.k, !!t.checked);
     else if (t.dataset.k === 'town') edit(n, 'town', t.value);
     else if (t.dataset.k === 'maxBatches') edit(n, 'maxBatches', t.value === '' ? null : Number(t.value));
+    else if (t.dataset.ore) { const o0 = Object.assign({}, (CP.edits[n] || {}).oreBuy); o0[t.dataset.ore] = t.dataset.ore === 'on' ? !!t.checked : (t.value === '' ? null : Number(t.value)); edit(n, 'oreBuy', o0); }   // OREBUY-2026-12-16
     else if (t.dataset.stock) { const s = Object.assign({}, (CP.edits[n] || {}).stock); s[t.dataset.stock] = t.value === '' ? null : Number(t.value); edit(n, 'stock', s); }
     else if (t.dataset.daily) { const s = Object.assign({}, (CP.edits[n] || {}).daily); s[t.dataset.daily] = t.value === '' ? null : Number(t.value); edit(n, 'daily', s); }
     else if (t.dataset.party) {

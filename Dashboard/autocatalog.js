@@ -159,6 +159,9 @@
     { key: 'gear', group: 'gear', title: 'Buy gear upgrades', gate: 'switch', def: 'off', eval: 'gear',
       what: 'Buys better gear for the character\'s level in Giran during supply runs and equips it.',
       switch: 'party Settings → Gear (or the Gear page)', where: { label: 'Gear settings', settings: 'gear' } },
+    { key: 'puller', group: 'fight', title: 'Puller pulls monsters', gate: 'start', def: 'off', kinds: ['puller pull'],   // PULLER-2026-12-16
+      what: 'A character set as the puller walks to monsters near the party and pulls them back to the group, only while the party is started.',
+      switch: 'party Settings → Fight', where: { label: 'Fight settings', settings: 'fight' } },
     { key: 'classchange', group: 'gear', title: 'Class change', gate: 'start', def: 'off', eval: 'classplan', kinds: ['class change'],
       what: 'Changes class at level 20 / 40 / 76 — only along a class plan you approved.',
       switch: 'Classes page (approve a plan per character)', where: { label: 'Classes page', hash: '#/classes/:leader' } },
@@ -175,6 +178,12 @@
     { key: 'sevensigns', group: 'daily', title: 'Seven Signs sign-up', gate: 'start', def: 'off', eval: 'sevensigns', kinds: ['Seven Signs sign-up'],
       what: 'Enrolled characters sign up with the Lords of Dawn once a week (needed for catacombs and necropolises) and hand in seal stones.',
       switch: '7 Signs tab (enroll the party)', where: { label: '7 Signs tab', hash: '#/sevensigns' } },
+    { key: 'delusion', group: 'daily', title: 'Daily Chamber of Delusion', gate: 'start', def: 'off', kinds: ['daily Delusion'],   // DELUSION-2026-12-16
+      what: 'Once a day a party of level 80 or more runs the Chamber of Delusion you ticked (Great Seal or Tower of Seal), then goes back to what it did.',
+      switch: 'party Settings → Daily', where: { label: 'Daily settings', settings: 'daily' } },
+    { key: 'riftback', group: 'daily', title: 'Back to work after the Rift', gate: 'start', def: 'off', kinds: ['rift back'],   // RIFTORDER-2026-12-14
+      what: 'When a Rift run is over and the team stands in Giran, it goes back to the activity it had before the run.',
+      switch: 'Rift tab (the party must be started)', where: { label: 'Rift tab', hash: '#/rift' } },
     { key: 'siege', group: 'daily', title: 'Siege registration', gate: 'manual', def: 'manual',
       what: 'Never automatic: registering for a siege costs adena, so it is always your order.',
       switch: 'none — your order only (Fortresses / Castles tabs)', where: { label: 'Fortresses tab', hash: '#/forts' } },

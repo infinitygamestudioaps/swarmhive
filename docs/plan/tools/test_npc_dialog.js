@@ -333,7 +333,7 @@ const COND = {
     ['sell (sellAt)', 'async function sellAt(', /DLG\.effect\(/],
     ['shop scan', 'async function scanClick(', /DLG\.click\(/],
     ['stash deposit list', 'async function stashOpenList(', /DLG\.run\(dlgListFlow\(\{ name: 'stash'/],
-    ['stash deposit effect', 'async function stashDepositAt(', /DLG\.effect\(/],
+    ['stash deposit effect', 'async function stashDepositAtInner(', /DLG\.effect\(/],
     ['warehouse withdraw (!whtake)', 'async function whOpenWithdrawRaw(', /DLG\.run\(dlgListFlow\(\{ name: 'whtake'/],
     ['warehouse (clan list)', 'async function openWarehouse(', /dlgWhClick\(/],
     ['quest engine', 'async function qeDialog(', /DLG\.click\(/],

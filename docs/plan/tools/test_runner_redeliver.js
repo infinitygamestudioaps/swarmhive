@@ -21,7 +21,7 @@ t('at most every 10 min (a failed delivery never loops)', due(Object.assign({}, 
 
 const serve = SRC.slice(SRC.indexOf('async function crunServe('), SRC.indexOf('async function crunServe(') + 9000);
 t('crunServe hands over through the shared crunDeliver (one delivery code)', /const D = await crunDeliver\(S, c\.party\)/.test(serve));
-const dl = SRC.slice(SRC.indexOf('async function crunDeliver('), SRC.indexOf('async function crunDeliver(') + 2200);
+const dl = SRC.slice(SRC.indexOf('async function crunDeliver('), SRC.indexOf('async function crunDeliver(') + 5000);
 t('crunDeliver: everything outside the runner package, adena above 10M to a bank, waits up to 10 min for the order', /rolePackage\(/.test(dl) && /keepAdena = 10000000/.test(dl) && /crunWaitOrder\(id, Me\.Name, 600000\)/.test(dl) && /CRUNP\.redAt = now\(\)/.test(dl));
 const loop = SRC.slice(SRC.indexOf('// RUNNERREDELIVER-2026-12-10: idle in Giran'), SRC.indexOf('// RUNNERREDELIVER-2026-12-10: idle in Giran') + 1400);
 t('the idle loop: in Giran, no call -> crunDeliver(S, \'\') when due; busy while it runs', /if \(!c && !CRUNS\.busy && g\.go && currentTownKey\(\) === 'Giran'/.test(loop) && /crunDeliver\(S, ''\)/.test(loop) && /CRUNS\.busy = true/.test(loop));

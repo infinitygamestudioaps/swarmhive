@@ -33,5 +33,5 @@ t('after the hand-over to the bank: swarm.runner.delivered -> crunBankStore -> s
   const only = P2.crunBankSellOnly(list, [1864, 2059]);
   t('bank sell: only the delivered kinds the sell pick would sell (stack = its count, single pieces = 1 each), nothing else of the bank', JSON.stringify(only) === JSON.stringify({ 11: 300, 21: 1, 22: 1 })); }
 t('bank sell happens right after the hand-over: sellCandidatesEx -> whsSell(only) -> ledger npcsale per party, then crystallize (CRYM now), then the clan warehouse', /const pick = sellCandidatesEx\((\['none'\], \{ junk: true \})?\), only = crunBankSellOnly\(pick\.list, ids\)/.test(SRC) && /ledgerIn\('npcsale', Me\.Name, null, s\.n, s\.adena, `junk from \$\{party\}/.test(SRC) && /CRYM\.at = 0/.test(SRC) && SRC.indexOf('crunBankSellOnly(pick.list') < SRC.indexOf("stashDepositAt(npc, put, 'clan')"));
-t('the runner collects junk on every visit (swarm.runner.here hands over crunHandRows), not only on a full-bag call', /App\.on\('swarm\.runner\.here'[\s\S]{0,800}crunHandRows\(hovBag\(\)\)/.test(SRC));
+t('the runner collects junk on every visit (swarm.runner.here hands over crunHandRows), not only on a full-bag call', /App\.on\('swarm\.runner\.here'[\s\S]{0,800}crunHandRows\(hovBag\(\)[^)]*\(\)\)/.test(SRC));
 console.log(`runner mode: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);

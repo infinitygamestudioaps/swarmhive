@@ -16,7 +16,7 @@ const full = { full: true, at: '2026-11-03T15:51:40Z', by: 'Crafter1', text: '#1
 const d1 = W.cleanupDue(full, wh, {}, 85, now);
 t('the live full warehouse (374 kinds, #130 full) is due a clean-up to 85 % (317 kinds)', d1.due && d1.limit === 374 && d1.target === 317);
 t('no clean-up while the limit was never learned and the warehouse is not full', !W.cleanupDue(null, wh, {}, 85, now).due);
-t('a learned limit: nearly full (>= 95 %) is due even without the full flag', W.cleanupDue(null, wh, { cwhLimit: 380 }, 85, now).due && !W.cleanupDue(null, { items: wh.items.slice(0, 300) }, { cwhLimit: 380 }, 85, now).due);
+t('a learned limit: nearly full (>= 95 %) is due even without the full flag', W.cleanupDue(null, wh, { cwhRowLimit: 380 }, 85, now).due && !W.cleanupDue(null, { items: wh.items.slice(0, 300) }, { cwhRowLimit: 380 }, 85, now).due);
 t('at most one clean-up order per 3 min', !W.cleanupDue(full, wh, { cleanAt: now - 60000 }, 85, now).due);
 
 // pick: junk only, protected kinds never
@@ -42,4 +42,11 @@ t('the clean-up order goes to the clan warehouse worker (the bank) as a whsell o
 t('D-grade pieces a gear plan or the academy kits need are protected (gear_rec D + academy.json buy lists)', SRC.includes("addRec(((j || {}).grades || {}).D)") && SRC.includes("A.buy[k]"));
 t('the bank books it in the ledger as "clan warehouse clean-up"', SW.includes("WHS_BY.v === 'whauto-cleanup' ? `clan warehouse clean-up (round ${rounds})`") && SW.includes("WHS_BY.v = String(o.by || '');"));
 t('the Storage page shows the automatic clean-up and its state', SP.includes('data-cwhclean') && SP.includes('Automatic clean-up'));
+
+// CWHROWS-2026-12-17 (owner "Count rows"): rows, not kinds
+{ const rowsWh = { items: [] }; for (let i = 0; i < 390; i++) rowsWh.items.push({ id: 5000 + (i % 100), name: 'R' + i, count: 1, enchant: 0 });   // 390 rows, only 100 kinds
+  const c = W.cleanupDue(null, rowsWh, {}, 85, now);
+  t('CWHROWS: 390 rows of 100 kinds is nearly full of the default 400 rows (kinds would say 100)', c.due && c.rows === 390 && c.limit === 400);
+  t('CWHROWS: 100 kinds / 300 rows is not due', !W.cleanupDue(null, { items: rowsWh.items.slice(0, 300) }, {}, 85, now).due);
+  t('CWHROWS: source counts rows with the 400 default, no kind Set', /CWH_ROW_LIMIT = 400/.test(SRC) && /wh\.items\.length/.test(SRC) && !/new Set\(wh\.items/.test(SRC)); }
 console.log(`cwh clean: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);

@@ -45,7 +45,8 @@ function craftCfgOf(j, name) {
   const parties = Array.isArray(c.parties) ? [...new Set(c.parties.map(x => String(x || '').trim()).filter(x => x === '*' || /^[A-Za-z0-9_\-]{1,40}$/.test(x)))] : [];
   const mb = n(c.maxBatches);
   return { name: String(name || ''), on: c.on === true, town: CRAFT_TOWNS.includes(c.town) ? c.town : CRAFT_DEF.town, parties, stock, daily,
-    learn: c.learn === true, maxBatches: mb >= 1 && mb <= 200 ? mb : CRAFT_DEF.maxBatches, exists: Object.keys(c).length > 0 };
+    learn: c.learn === true, maxBatches: mb >= 1 && mb <= 200 ? mb : CRAFT_DEF.maxBatches, exists: Object.keys(c).length > 0,
+    oreBuy: { on: o(c.oreBuy).on === true, soulMin: n(o(c.oreBuy).soulMin), soulTo: n(o(c.oreBuy).soulTo), spiritMin: n(o(c.oreBuy).spiritMin), spiritTo: n(o(c.oreBuy).spiritTo), maxPrice: n(o(c.oreBuy).maxPrice), keepAdena: n(o(c.oreBuy).keepAdena) } };   // OREBUY-2026-12-16: default OFF
 }
 function craftCrafterFor(j, leader) {
   const C = (j && j.crafters && typeof j.crafters === 'object') ? j.crafters : {};
@@ -127,6 +128,20 @@ function applyChange(data, b) {
       return;
     }
     if (k === 'maxBatches') { if (v === null) delete C.maxBatches; else { const z = num(v, 1, 200, 'maxBatches'); if (z !== null) C.maxBatches = z; } return; }
+    // OREBUY-2026-12-16 (owner-approved #32): the crafter buys Soul / Spirit Ore itself when low - default OFF, never above maxPrice, never below keepAdena
+    if (k === 'oreBuy') {
+      const cur = Object.assign({}, obj(C.oreBuy)), keys = ['soulMin', 'soulTo', 'spiritMin', 'spiritTo', 'maxPrice', 'keepAdena'], inp = obj(v);
+      Object.keys(inp).forEach(x => {
+        if (x === 'on') { if (inp.on === true) cur.on = true; else delete cur.on; return; }
+        if (!keys.includes(x)) { errors.push(`oreBuy: unknown "${String(x).slice(0, 20)}"`); return; }
+        const y = inp[x]; if (y === null || y === '') { delete cur[x]; return; }
+        const z = num(y, 0, 2000000000, `oreBuy.${x}`); if (z !== null) { if (z > 0) cur[x] = z; else delete cur[x]; }
+      });
+      if (cur.soulMin && cur.soulTo && cur.soulTo < cur.soulMin) errors.push('oreBuy: Soul Ore "buy up to" is below its minimum');
+      if (cur.spiritMin && cur.spiritTo && cur.spiritTo < cur.spiritMin) errors.push('oreBuy: Spirit Ore "buy up to" is below its minimum');
+      if (Object.keys(cur).length) C.oreBuy = cur; else delete C.oreBuy;
+      return;
+    }
     errors.push(`unknown setting "${String(k).slice(0, 30)}"`);
   });
   if (errors.length) return { ok: false, errors };

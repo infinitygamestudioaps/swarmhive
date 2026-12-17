@@ -19,7 +19,7 @@ t('no runner trip to us = no hold', H({ now: T }).hold === false && H({ comingAt
 t('runner on its way / handing over = hold', H({ comingAt: T - 30000, now: T }).hold === true && H({ comingAt: T - 60000, hereAt: T - 10000, now: T }).hold === true);
 t('after 3 min the party goes on and says so', H({ comingAt: T - 181000, now: T }).hold === false && H({ comingAt: T - 181000, now: T }).gaveUp === true);
 // the wiring
-t('the offer counts a raid party between bosses as hunting + carries the reason', SRC.includes("hunting: crunHuntingNow() || (rw.raid && rw.ok)") && SRC.includes("raid: rw.raid ? rw.why : (iw.idle ? iw.why : '')"));
+t('the offer counts a raid party between bosses as hunting + carries the reason', SRC.includes("hunting: !skipMeet && (crunHuntingNow() || (rw.raid && rw.ok)") && SRC.includes("raid: rw.raid ? rw.why : (iw.idle ? iw.why : '')"));
 t('a raid leader between bosses with a bag >= 80 % calls the runner', /const rw0 = crunRaidWindowMe\(\)[\s\S]{0,300}if \(!w\.raid \|\| !w\.ok\) return;[\s\S]{0,400}if \(bag >= 80\) crunCallRunner\(/.test(SRC));
 t('the runner announces coming / leaving; both raid loops wait for it before the next boss', /App\.emit\('swarm\.runner\.coming'/.test(SRC) && /App\.emit\('swarm\.runner\.leftparty'/.test(SRC) && (SRC.match(/await crunRaidHold\(\); \} catch \(e\) \{ \}   \/\/ RUNNERRAID/g) || []).length === 2);
 t('the runner state + page carry the reason', /raid: String\(o\.raid \|\| ''\)/.test(SRC) && fs.readFileSync(path.join(R, 'Dashboard/runner_api.js'), 'utf8').includes("why: p.raid || 'not hunting") && fs.readFileSync(path.join(R, 'Dashboard/runnerpage.js'), 'utf8').includes('rnp-raid'));
@@ -30,5 +30,5 @@ t('idle in another town = the runner comes', I({ idle: true, town: 'Aden', bankT
 t('not idle / busy (leveling, raid, trade, fight) = nothing', !I({ idle: false, town: 'Giran', bankTown: 'Giran' }).ok && !I({ idle: true, town: 'Giran', bankTown: 'Giran', busy: true }).ok);
 t('every idle character in Giran with a bag >= 80 % hands over (max every 20 min, bank online) and the bank sells at once',
   /const w = crunIdleWindowMe\(\); if \(!w\.ok \|\| w\.mode !== 'self'\) return;[\s\S]{0,300}if \(bag < 80\) return;[\s\S]{0,600}crunOrder\(S\.bank, rows, 0,[\s\S]{0,500}App\.emit\('swarm\.runner\.delivered'/.test(SRC) && /now\(\) - CIDLE\.at < 20 \* 60000/.test(SRC));
-t('an idle party outside Giran is a rotation candidate + calls when nearly full', /hunting: crunHuntingNow\(\) \|\| \(rw\.raid && rw\.ok\) \|\| \(iw\.ok && iw\.mode === 'runner'\)/.test(SRC) && /iw0\.ok && iw0\.mode === 'runner'/.test(SRC));
+t('an idle party outside Giran is a rotation candidate + calls when nearly full', /hunting: !skipMeet && \(crunHuntingNow\(\) \|\| \(rw\.raid && rw\.ok\) \|\| \(iw\.ok && iw\.mode === 'runner'\)\)/.test(SRC) && /iw0\.ok && iw0\.mode === 'runner'/.test(SRC));
 console.log(`runner raid: ${ok} ok, ${bad} failed`); process.exit(bad ? 1 : 0);

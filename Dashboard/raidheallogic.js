@@ -11,7 +11,7 @@
   // stagger: ms a second healer waits before deciding (so it sees the first one's claim) · idleMs: pause when nobody needs a heal
   // keepTarget: no re-select (180 ms) when the target is already selected
   const RH_PRESETS = {
-    normal: { spamBelow: 80, tankBelow: 60, groupCount: 3, potionBelow: 0, stagger: 350, idleMs: 250, keepTarget: false },
+    normal: { spamBelow: 90, tankBelow: 75, groupCount: 3, potionBelow: 0, stagger: 350, idleMs: 250, keepTarget: false },
     heavy: { spamBelow: 90, tankBelow: 80, groupCount: 2, potionBelow: 90, stagger: 150, idleMs: 120, keepTarget: true },
     extreme: { spamBelow: 97, tankBelow: 95, groupCount: 2, potionBelow: 95, stagger: 0, idleMs: 60, keepTarget: true },
   };

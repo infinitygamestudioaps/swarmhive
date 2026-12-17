@@ -34,7 +34,7 @@
     flash(r && r.conflict ? 'Someone else changed the Seven Signs settings meanwhile — the page shows theirs now, try again.' : `Not saved: ${(r && r.error) || 'no answer'}`, true);
     await load(); return false;
   }
-  const cfgNow = () => { const c = (S7.d && S7.d.cfg) || {}; return { parties: (c.parties || []).slice(), chars: (c.chars || []).slice(), contributeStones: c.contributeStones !== false }; };
+  const cfgNow = () => { const c = (S7.d && S7.d.cfg) || {}; return { parties: (c.parties || []).slice(), chars: (c.chars || []).slice(), contributeStones: c.contributeStones !== false, seals: Object.assign({}, c.seals || {}), sides: Object.assign({}, c.sides || {}) }; };   // SSSEAL-UI-2026-12-16: seal shares + party sides travel with every save
   const without = (L, n) => L.filter(x => lc(x) !== lc(n));
 
   // ============================================================================================ page frame
@@ -129,9 +129,25 @@
       ${period === 'unknown' ? '<div class="s7-warn">The period is not known yet: an enrolled character reads it at the Priest of Dawn, or press Sign up now.</div>' : ''}
       ${notSignedHtml(d.notSigned, period)}`;
     set.innerHTML = `<div class="s7-row">${sw('data-s7="stones"', d.cfg.contributeStones, d.cfg.contributeStones ? 'Hand in seal stones: on' : 'Hand in seal stones: off', 'competition period: enrolled characters that are signed up give all their seal stones to the Priest of Dawn on a town visit (points for Dawn)')}
+      ${sealsHtml(d.cfg)}
       <span class="muted s7-sub">${d.exists ? 'Scripts/data/' + h(d.file) : 'no settings file yet: nobody is enrolled'}</span></div>`;
     pl.innerHTML = (d.parties || []).map(partyHtml).join('') || '<div class="box muted">no parties known (swarm.config.json)</div>';
     if (lg) lg.innerHTML = (d.log || []).length ? `<pre class="s7-pre">${h(d.log.slice().reverse().join('\n'))}</pre>` : '<span class="muted">nothing logged yet</span>';
+  }
+  // SSSEAL-UI-2026-12-16 (owner 2026-12-16: the seal vote is GLOBAL 50/50 Avarice / Gnosis, split per character so every party is mixed): the shares are
+  // editable here (seven_signs.json "seals"; the bots read it within 30 s). A character that signed up keeps its seal until the next cycle.
+  function sealsHtml(cfg) {
+    const sh = (cfg && cfg.seals) || { avarice: 50, gnosis: 50, strife: 0 }, tot = (Number(sh.avarice) || 0) + (Number(sh.gnosis) || 0) + (Number(sh.strife) || 0) || 1;
+    const pct = (k) => Math.round((Number(sh[k]) || 0) / tot * 100);
+    const inp = (k, label) => `<label class="s7-seal">${label} <input type="number" min="0" max="100" step="1" inputmode="numeric" data-s7seal="${k}" value="${h(Number(sh[k]) || 0)}" ${S7.busy ? 'disabled' : ''} style="width:64px;min-height:44px"> <span class="muted">${pct(k)} %</span></label>`;
+    return `<div class="s7-row s7-seals" id="s7Seals"><b title="the seal each character votes for when it signs up; split over the characters so every party is mixed">Seal vote</b> ${inp('avarice', 'Avarice')} ${inp('gnosis', 'Gnosis')} ${inp('strife', 'Strife')}
+      <button class="s7-btn" data-s7sealsave="1" ${S7.busy ? 'disabled' : ''} style="min-height:44px" title="save the shares (used at the next sign-ups; someone already signed up keeps the seal until the next cycle)">Save seal shares</button>
+      <span class="muted s7-sub">Default 50 / 50 Avarice / Gnosis. Necropolises open with the Seal of Avarice, catacombs with Gnosis.</span></div>`;
+  }
+  // SSSEAL-UI-2026-12-16: the side of a party (seven_signs.json "sides": { leader: "dusk" }, default Dawn)
+  function sideHtml(p, cfg) {
+    const dusk = p.side === 'dusk', probed = !!(cfg && cfg.duskProbed);
+    return `<label class="s7-side" title="the side this party signs up for. Dawn is the default and the only one with a working sign-up today.">Side <select data-s7side="${h(p.leader)}" ${S7.busy ? 'disabled' : ''} style="min-height:44px"><option value="dawn" ${dusk ? '' : 'selected'}>Dawn</option><option value="dusk" ${dusk ? 'selected' : ''}>Dusk</option></select></label>${dusk && !probed ? '<span class="s7-warn" style="display:inline-block;margin:0">Dusk needs the probe first: send <code>!ssprobe dusk &lt;name&gt;</code>. Until then this party is NOT signed up.</span>' : ''}`;
   }
   // SSIGNUP-2026-12-03 (tester Vykaax: "the whole party does not get signed up ... locked out of cata for the week"): every character that is NOT
   // signed up with Dawn this cycle, at the top, with the reason (the API's notSigned list; competition / unknown period only)
@@ -157,7 +173,7 @@
     }).join('');
     return `<details class="box s7-party${p.enrolled ? ' enr' : ''}" data-s7party="${h(p.leader)}" ${open ? 'open' : ''}>
       <summary><b>Party ${h(p.leader)}</b> <span class="muted">${p.members.length} chars</span> <span class="chip ${dawn === p.members.length ? 'ssdawn' : 'ssnone'}" title="signed up with Dawn this cycle">☀ ${dawn}/${p.members.length}</span>${p.enrolled ? ' <span class="s7-tag">enrolled</span>' : enr ? ` <span class="s7-tag part">${enr} enrolled</span>` : ''}</summary>
-      <div class="s7-prow">${sw(`data-s7party-enroll="${h(p.leader)}"`, p.enrolled, p.enrolled ? 'Whole party enrolled' : 'Enroll the whole party', 'every character of this party signs up by itself (now and new members later)')}
+      <div class="s7-prow">${sideHtml(p, S7.d.cfg)} ${sw(`data-s7party-enroll="${h(p.leader)}"`, p.enrolled, p.enrolled ? 'Whole party enrolled' : 'Enroll the whole party', 'every character of this party signs up by itself (now and new members later)')}
         <button class="s7-btn gold" data-s7sign="party:${h(p.leader)}" ${S7.busy ? 'disabled' : ''} title="send !dawn: ${h(p.leader)} takes the party to the Priest of Dawn in Giran now">Sign up party now</button></div>
       ${gateHtml(p.gate)}
       <div class="s7-mems">${rows}</div></details>`;
@@ -173,7 +189,9 @@
 
   // ============================================================================================ actions
   async function onChange(e) {
-    const t = e.target; if (!t || t.type !== 'checkbox' || !S7.d) return;
+    const t = e.target; if (!t || !S7.d) return;
+    if (t.tagName === 'SELECT' && t.dataset.s7side) { await changeSide(t); return; }
+    if (t.type !== 'checkbox') return;
     const c = cfgNow();
     if (t.dataset.s7 === 'stones') { c.contributeStones = t.checked; await save(c, `seal stones ${t.checked ? 'on' : 'off'}`); return; }
     if (t.dataset.s7partyEnroll) {
@@ -187,7 +205,28 @@
       await save(c, t.checked ? `${n} enrolled` : `${n} no longer enrolled`);
     }
   }
+  // SSSEAL-UI-2026-12-16: Dusk changes what the party does at the Priest: ask first (uiConfirm), say who (G1)
+  async function changeSide(sel) {
+    const leader = sel.dataset.s7side, to = sel.value === 'dusk' ? 'dusk' : 'dawn', c = cfgNow();
+    const p = ((S7.d.parties || []).find(x => x.leader === leader) || { members: [] });
+    if (to === 'dusk') {
+      const ok = await uiConfirm({ title: `Set party ${leader} to Dusk?`, body: [P(`Party ${leader} (${p.members.length} characters: ${p.members.map(m => m.name).join(', ')}) will no longer sign up with the Lords of Dawn.`),
+        P('The Dusk sign-up is not wired in yet: it needs the probe first (!ssprobe dusk <name>, read-only) and your check of the link texts. Until then this party is NOT signed up and its Ziggurat gate stays closed for it.')], confirmText: 'Set to Dusk', cancelText: 'Cancel' });
+      if (!ok) { await load(); return; }
+      c.sides[leader] = 'dusk';
+    } else delete c.sides[leader];
+    await save(c, `party ${leader} side: ${to}`);
+  }
+  async function saveSeals() {
+    const c = cfgNow(), v = {};
+    document.querySelectorAll('#s7Seals [data-s7seal]').forEach(i => { v[i.dataset.s7seal] = i.value === '' ? 0 : Number(i.value); });
+    if (!(Object.values(v).some(x => x > 0)) || Object.values(v).some(x => !isFinite(x) || x < 0 || x > 100)) { flash('Seal shares: numbers from 0 to 100, at least one above 0.', true); return; }
+    const ok = await uiConfirm({ title: 'Change the seal shares?', body: [P(`New split: Avarice ${v.avarice || 0} / Gnosis ${v.gnosis || 0} / Strife ${v.strife || 0}. It applies to EVERY character that signs up from now on; a character that already signed up keeps its seal until the next cycle.`)], confirmText: 'Save shares', cancelText: 'Cancel' });
+    if (!ok) return;
+    c.seals = v; await save(c, 'seal shares ' + JSON.stringify(v));
+  }
   async function onClick(e) {
+    if (e.target.closest('[data-s7sealsave]')) { e.preventDefault(); await saveSeals(); return; }
     // SIGNALL 2026-10-13 (user: 'a button to send every bot back to town and sign up with Dawn'): !dawn to every party that is not fully signed up
     const ba = e.target.closest('[data-s7signall]');
     if (ba && S7.d) {

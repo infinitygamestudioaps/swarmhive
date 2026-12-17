@@ -145,6 +145,9 @@ $reloadMB = 1000000   # user 2026-10-07 19:55: "stop restarting all the time - w
 # point" -> at most one restart deploy per hour; batch the edits (the -Force switch does not lift this).
 $restartGapMin = 60
 if ((Get-FileHash $src).Hash -ne $srcHash0) { Log "ABORT: Scripts_dev\swarm.js changed while the gate ran - run this again"; exit 8 }
+# ORDERKEEP-2026-12-16 (owner: "Make sure it never gets lost again"): the deploy window marker. The dashboard (/api/command) holds an order sent while
+# it is open and sends it after every window reloaded (Dashboard/orderkeep.js); the windows also resume an order a reload cut off (swarm.js ORDERKEEP).
+try { $dw = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); [System.IO.File]::WriteAllText("$root\Logs\deploy_window.json", ('{{"startedAt":{0},"until":{1}}}' -f $dw, ($dw + 120000))) } catch { }
 # DEPLOYBAK (owner 2026-11-06 "Do 4"): before every copy, the live swarm.js it replaces is kept in Scripts\backup\deployed\swarm_<time>.js
 # (the newest 30), so a "what changed since yesterday" question can be answered with an exact diff (11-06: 26 raid deaths, no old copy to compare).
 try {

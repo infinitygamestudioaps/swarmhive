@@ -30,7 +30,10 @@ const cnst = (name) => { const i = SRC.indexOf('const ' + name + ' = '); if (i <
   t('SSWEEK: ssgNow marks a suspect page for a re-read after 30 min (recheck), a normal page not', sus.recheck === true && sus.stale === true && ok.recheck === false && monChange < now);
   const g = SSL.ssGateDecide(sus, [{ name: 'Aa', rec: {} }], 'catacomb', {});
   t('SSWEEK: not signed + suspect page -> check (read the priest again), not closed until next Monday', g.state === 'check' && g.code === 'recheck');
-  const g2 = SSL.ssGateDecide(ok, [{ name: 'Aa', rec: {} }], 'catacomb', {});
+  // SSSEAL-2026-12-16 A (owner): a "not signed up" refusal needs a priest read within the last hour -> the same page read at 23:00
+  const okFresh = SSL.ssgNow({ period: 'validation', winner: 'dawn', checkedAt: T('2026-11-16T23:00:00Z') }, now, H, E);
+  t('SSSEAL: the 19:00 read is 4.5 h old -> read the priest again before refusing (parity)', SSL.ssGateDecide(ok, [{ name: 'Aa', rec: {} }], 'catacomb', {}).code === 'parity');
+  const g2 = SSL.ssGateDecide(okFresh, [{ name: 'Aa', rec: {} }], 'catacomb', {});
   t('SSWEEK: a normal validation page still closes for a non-member (the rule itself unchanged)', g2.state === 'closed' && g2.code === 'notsigned');
   t('SSWEEK: ssSaveState flags a page that still shows last week\'s period within 12 h after the change', /prev\.period === r\.period\) s\.suspect = true/.test(SRC) && /now\(\) - lastChange < 12 \* 3600e3/.test(SRC));
   const dash = fs.readFileSync(path.join(ROOT, 'Dashboard', 'index.html'), 'utf8'), api = fs.readFileSync(path.join(ROOT, 'Dashboard', 'sevensigns_api.js'), 'utf8');

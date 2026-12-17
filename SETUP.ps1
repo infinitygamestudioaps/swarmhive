@@ -440,6 +440,25 @@ if (-not $SkipTasks) {
         if ($curArgs -eq $wantArgs) { continue }
         Change 'tasks' ("task 'L2Swarm $t': " + $(if ($cur) { "'$curArgs' -> '$wantArgs'" } else { "create (wscript.exe $wantArgs)" })) 'task' @($t, $wantArgs)
     }
+    # DASHAUTOSTART-2026-12-16 (WORKPLAN P7.20, engine.md; tester LuckyStrikz / Vykaax: "start the dashboard after a PC restart"): the dashboard keep-alive
+    # ("L2Swarm Dashboard": dashboard_keepalive.ps1 at logon + every 3 min, as the user, NOT elevated, starts server.js only when port 8090 does not answer)
+    # was registered by pc_alwayson.ps1 for the owner only - a public install never had it, so after a reboot the dashboard (and the brain host that runs
+    # swarm.js for the brain characters) stayed down. SETUP registers it on every install.
+    $vbsD = Join-Path $root 'docs\plan\tools\run_hidden_ps.vbs'
+    $wantD = "`"$vbsD`" dashboard_keepalive.ps1"
+    $curD = Get-ScheduledTask -TaskName 'L2Swarm Dashboard' -ErrorAction SilentlyContinue
+    $curDArgs = if ($curD) { (@($curD.Actions)[0]).Arguments } else { '' }
+    if ($curDArgs -ne $wantD) { Change 'tasks' ("task 'L2Swarm Dashboard' (dashboard keep-alive): " + $(if ($curD) { "'$curDArgs' -> '$wantD'" } else { "create (wscript.exe $wantD, at logon + every 3 min)" })) 'dashtask' @($wantD) }
+}
+function Register-DashTask([string]$wa) {
+    # same as docs\plan\tools\pc_alwayson.ps1: as the logged-on user, NOT elevated, at logon (+1 min) and every 3 min
+    $user = (Get-CimInstance Win32_ComputerSystem).UserName; if (-not $user) { $user = "$env:USERDOMAIN\$env:USERNAME" }
+    $prn = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    $tset = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+    $act = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument $wa
+    $t1 = New-ScheduledTaskTrigger -AtLogOn -User $user; $t1.Delay = 'PT1M'
+    $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 3)
+    Register-ScheduledTask -TaskName 'L2Swarm Dashboard' -Action $act -Trigger @($t1, $t2) -Principal $prn -Settings $tset -Force | Out-Null
 }
 function Register-SwarmTask([string]$tn, [string]$wa) {
     # same settings as docs\plan\tools\pc_alwayson.ps1: elevated, as the logged-on user, no UAC prompt when triggered with schtasks /run
@@ -463,6 +482,7 @@ function Invoke-Change($c) {
         'newaccount' { New-AccountConfig $c.Data[0] $c.Data[1] $c.Data[2] }
         'write'      { $f = $c.Data[0]; Backup $f; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; WriteText $f ([string]$c.Data[1]) ([bool]$c.Data[2]) }
         'task'       { Register-SwarmTask $c.Data[0] $c.Data[1] }
+        'dashtask'   { Register-DashTask $c.Data[0] }
         'images'     { if (-not (Invoke-Images $c.Data)) { throw 'image generation failed (see above)' } }
     }
 }
@@ -513,7 +533,7 @@ Write-Host "Applying (backups in $backupDir) ..." -ForegroundColor Cyan
 $failed = 0
 foreach ($c in $changes) {
     if (-not $c.Kind) { continue }
-    if ($c.Kind -eq 'task' -and -not $isAdmin) { Write-Host "  skipped (needs admin - run SETUP.cmd -Apply, it asks for admin): $($c.Text)" -ForegroundColor Yellow; continue }
+    if (($c.Kind -eq 'task' -or $c.Kind -eq 'dashtask') -and -not $isAdmin) { Write-Host "  skipped (needs admin - run SETUP.cmd -Apply, it asks for admin): $($c.Text)" -ForegroundColor Yellow; continue }
     try { Invoke-Change $c; Write-Host "  done: [$($c.Area)] $($c.Text)" } catch { $failed++; Write-Host "  FAILED: [$($c.Area)] $($c.Text): $_" -ForegroundColor Red }
 }
 Write-Host ''

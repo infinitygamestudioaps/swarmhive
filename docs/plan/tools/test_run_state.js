@@ -203,7 +203,8 @@ has(/if \(!runAuto\('raid circuit'\)\) return;[^\n]*\n  const cfg0 = rcConfigOf/
 has(/async function leadLevel\(why\) \{\n  if \(!isLeader\(\)\) return;\n(  parkEndForOrder\(why\);[^\n]*\n)?  if \(!runAuto\('leveling'\)\)/,   /* PARKLEVEL 2026-11-17: only YOUR order ends a park, before the gate */ 'leadLevel: entry gate');
 has(/runOff: !runOn\(\), now: now\(\) \}\);/, 'circuit keeper passes the switch');
 // survival / orders are NOT gated
-['async function leadSupply(why, opts) {', 'async function leaderMission(kind, arg, opt) {', 'async function orderSupply('].forEach(h => { const b = fnBody(h); check(b && !/runAuto\(|runOn\(\)/.test(b), `order path ${h.split('(')[0].replace('async function ', '')} is never gated (your order runs while OFF)`); });
+// RIFTORDER-2026-12-16: leaderMission's only gate is on the AUTOMATIC resume after a Rift run (runAuto('rift back'): OFF = the team stays put, S6 'nothing on its own'); the order itself stays ungated, that one call is the only thing removed before the check
+['async function leadSupply(why, opts) {', 'async function leaderMission(kind, arg, opt) {', 'async function orderSupply('].forEach(h => { const b = fnBody(h); check(b && !/runAuto\(|runOn\(\)/.test(b.replace(/!runAuto\('rift back'\)/g, '')), `order path ${h.split('(')[0].replace('async function ', '')} is never gated (your order runs while OFF)`); });
 { const i = src.indexOf('// THE WATCH (every 3 s)'); const b = src.slice(i, src.indexOf('}, 3000);', i));
   check(!/RequestRestartPoint|Mana Potion|healTick/.test(b), 'the watch never touches survival'); }
 // orders that switch ON / OFF

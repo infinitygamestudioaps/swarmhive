@@ -24,7 +24,9 @@ console.log('pure matcher = npc_dialogs_lib.js');
 
 // ---- stubbed host: the real qeDialog ----
 const DLG_SRC = src.slice(src.indexOf('async function qeDialog('), src.indexOf('/** talk / turn-in / start: travel, dialog, judge progress.'));
-const LINKS_SRC = src.slice(src.indexOf('function npcLinks('), src.indexOf('/** Alle gatekeepere'));
+// GKMENU-2026-12-16: npcLinks now reads the page through parseBypassLinks (same rule, new helper) -> load it with npcLinks
+const PBL_SRC = src.slice(src.indexOf('function parseBypassLinks('), src.indexOf('/** a menu button that is NOT a teleport'));
+const LINKS_SRC = PBL_SRC + '\n' + src.slice(src.indexOf('function npcLinks('), src.indexOf('/** Alle gatekeepere'));
 const HT_SRC = src.slice(src.indexOf('function htmlText('), src.indexOf('/** Alle <a ... bypass ...>tekst</a>'));
 /** server = { pages: { name: html }, first, next: { 'page|link text': page }, onClick? } -> { r, clicked[], log[] } */
 async function talk(q, a, server, cond) {

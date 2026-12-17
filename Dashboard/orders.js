@@ -11,7 +11,7 @@
   const hm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const OV = { data: null, at: 0, busy: false, open: null, view: null };
   // UX audit B4 (2026-10-13): calm words (no shouting "FAILED"), identical results grouped, reasons in plain words (Dashboard/plainwords.js)
-  const STATE_LABEL = { queued: 'waiting', delivered: 'waiting', acknowledged: 'started', running: 'working on it', done: 'done', skipped: 'skipped (hands off)', failed: 'not done', superseded: 'replaced', expired: 'too old', cancelled: 'cancelled', unknown: '?' };
+  const STATE_LABEL = { queued: 'waiting', delivered: 'waiting', acknowledged: 'started', running: 'working on it', held: 'held - waits for the busy one', done: 'done', skipped: 'skipped (hands off)', failed: 'not done', superseded: 'replaced', expired: 'too old', cancelled: 'cancelled', unknown: '?' };
   const PL = () => window.Plain || null;
   const isAdv = () => !window.UIKit || UIKit.isAdv();
   const cmdTitle = (c) => (PL() ? Plain.cmd(c) : String(c || ''));
@@ -47,7 +47,7 @@
   .ordrow{border-top:1px solid rgba(255,255,255,.08);padding:6px 0}
   .ordrow code{font-weight:bold}
   .ordrc{display:inline-block;margin:2px 6px 2px 0;padding:1px 6px;border-radius:9px;font-size:max(12px, var(--fs-floor, 0px));background:rgba(255,255,255,.07)}
-  .ordrc.s-done{background:rgba(70,160,90,.25)} .ordrc.s-running,.ordrc.s-acknowledged{background:rgba(70,120,200,.28)}
+  .ordrc.s-done{background:rgba(70,160,90,.25)} .ordrc.s-running,.ordrc.s-acknowledged{background:rgba(70,120,200,.28)} .ordrc.s-held{background:rgba(200,160,60,.30)}
   .ordrc.s-failed{background:rgba(200,60,60,.35)} .ordrc.s-queued,.ordrc.s-delivered{background:rgba(216,169,59,.28)}
   .ordrc.s-expired,.ordrc.s-superseded,.ordrc.s-cancelled,.ordrc.s-skipped{background:rgba(140,140,140,.22)}
   .ordwhy{font-size:max(12px, var(--fs-floor, 0px));opacity:.8;margin-left:4px}
@@ -98,7 +98,7 @@
   function button(target) { return `<button type="button" data-orders="${ESC(target)}" title="What happened to the orders sent to them (pending, running, done, failed + why); re-send / cancel">Order history</button>`; }   // NAVWORDS-2026-12-10 (D4): was "Orders", the same word as the card's Orders ▾ fold it sits in
 
   function rowHtml(o) {
-    const open = o.recipients.some(r => r.pending || r.state === 'running' || r.state === 'acknowledged');
+    const open = o.recipients.some(r => r.pending || r.state === 'running' || r.state === 'acknowledged' || r.state === 'held');
     const gs = groups(o), all = o.recipients.length, adv = isAdv();
     return `<div class="ordrow"><span class="ordact">
         <button type="button" data-ordresend="${ESC(o.id)}">Send again</button>${open ? `<button type="button" data-ordcancel="${ESC(o.id)}">Cancel</button>` : ''}</span>
@@ -165,7 +165,7 @@
     const o = ((OV.view && OV.view.orders) || []).find(x => x.id === id); if (!o) return;
     const confirmFn = window.uiConfirm || (window.UIDialog && window.UIDialog.confirm);
     if (!confirmFn) return;
-    const open = o.recipients.filter(r => r.pending || r.state === 'running' || r.state === 'acknowledged');
+    const open = o.recipients.filter(r => r.pending || r.state === 'running' || r.state === 'acknowledged' || r.state === 'held');
     if (!await confirmFn({ title: `Cancel “${cmdTitle(o.cmd)}”?`, body: `Not picked up yet: it will not run. Already running: its window ends the order's retry loop (what it already did stays done).\n\n• ${open.map(r => r.name + ' (' + (STATE_LABEL[r.state] || r.state) + ')').join('\n• ')}`, confirmText: 'Cancel the order', cancelText: 'Keep it', danger: true })) return;
     const r = await API('/api/orders', { method: 'POST', body: JSON.stringify({ action: 'cancel', id, names: open.map(x => x.name) }) });
     if (r && r.error && window.uiError) window.uiError(r.error, 'Not cancelled');

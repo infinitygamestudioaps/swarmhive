@@ -1,16 +1,29 @@
 {
- "_readme": "RIFT-2026-12-12 (hunting.md RIFTDAILY: Rift link texts are captured live, nothing is guessed). Each list = link texts seen LIVE on L2Toggle; a link is clicked when its text contains one of them (exactly one link on the page). waiting = Dimensional Gate Keeper / Ziggurat -> waiting room, waitingSub = a topic page before it, enter = Rift Post ({tier} = Recruit..Hero), jump = another room, exit = out of the rift. Empty = the run stops at that page and saves it to Logs/rift_page_<step>_<name>.html. _wordMatch true = the owner allows picking by words (one clear match only).",
+ "_readme": "RIFT-2026-12-12 / WORKPLAN P7.3 2026-12-16: link texts seen LIVE on L2Toggle (tester logs 2026-12-12..14 + the datapack pages OracleTeleport / Rift Post). Each list = link texts; a link is clicked when its text contains one of them (exactly one link on the page). waiting = Gatekeeper Ziggurat (the OUTER one at the dungeon door) -> waiting room; waitingSub = a page before it (the inner Dimensional Gate Keeper, fallback only); enter = Rift Post ({tier} = Recruit..Hero); jump / exit = the in-room NPC (texts NOT seen live yet: the page is saved at the first try). Empty = the run stops at that page and saves it to Logs/rift_page_<step>_<name>.html. _wordMatch true = the owner allows picking by words (one clear match only).",
  "_wordMatch": false,
  "waiting": [
-  "Enter the Dimensional Rift"
+  "Enter the Dimensional Rift",
+  "I'll do it!"
  ],
- "waitingSub": [],
- "enter": [],
+ "waitingSub": [
+  "I'll join the fight!"
+ ],
+ "waitingConfirm": [
+  "I'll do it!"
+ ],
+ "enter": [
+  "I want to go to the inner space of the rift."
+ ],
  "enterSub": [],
  "jump": [],
  "exit": [],
  "_seen": {
-  "waiting": "2026-12-12 11:04 Gatekeeper Ziggurat, Necropolis of Worship (Tank1 team, Logs/rift_page_waiting_*.html: Teleport | Enter the Dimensional Rift | Quest)",
-  "waitingNeedsFragments": "2026-12-12 11:07 after \"Enter the Dimensional Rift\" with 0 fragments: \"Your sense of justice and fair play are commendable, but the dimension gap is no place for the unprepared! ... I cannot let you in without the dimension fragment.\" (Logs/rift_page_waiting_after_*.html) - the waiting room itself needs fragments"
+  "waiting": "2026-12-12 11:04 + LIVE-CONFIRMED AGAIN 2026-12-16 19:36 (8 characters, Necropolis of Worship): the OUTER Gatekeeper Ziggurat in the entry hall, Teleport | Enter the Dimensional Rift | Quest; with 0 fragments it answers the refusal page and the trip ENDS there (RIFTENTRY)",
+  "waitingConfirm": "LIVE-CONFIRMED 2026-12-16 20:36 (Tank1's party, 8 x lvl 78, 33 fragments each): after \"Enter the Dimensional Rift\" the Ziggurat answers the contract page \"Will you help? 20-29: 2000 aden ... 70+: 24500 aden\" with exactly one link \"I'll do it!\" (bypass -h 00) = NO refusal; the click teleports to the waiting room and costs the tier price",
+  "waitingNeedsFragments": "2026-12-12 11:07 after \"Enter the Dimensional Rift\" with 0 fragments: \"Your sense of justice and fair play are commendable, but the dimension gap is no place for the unprepared! ... I cannot let you in without the dimension fragment.\" (Logs/rift_page_waiting_after_*.html) - the waiting room itself needs fragments",
+  "enter": "2026-12-12 18:38 Rift Post Private (tester logs): \"I want to go to the inner space of the rift.\" | \"I want to go back to my world.\" | \"I want to go to the Blood Offering.\" | \"Where's a good place for me to fight?\" | \"Please tell me the rules and characteristics of this place.\" - one click enters (datapack bypass EnterRift N)",
+  "waitingInner": "2026-12-12 20:29 the inner Dimensional Gate Keeper (behind the wall): \"I'll join the fight!\" | \"What is a dimension gap?\" | Quest -> page \"You have a dimension fragment, don't you?\" -> \"I'll do it!\" = the waiting room (datapack OracleTeleport 4.htm / 5.htm). Fallback only: the way is the outer Gatekeeper Ziggurat (RIFTORDER)",
+  "jumpExitLive2": "2026-12-16 live run 2 (Hero): there are NO jump / exit link texts. The jump between ordinary rooms is a SERVER TIMER (about 8 min, rooms never empty); the exit is the town return (after Anakazel the server sent nobody out and no Rift NPC stood there - the run ends itself with the leader's town return, RIFTDONE). jump / exit stay empty on purpose",
+  "jumpExit": "NOT seen live: the in-room NPC page (datapack bypass changeriftroom / exitrift). Left empty on purpose - nothing is guessed; the page is saved at the first jump / exit try"
  }
 }

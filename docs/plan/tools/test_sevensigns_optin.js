@@ -61,7 +61,7 @@ const gIn = M.ssGateDecide(comp, [mem('Tank1', 'signed'), mem('Bishop1', 'member
 check(gIn.ok && M.ssoGate(gIn, ['Tank1', 'Bishop1'], () => false) === gIn, 'everyone signed up (manually) -> may enter, enrolled or not');
 const unk = M.ssgNow({}, T('2026-10-12T19:00:00Z'), 18, 6 * 3600e3), gChk = M.ssGateDecide(unk, [mem('Tank1')], 'necropolis', {});
 check(gChk.state === 'check' && M.ssoGate(gChk, ['Tank1'], () => false).state === 'closed' && M.ssoGate(gChk, ['Tank1'], () => true).state === 'check', 'period unknown: nobody enrolled -> closed; enrolled -> read the priest');
-const val = M.ssgNow({ period: 'validation', winner: 'dusk', checkedAt: T('2026-10-08T18:14:02Z') }, T('2026-10-08T19:50:00Z'), 18, 6 * 3600e3);
+const val = M.ssgNow({ period: 'validation', winner: 'dusk', checkedAt: T('2026-10-08T18:14:02Z') }, T('2026-10-08T18:50:00Z'), 18, 6 * 3600e3);   // SSSEAL-2026-12-16 A: a refusal needs a priest read within the hour
 const gV = M.ssGateDecide(val, [mem('Tank1')], 'necropolis', {});
 check(gV.state === 'closed' && M.ssoGate(gV, ['Tank1'], () => true) === gV, 'validation closures are not touched');
 
@@ -102,7 +102,9 @@ const compRe = reLit(/else if \((\/competition period[^\n]*?\/i)\.test\(t\)\) pe
 check(!!compRe && compRe.test('[The competition is underway. New participants in the Seven Signs may start immediately.]'), 'priest page: "The competition is underway" = competition period');
 check(!!stepRe && stepRe.test('Participation in the Seven Signs'),'priest page: "Participation in the Seven Signs" is the first sign-up link');
 const live = path.join(ROOT, 'Logs', 'dawn_period.html');
-if (fs.existsSync(live)) { const h = fs.readFileSync(live, 'utf8').replace(/<[^>]+>/g, ' '); check(compRe.test(h), 'Logs/dawn_period.html (live page) reads as the competition period'); }
+// 2026-12-16: the live page follows the real week (validation since the 12-15 change): it must read as ONE known period, the one it shows
+if (fs.existsSync(live)) { const h = fs.readFileSync(live, 'utf8').replace(/<[^>]+>/g, ' '), isComp = compRe.test(h), isVal = /validation period/i.test(h) || /once again crushed|have been victorious|seal of (avarice|gnosis|strife)/i.test(h);
+  check(isComp || isVal, `Logs/dawn_period.html (live page) reads as a known period (${isComp ? 'competition' : isVal ? 'validation' : 'none'})`); }
 
 // ---- 3) dashboard -------------------------------------------------------------------------------------------------------------
 const D = path.join(ROOT, 'Dashboard');
